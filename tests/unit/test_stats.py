@@ -10,11 +10,13 @@ from swefork.analysis.stats import (
     Interval,
     cluster_bootstrap,
     cohen_kappa,
+    detectable_lift,
     holm,
     macro,
     mcnemar_exact,
     mcnemar_power,
     micro,
+    pairs_needed,
     sign_flip_exact,
     smallest_detectable_gain,
     wilson,
@@ -102,6 +104,19 @@ def test_smallest_detectable_gain():
     gain = smallest_detectable_gain(72, 0.05)
     assert mcnemar_power(72, 0.05 + gain, 0.05) >= 0.8 > mcnemar_power(72, 0.05 + gain - 0.01, 0.05)
     assert smallest_detectable_gain(4, 0.05) is None
+
+
+@pytest.mark.parametrize("pairs", [80, 150, 300])
+def test_the_quick_lift_is_close_to_the_exact_one(pairs):
+    exact, quick = smallest_detectable_gain(pairs, 0.04), detectable_lift(pairs, 0.04)
+    assert -0.005 < exact - quick < 0.035, "the approximation is a little optimistic, never much"
+
+
+def test_more_pairs_find_smaller_lifts():
+    lifts = [detectable_lift(pairs, 0.04) for pairs in (100, 300, 1000, 10_000)]
+    assert lifts == sorted(lifts, reverse=True) and lifts[-1] < 0.01
+    assert pairs_needed(lifts[1], 0.04) == pytest.approx(300)
+    assert detectable_lift(3, 0.04) is None and detectable_lift(100, 0.5) is None
 
 
 def test_kappa():

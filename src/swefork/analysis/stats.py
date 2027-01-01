@@ -11,6 +11,7 @@ import random
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from functools import cache
+from statistics import NormalDist
 
 Z95 = 1.959963984540054
 
@@ -151,6 +152,24 @@ def smallest_detectable_gain(pairs: int, loss: float, power: float = 0.8, alpha:
         if mcnemar_power(pairs, loss + lift, loss, alpha) >= power:
             return lift
     return None
+
+
+def pairs_needed(lift: float, loss: float, power: float = 0.8, alpha: float = 0.05) -> float:
+    """Independent pairs that McNemar's test needs to find this lift, by the normal approximation (Connor, 1987)."""
+    discordant = 2 * loss + lift
+    limit, reach = NormalDist().inv_cdf(1 - alpha / 2), NormalDist().inv_cdf(power)
+    return (limit * math.sqrt(discordant) + reach * math.sqrt(discordant - lift**2))**2 / lift**2
+
+
+def detectable_lift(pairs: int, loss: float, power: float = 0.8, alpha: float = 0.05) -> float | None:
+    """Like ``smallest_detectable_gain``, but quick for many pairs, not rounded, and slightly optimistic."""
+    low, high = 0.0, 1 - 2 * loss
+    if high <= 0 or pairs_needed(high, loss, power, alpha) > pairs:
+        return None
+    for _ in range(60):
+        middle = (low + high) / 2
+        low, high = (low, middle) if pairs_needed(middle, loss, power, alpha) <= pairs else (middle, high)
+    return high
 
 
 def cohen_kappa(first: Sequence[Hashable], second: Sequence[Hashable]) -> float:
