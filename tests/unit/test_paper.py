@@ -7,9 +7,12 @@ from pathlib import Path
 
 import pytest
 
+from swefork.checkpoints import Store
 from swefork.paper import build
 from swefork.paper.claims import Claim
+from swefork.paper.quotes import QuoteError, quote
 from swefork.paper.verify import all_claims, problems_in_paper, write_paper
+from swefork.sandbox.tree import File, Tree
 
 PAPER = Path(__file__).parents[2] / "paper"
 TEXT = """# A title
@@ -120,6 +123,50 @@ def test_building_again_after_new_results_leaves_no_problems(root, monkeypatch):
     write_paper(root, TABLES)
     assert problems_in_paper(root, TABLES) == []
     assert "Reuse was 52.0%<!--reuse-->" in (root / "paper" / "report.md").read_text()
+
+
+@pytest.fixture
+def stored_turn(root):
+    """One turn of an experiment, as far as quotes need it."""
+    live = root / "results" / "live" / "trial"
+    tree = Store(live / "store").put_tree(Tree({"workspace/app/mail.py": File(
+        b"import x\n\n\ndef digest(day):\n    limit = 20\n    return day\n\n\ndef other():\n    pass\n")}))
+    record = {"conversation": [{"role": "user", "parts": [{"text": "Add a mail with 20 lines.\n\nThanks!"}]}],
+              "submissions": [{"summary": "Added the mail.", "tree": tree}]}
+    (live / "attempts" / "m").mkdir(parents=True)
+    (live / "attempts" / "m" / "f.r1.t1.json").write_text(json.dumps(record))
+    turn = "trial/m/f.r1.t1"
+    (root / "paper" / "quotes.json").write_text(json.dumps({
+        "user": {"turn": turn, "show": "message"}, "agent": {"turn": turn, "show": "handover"},
+        "code": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "def digest", "lines": 3},
+        "typo": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "def nothing", "lines": 3}}))
+    return live / "attempts" / "m" / "f.r1.t1.json"
+
+
+def test_quotes_are_copied_from_the_results(root, stored_turn):
+    assert quote(root, "user") == "> Add a mail with 20 lines.\n>\n> Thanks!\n"
+    assert quote(root, "agent") == "> Added the mail.\n"
+    assert quote(root, "code") == "```\ndef digest(day):\n    limit = 20\n    return day\n```\n"
+    with pytest.raises(QuoteError, match="0 lines start with"):
+        quote(root, "typo")
+
+
+@needs_pandoc
+def test_a_changed_quote_is_found_and_its_numbers_need_no_claim(root, stored_turn, monkeypatch):
+    monkeypatch.setattr(build, "pdf", lambda paper: [])
+    report = root / "paper" / "report.md"
+    blocks = "".join(f"<!-- begin quote {name} -->\n<!-- end -->\n\n" for name in ("user", "code"))
+    report.write_text(report.read_text().replace("## 2. End\n", f"## 2. End\n\nThe user said:\n\n{blocks}"))
+    write_paper(root, TABLES)
+    assert problems_in_paper(root, TABLES) == []
+    tex = (root / "paper" / "report.tex").read_text()
+    assert r"\begin{quote}" in tex and "limit = 20" in tex and r"\begin{verbatim}" in tex
+    good = report.read_text()
+    report.write_text(good.replace("limit = 20", "limit = 30"))
+    assert "out of date" in "\n".join(problems_in_paper(root, TABLES))
+    report.write_text(good)
+    stored_turn.write_text(stored_turn.read_text().replace("20 lines", "50 lines"))
+    assert "out of date" in "\n".join(problems_in_paper(root, TABLES))
 
 
 def test_numbering():

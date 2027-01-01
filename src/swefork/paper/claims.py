@@ -151,7 +151,7 @@ def wrong_claims(text: str, claims: Mapping[str, str]) -> list[str]:
 _NO_RESULT = (
     re.compile(r"```.*?```", re.DOTALL),                         # Code blocks,
     re.compile(r"`[^`\n]*`"),                                    # code in a sentence,
-    re.compile(r"<!-- begin references -->.*?<!-- end -->", re.DOTALL),  # the generated list of references,
+    re.compile(r"<!-- begin (?:references|quote .*?) -->.*?<!-- end -->", re.DOTALL),  # generated lists and quotes,
     re.compile(r"<!--.*?-->|</?[a-z][^<>\n]*>", re.DOTALL | re.IGNORECASE),  # HTML (not: p < 0.05 and q > 1),
     re.compile(r"\]\([^)\s]*\)"),                               # link targets,
     re.compile(r"^#+ .*$", re.MULTILINE),                        # headings,
@@ -160,7 +160,7 @@ _NO_RESULT = (
     re.compile(r"\b[THE]\d\b"),                                  # turns, hypotheses and gates,
     re.compile(r"\b(?:19|20)\d\d\b(?![.,]?\d|%)"),              # years.
 )
-_NO_TEXT = _NO_RESULT[2:5]  # References, HTML and link targets.
+_NO_TEXT = _NO_RESULT[2:5]  # References, quotes, HTML and link targets.
 _LEFT_OUT = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine)\b|\b(?:19|20)\d\d\b", re.IGNORECASE)
 _NUMBER = re.compile(
     r"\d[\d.,]*|\b(?:ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty"

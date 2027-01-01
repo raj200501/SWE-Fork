@@ -1,7 +1,7 @@
 """From paper/report.md to paper/report.tex and paper/report.pdf.
 
-report.md is the only source. Two kinds of blocks in it are written by this module: tables
-with results, and the list of references. Everything else is prose.
+report.md is the only source. Three kinds of blocks in it are written by this module: tables
+with results, quotes from stored turns, and the list of references. Everything else is prose.
 """
 from __future__ import annotations
 
@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from swefork.paper.claims import TAG, Claim
+from swefork.paper.quotes import quote
 
 Cell = str | Claim
 BLOCK = re.compile(r"(<!-- begin (?P<kind>[a-z]+)(?: (?P<name>[\w.-]+))? -->\n)(?P<body>.*?)(<!-- end -->)", re.DOTALL)
@@ -94,6 +95,8 @@ def refresh(text: str, tables: Mapping[str, Callable[[], Table]], root: Path) ->
             body = references(root / "paper" / "references.bib", cited)
         elif match["kind"] == "table" and match["name"] in tables:
             body = tables[match["name"]]().markdown(match["name"], root)
+        elif match["kind"] == "quote":
+            body = quote(root, match["name"])
         else:
             raise PaperError(f"unknown block {match['kind']} {match['name']}")
         return match[1] + body + match[5]
