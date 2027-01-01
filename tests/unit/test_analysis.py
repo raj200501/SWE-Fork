@@ -302,13 +302,13 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     made = {name: contents.TABLES[name](tmp_path).markdown(name, tmp_path)
             for name in ("capabilities", "turns", "failures", "forks", "completion", "effort", "service")}
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.1.2-->" in made["capabilities"]
-    assert "Gemma 4 26B (exploratory) | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
+    assert "Gemma 4 26B\u2020 | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.turns.1.2-->" in made["turns"]
     assert "0.0% (0/2)<!--t.turns.1.7--> |" in made["turns"], "what is wrong in turn 4 is new there"
     assert "| T4: new feature | 2<!--" in made["failures"]
-    assert "| Reminder | All main models | 2 (1)<!--t.forks.1.3--> | 0.0%" in made["forks"]
-    assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
-    assert "$0.029<!--" in made["effort"] and "Gemma 4 26B (exploratory)" in made["effort"]
+    assert "| **Reminder** |  |" in made["forks"], "every fork begins with a row that names it"
+    assert "| All main models | 2 (1)<!--t.forks.2.2--> | 0.0%" in made["forks"]
+    assert "$0.029<!--" in made["effort"] and "Gemma 4 26B\u2020" in made["effort"]
     assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
     monkeypatch.setattr(contents, "TURNS_FOR_EFFORT", 1)
     for name in ("capabilities", "forks", "effort"):
