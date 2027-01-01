@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import heapq
 import importlib.util
+import itertools
 import json
 import math
 import random
@@ -10,6 +11,7 @@ import threading
 from collections.abc import Callable
 from datetime import datetime
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 from test_llm_safety import call, confirmed, ok, quota_body  # noqa: F401
@@ -27,7 +29,10 @@ LIMIT = ALLOWLIST[GEMMA].tpm
 
 
 class VirtualTime:
-    """Threads that only sleep and never compute for long. The clock moves on when all of them are asleep."""
+    """Threads that only sleep and never compute for long. When all of them are asleep, the next one wakes up.
+
+    Never two at once, not even at the same moment, so that the same happens in every run and on every machine.
+    """
 
     def __init__(self) -> None:
         self.now, self.awake, self.count = 0.0, 0, 0
@@ -48,14 +53,13 @@ class VirtualTime:
     def _one_less_awake(self) -> None:
         self.awake -= 1
         if not self.awake and self.sleepers:
-            self.now = self.sleepers[0][0]
-            while self.sleepers and self.sleepers[0][0] <= self.now:
-                heapq.heappop(self.sleepers)
-                self.awake += 1
+            self.now = heapq.heappop(self.sleepers)[0]
+            self.awake = 1
             self.changed.notify_all()
 
     def run(self, *jobs: Callable[[], None]) -> None:
-        def work(job: Callable[[], None]) -> None:
+        def work(job: Callable[[], None], begins: float) -> None:
+            self.sleep(begins)
             try:
                 job()
             finally:
@@ -63,7 +67,7 @@ class VirtualTime:
                     self._one_less_awake()
 
         self.awake = len(jobs)
-        threads = [threading.Thread(target=work, args=(job,), daemon=True) for job in jobs]
+        threads = [threading.Thread(target=work, args=(job, i / 1000), daemon=True) for i, job in enumerate(jobs)]
         for thread in threads:
             thread.start()
         for thread in threads:
@@ -163,10 +167,11 @@ def test_the_program_that_measured_it_still_writes_such_lines(tmp_path, monkeypa
     replies = [(200, ok(GEMMA, prompt=9_500)), (503, "overloaded"),
                (429, quota_body("GenerateContentInputTokensPerModelPerMinute-FreeTier", str(LIMIT), "46s"))]
     monkeypatch.setattr(program, "http_transport", lambda *_: replies.pop(0) if len(replies) > 1 else replies[0])
-    for name, value in {"VAR": tmp_path, "AFTER_A_REFUSAL": 0, "AFTER_A_REPLY": 0}.items():
-        monkeypatch.setattr(program, name, value)
+    seconds = itertools.count(1_800_000_000)  # One passes whenever the program looks at the clock.
+    monkeypatch.setattr(program, "time", SimpleNamespace(time=lambda: next(seconds), sleep=lambda _: None))
+    monkeypatch.setattr(program, "VAR", tmp_path)
     rows: list[dict] = []
-    program.measure(GEMMA, 10_000, minutes=0.008, write=rows.append)
+    program.measure(GEMMA, 10_000, minutes=0.2, write=rows.append)
     stored = [json.loads(line) for line in MEASURED.read_text().splitlines()]
     assert [row["status"] for row in rows[:3]] == [200, 503, 429]
     for status, row in zip((200, 503, 429), rows, strict=False):

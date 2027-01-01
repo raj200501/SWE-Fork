@@ -183,6 +183,16 @@ when the plan was frozen. This script checks that version out, analyzes the same
 scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json
 ```
 
+## Change something
+
+This runs everything that GitHub checks, on a clean copy of your last commit. It takes some minutes. The Git hooks that
+`scripts/bootstrap.sh` turns on do it before every push to `main` and refuse the push if a check fails. They also refuse
+a commit that holds an API key.
+
+```bash
+scripts/ci.sh push
+```
+
 ## Where things are
 
 | Path | Contents |

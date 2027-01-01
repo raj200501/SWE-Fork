@@ -30,9 +30,12 @@ python3 recount/check.py                               # the same numbers, count
 - **Never write an API key anywhere.** The hooks in `.githooks` scan commits, messages and pushes. Do not skip them.
   They only work after `scripts/bootstrap.sh`.
 - **No failed run on GitHub.** Its owner gets a mail for every one. Before a push to `main`, the hook runs the checks of
-  GitHub on a clean copy of the commit (`scripts/ci.sh push`) and refuses the push if one fails. What has passed is
-  remembered, so push again if the connection was lost meanwhile. Put new checks into `scripts/ci.sh`, not into the
-  workflow file. Versions of packages are fixed in `constraints.txt`.
+  GitHub on a clean copy of the commit (`scripts/ci.sh push`) and refuses the push if one fails, or while a service is
+  down that a run needs. It takes some minutes. In a fresh clone it only works after `scripts/bootstrap.sh`, too. What
+  has passed is remembered, so a second try is quick. Put new checks into `scripts/ci.sh`, not into the workflow file.
+  Versions of packages are fixed in `constraints.txt`, those of the build tools in `pyproject.toml`. A test may only
+  start the programs that `tests/conftest.py` lists, and it must not fail on a slow machine: wait for an event, never
+  for a number of seconds.
 - **Results are append-only.** Never edit or delete files in `results/live`. If a grade is wrong, fix the grader and run
   `swefork analyze`; stored observations can be graded again offline.
 - **No number in the paper by hand.** `paper/report.md` is the only source. A number is followed by its claim tag,

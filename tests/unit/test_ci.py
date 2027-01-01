@@ -5,6 +5,7 @@ import os
 import re
 import subprocess
 import time
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -12,12 +13,16 @@ from test_keyscan import ROOT, git, repo  # noqa: F401  (repo is a fixture)
 
 # Stands in for the checks inside a clean copy. It notes what it sees and fails if the file note.txt asks for it.
 CHECKS = """cd "$(dirname "$0")/.."
-echo "$1: $(cat note.txt) | $PWD | $$ | $(git status --short | wc -l) changed" >> "$SEEN"
+echo "$1: $(cat note.txt) | $PWD | $$ | $(git status --short | wc -l) changed, ${ONLY_HERE:-nothing else}" >> "$SEEN"
 case "$1: $(cat note.txt)" in
   "$1: $1 is broken") exit 1 ;;
   "unit: only containers goes on") until grep -q containers: "$SEEN"; do sleep 0.1; done; exit 1 ;;
   "containers: only containers goes on") exec sleep 300 ;;
 esac
+"""
+# Stands in for docker and curl, so that no test asks a real service.
+SERVICE = """[ ! -e "$DOWN/${0##*/}" ] || exit 1
+echo '{"name":"Actions","status":"'$(cat "$DOWN/status")'","updated_at":""}'
 """
 
 
@@ -49,15 +54,23 @@ def check(repo: Path, tmp_path: Path):  # noqa: F811
     python.parent.mkdir(parents=True)
     python.write_text('#!/bin/sh\nmkdir -p "$3/bin"\n')  # A real environment takes some seconds.
     python.chmod(0o755)
-    script.write_text(CHECKS)
+    script.write_text(CHECKS.replace("$SEEN", str(seen)))
     (repo / "note.txt").write_text("fine")
     git(repo, "add", "-A")
     assert git(repo, "commit", "-q", "-m", "stand-in").returncode == 0
     script.write_bytes((ROOT / "scripts/ci.sh").read_bytes())
+    down = tmp_path / "down"
+    down.mkdir()
+    (down / "status").write_text("operational")
+    for name in ("docker", "curl"):
+        (tmp_path / "bin").mkdir(exist_ok=True)
+        (tmp_path / "bin" / name).write_text("#!/bin/sh\n" + SERVICE.replace("$DOWN", str(down)))
+        (tmp_path / "bin" / name).chmod(0o755)
     (repo / "note.txt").write_text("unit is broken")  # Not committed, so it must not matter.
 
     def run() -> tuple[bool, list[str]]:
-        env = os.environ | {"SEEN": str(seen), "TMPDIR": str(tmp_path), "GIT_INDEX_FILE": str(tmp_path / "another")}
+        env = os.environ | {"TMPDIR": str(tmp_path), "GIT_INDEX_FILE": str(tmp_path / "another"), "ONLY_HERE": "a word",
+                            "PATH": f"{tmp_path / 'bin'}:{os.environ['PATH']}"}
         before = len(seen.read_text().splitlines())
         done = subprocess.run(["bash", str(script), "push"], env=env, capture_output=True, text=True, check=False,
                               timeout=100)
@@ -76,7 +89,7 @@ def commit(repo: Path, name: str, text: str) -> None:  # noqa: F811
 def test_the_commit_is_checked_in_a_clean_copy_and_only_once(repo: Path, check) -> None:  # noqa: F811
     passed, seen = check()
     assert passed and [line.split(" | ")[0] for line in seen] == ["containers: fine", "unit: fine"]
-    assert all(str(repo) not in line and line.endswith("| 0 changed") for line in seen), seen
+    assert all(str(repo) not in line and line.endswith("| 0 changed, nothing else") for line in seen), seen
     assert check() == (True, []), "what has passed is remembered"
 
     for part in ("containers", "unit"):
@@ -84,6 +97,20 @@ def test_the_commit_is_checked_in_a_clean_copy_and_only_once(repo: Path, check) 
         for _ in range(2):
             passed, seen = check()
             assert not passed and seen, "what has failed is not"
+
+
+def test_nothing_is_pushed_while_a_service_is_down_that_a_run_needs(check, tmp_path: Path) -> None:
+    down = tmp_path / "down"
+    (down / "docker").touch()
+    passed, seen = check()
+    assert not passed and len(seen) == 2
+    (down / "docker").rename(down / "curl")
+    assert check() == (False, []), "but what has passed is remembered"
+    (down / "curl").unlink()
+    (down / "status").write_text("major_outage")
+    assert check() == (False, [])
+    (down / "status").write_text("operational")
+    assert check() == (True, [])
 
 
 def is_running(pid: str) -> bool:
@@ -114,8 +141,14 @@ def test_live_results_are_only_checked_together_with_the_paper(repo: Path, check
     assert len(check()[1]) == 2
 
 
+def test_programs_that_github_may_not_have_cannot_be_started() -> None:
+    with pytest.raises(FileNotFoundError, match="GitHub"):
+        subprocess.run(["tmux", "-V"], check=False)
+
+
 def test_github_runs_the_same_script_and_fixed_versions() -> None:
     workflow = (ROOT / ".github/workflows/tests.yml").read_text()
     assert re.findall(r"- run: (.*)", workflow) == ["bash scripts/ci.sh unit", "bash scripts/ci.sh containers"]
     lines = [line for line in (ROOT / "constraints.txt").read_text().splitlines() if not line.startswith("#")]
-    assert lines and all(re.fullmatch(r"[\w.-]+==[\w.]+", line) for line in lines)
+    tools = tomllib.loads((ROOT / "pyproject.toml").read_text())["build-system"]["requires"]
+    assert lines and all(re.fullmatch(r"[\w.-]+==[\w.]+", line) for line in lines + tools)

@@ -18,10 +18,13 @@ again() {  # For everything that needs the network: five tries in about four min
 }
 
 tests() {  # On GitHub, a test that fails gets a second try, which the log shows. Before a push it does not.
-  pytest -q "$@" && return
-  [ -n "${GITHUB_ACTIONS:-}" ] || return 1
-  echo "Once more, only what has failed:"
-  pytest -q --last-failed --last-failed-no-failures none "$@"
+  local code=0
+  pytest -q "$@" || code=$?
+  if [ "$code" = 0 ] || [ -z "${GITHUB_ACTIONS:-}" ]; then return "$code"; fi
+  # Any other status than 1 means that pytest itself was cut off. Then it does not know which tests are missing.
+  if [ "$code" = 1 ]; then set -- --last-failed --last-failed-no-failures none "$@"; fi
+  echo "Once more:"
+  pytest -q "$@"
 }
 
 unit() {
@@ -40,22 +43,36 @@ unit() {
 }
 
 containers() {
-  docker version > /dev/null
+  again docker version > /dev/null
   again pip install --quiet -c constraints.txt -e '.[dev]'
   again python3 -c 'from swefork.sandbox.docker import *; ensure_image(AGENT_IMAGE); ensure_image(VERIFIER_IMAGE)'
   tests tests/docker
 }
 
 job() {  # PART COMMIT FOLDER: what a job on GitHub does, with nothing of this machine but its programs.
-  local python=.venv/bin/python
+  local name keep=() python=.venv/bin/python
   [ -x "$python" ] || python=python3.12
   git init -q "$3/repo"
   git -C "$3/repo" fetch -q --depth 1 "file://$PWD" "$2"
   git -C "$3/repo" checkout -q FETCH_HEAD
   "$python" -m venv "$3/env"
   mkdir "$3/home"
-  PIP_CACHE_DIR="${PIP_CACHE_DIR:-$HOME/.cache/pip}" DOCKER_CONFIG="${DOCKER_CONFIG:-$HOME/.docker}" \
+  for name in $(compgen -e | grep -iE '_proxy$|^(ssl|requests|curl|pip|docker)_|^tmpdir$'); do
+    keep+=("$name=${!name}")  # For the network, Docker and the temporary folder. GitHub's machine has no other ones.
+  done
+  env -i PIP_CACHE_DIR="$HOME/.cache/pip" DOCKER_CONFIG="$HOME/.docker" "${keep[@]}" CI=true LANG=C.UTF-8 \
     HOME="$3/home" PATH="$3/env/bin:$PATH" bash "$3/repo/scripts/ci.sh" "$1"
+}
+
+online() {  # A run on GitHub needs all of these. While one of them is down, a push would only end in a failed run.
+  local page
+  later() { echo "$1. Please push again later." >&2; exit 1; }
+  docker manifest inspect python:3.12-slim > /dev/null || later "Docker Hub does not answer"
+  for page in https://pypi.org/simple/pip/ http://azure.archive.ubuntu.com/ubuntu/dists/noble/Release; do
+    curl -fsS -o /dev/null --max-time 20 --retry 2 "$page" || later "$page does not answer"
+  done
+  if curl -fsS --max-time 20 --retry 2 https://www.githubstatus.com/api/v2/components.json |
+    grep '"name":"Actions","status":"[^o]' > /dev/null; then later "GitHub reports a problem with Actions"; fi
 }
 
 push() {
@@ -66,22 +83,24 @@ push() {
   # The stored turns of live runs come in many small commits. Only the finished paper depends on them.
   if git cat-file -e "$commit:paper/report.md" 2> /dev/null; then skip=nothing; fi
   content=$(git ls-tree -r "$commit" | grep -v $'\t'"$skip" | sha256sum | cut -c1-20)
-  if [ -e "var/checked/$content" ]; then return; fi
+  if [ -e "var/checked/$content" ]; then online; return; fi
 
   echo "Checking $(git log -1 --format='%h (%s)' "$commit") before it goes to GitHub. This takes some minutes."
   folder=$(mktemp -d)
   set -m  # Each of the two parts is a group of processes, which can be stopped as a whole.
   trap "kill -- \$(jobs -p | sed 's/^/-/') 2> /dev/null || :; wait || :
-        rm -rf '$folder' 2> /dev/null || { sleep 2; rm -rf '$folder'; }" EXIT
+    '$folder/containers/env/bin/python' -c 'from swefork.sandbox.docker import *; remove_leftovers()' 2> /dev/null || :
+    rm -rf '$folder' 2> /dev/null || { sleep 2; rm -rf '$folder'; }" EXIT
   { job unit "$commit" "$folder/unit" 2>&1 | sed -u 's/^/unit: /'; } &
   { job containers "$commit" "$folder/containers" 2>&1 | sed -u 's/^/containers: /'; } &
   wait -n  # If the first part to end has failed, the other one is stopped.
   wait -n
   mkdir -p var/checked
   touch "var/checked/$content"
+  online
 }
 
 case "${1:-}" in
   unit | containers | push) "$@" ;;
   *) sed -n '2,6s/^# \{0,1\}//p' "$0" >&2; exit 2 ;;
-esac
+esac; exit  # In this line, because Bash would go on reading if the file has changed meanwhile.

@@ -37,6 +37,7 @@ STYLE: dict[str, Any] = {
     "axes.grid": True, "axes.axisbelow": True, "grid.color": GRID, "grid.linewidth": 0.6, "text.color": INK,
     "xtick.color": SOFT, "ytick.color": INK, "xtick.labelsize": 7, "ytick.labelsize": 7.5, "xtick.major.size": 0,
     "ytick.major.size": 0, "pdf.fonttype": 42, "svg.hashsalt": "swefork", "figure.dpi": 100,
+    "text.hinting": "no_hinting",
 }
 
 
