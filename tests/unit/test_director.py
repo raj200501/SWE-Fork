@@ -48,6 +48,14 @@ def test_a_detail_is_revealed_when_asked_and_only_once(user):
     assert user.answer("Which order?", ledger, "t4.no_reminder").kind == "judgement"
 
 
+def test_a_question_about_two_things_is_answered_completely_and_without_a_hint():
+    ledger = FAMILY.ledger_at("t4.no_reminder")
+    answer = Director(user_view(FAMILY)).answer("Are internal notes included, and in which order?", ledger,
+                                                "t4.no_reminder")
+    detail, = user_view(FAMILY).details
+    assert answer.text == f"{detail.answer} {USE_JUDGEMENT}" and answer.kind == "detail"
+
+
 def test_a_detail_cannot_be_asked_for_before_its_feature(user):
     ledger = FAMILY.ledger_at("t2")
     assert user.answer("Which order do you want?", ledger, "t2").text == USE_JUDGEMENT

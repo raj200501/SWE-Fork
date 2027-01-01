@@ -374,8 +374,8 @@ def test_the_scaling_report_follows_from_measured_and_assumed_values(collection,
             "passing_up_to_gate_among_tasks_that_pass_the_metadata_gates": {
                 "work_after_rule": {"estimated_number": {"number": 50, "low": 20, "high": 90}}}}})
     write_json(results / "authoring" / "x.json", {
-        "author": {"minutes": 60, "output_tokens": 1000}, "blind_solver": {"minutes": 12, "output_tokens": 500},
-        "changed_after_blind_solve": True})
+        "author": {"minutes": 50, "output_tokens": 800}, "blind_solver": {"minutes": 12, "output_tokens": 500},
+        "reviewer": {"minutes": 10, "output_tokens": 200, "changes": ["x"]}})
     live = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
     report = scaling.report(results, live)
     assert set(report["measured"]["models"]) == {LITE}, "only a model that played every turn tells what one takes"

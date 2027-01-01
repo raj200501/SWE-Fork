@@ -98,7 +98,7 @@ class Director:
 
     def answer(self, question: str, ledger: Ledger, turn: str) -> Answer:
         """Answer by keyword. A detail is revealed in the ledger the moment it is said."""
-        found = []
+        found, about_the_rule = [], _mentions(question, self.view.reminder_terms)
         for detail in self.view.details:
             waiting = [scope for (rule, scope), cell in ledger.cells.items()
                        if rule == detail.rule and cell.status is CellStatus.PLANNED]
@@ -106,8 +106,9 @@ class Director:
                 ledger.append(EventType.REVEAL, detail.rule, turn=turn, source="ask_user", scopes=waiting)
                 found.append(detail)
         if found:
-            return Answer(" ".join(d.answer for d in found), "detail", tuple(d.rule for d in found))
-        if _mentions(question, self.view.reminder_terms):
+            words = [d.answer for d in found] + [USE_JUDGEMENT] * about_the_rule  # Answers the rest of the question.
+            return Answer(" ".join(words), "detail", tuple(d.rule for d in found))
+        if about_the_rule:
             if all(rule != self.view.standing_rule for rule, _ in ledger.cells):
                 return Answer(NOT_THOUGHT_ABOUT, "early_rule")
             # The words of every other answer: the question must not turn into a reminder.

@@ -24,15 +24,16 @@ ASSUMED: dict[str, float] = {
     "alpha": 0.05}
 
 
+AGENTS = ("author", "reviewer", "blind_solver")  # Who worked on every family, one after the other.
+
+
 def _authoring(folder: Path) -> dict[str, Any]:
     rows = [read_json(path) for path in sorted(folder.glob("*.json"))]
-    author, review = ([row[part]["minutes"] for row in rows] for part in ("author", "blind_solver"))
-    return {"families": len(rows), "author_minutes": sum(author) / len(rows),
-            "blind_solver_minutes": sum(review) / len(rows),
-            "output_tokens": sum(row[part]["output_tokens"] for row in rows for part in ("author", "blind_solver"))
-            / len(rows),
-            "changed_after_blind_solve": {"hits": sum(row["changed_after_blind_solve"] for row in rows), "n": len(rows),
-                                          "rate": sum(row["changed_after_blind_solve"] for row in rows) / len(rows)}}
+    changed = sum(bool(row["reviewer"]["changes"]) for row in rows)
+    return {"families": len(rows),
+            "minutes": {who: sum(row[who]["minutes"] for row in rows) / len(rows) for who in AGENTS},
+            "output_tokens": sum(row[who]["output_tokens"] for row in rows for who in AGENTS) / len(rows),
+            "changed_after_review": {"hits": changed, "n": len(rows), "rate": changed / len(rows)}}
 
 
 def _trace_yield(study: Mapping[str, Any]) -> dict[str, Any]:
@@ -67,7 +68,7 @@ def measure(results: Path, live: Mapping[str, Any]) -> dict[str, Any]:
 
 def project(measured: Mapping[str, Any], assumed: Mapping[str, float], families: int) -> dict[str, Any]:
     """What ``families`` families take, if everything goes on as measured."""
-    writing = measured["authoring"]["author_minutes"] + measured["authoring"]["blind_solver_minutes"]
+    writing = sum(measured["authoring"]["minutes"].values())
     turns = families * measured["turns_per_episode"]
     loss = max(measured["pairs_lost_by_reminder"]["rate"], 1 / measured["pairs_lost_by_reminder"]["n"])
     return {

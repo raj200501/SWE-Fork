@@ -54,7 +54,8 @@ An overlay holds whole files. To delete files, list their paths in a file named 
   them or, better, only some (for example only managed customers), so that the boundary can be checked. **Reuse** is
   measured by the standing rule's checks in these scopes. At least two of them must not need the small part.
 - `reminder_terms`: word stems that would give the standing rule away. They must not occur in the t4 feature, small
-  part or filler, and must occur in the rule and in the reminder.
+  part or filler, and must occur in the rule and in the reminder. They also decide which questions of the agent count
+  as being about the rule, so leave out words that fit many other questions ("exist", "summary").
 - `entry_points`: every function the probes call, as `package.module:function`, with the message part that
   introduces it, or `"repo"` if it already exists.
 - `bug`: `file` has the planted bug, `blamed` is the file that the wrong explanation names (by its full path).
