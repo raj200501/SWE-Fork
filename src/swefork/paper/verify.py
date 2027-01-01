@@ -14,7 +14,7 @@ from swefork.paper.claims import (
     unbacked_numbers,
     wrong_claims,
 )
-from swefork.util.jsonio import read_json, write_json
+from swefork.util.jsonio import read_json, read_lines, write_json
 
 Tables = Mapping[str, Callable[[], build.Table]]
 
@@ -69,3 +69,11 @@ def problems_in_paper(root: Path, tables: Tables) -> list[str]:
     except (ClaimError, build.PaperError) as error:
         problems.append(f"the paper cannot be rebuilt: {error}")
     return problems
+
+
+def old_ledger(root: Path) -> list[str]:
+    """The ledger sums up a database that only the collecting machine has. It must cover every published request."""
+    covered = read_json(root / "results" / "ledger.json")["last"]
+    last = max((row["at"] for path in root.glob("results/live/*/calls.jsonl") for row in read_lines(path)), default="")
+    return [f"results/ledger.json ends at {covered}, but the last request was at {last}; run: swefork ledger"
+            ] if covered < last else []

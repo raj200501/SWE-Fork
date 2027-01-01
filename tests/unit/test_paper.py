@@ -15,8 +15,9 @@ from swefork.judges import Verdict
 from swefork.paper import build
 from swefork.paper.claims import Claim
 from swefork.paper.quotes import QuoteError, quote, wrong
-from swefork.paper.verify import all_claims, problems_in_paper, write_paper
+from swefork.paper.verify import all_claims, old_ledger, problems_in_paper, write_paper
 from swefork.sandbox.tree import File, Tree
+from swefork.util.jsonio import write_json
 
 PAPER = Path(__file__).parents[2] / "paper"
 TEXT = """# A title
@@ -277,3 +278,13 @@ def test_a_table_gets_the_form_that_its_size_needs():
 def test_rows_of_a_table_must_fit(tmp_path):
     with pytest.raises(build.PaperError, match="different length"):
         build.Table(["a", "b"], "ll", [["only one"]]).markdown("x", tmp_path)
+
+
+def test_the_ledger_covers_every_published_request(tmp_path):
+    calls = tmp_path / "results/live/pilot/calls.jsonl"
+    calls.parent.mkdir(parents=True)
+    calls.write_text('{"at": "2027-01-01T10:00:00Z"}\n{"at": "2027-01-01T12:00:00Z"}\n')
+    write_json(tmp_path / "results/ledger.json", {"last": "2027-01-01T12:00:00Z"})
+    assert old_ledger(tmp_path) == []
+    write_json(tmp_path / "results/ledger.json", {"last": "2027-01-01T11:59:59Z"})
+    assert "the last request was at 2027-01-01T12:00:00Z" in old_ledger(tmp_path)[0]

@@ -11,6 +11,6 @@ work without a failed check [[...]]. Of {{look.accepted}} submissions in which n
 right for the judges as well. {{look.other}} had another fault that our checks do not look for, and {{look.broken}}
 broke the rule. So {{look.left_out}} family is left out for all models: `jsonl_pipeline`. Its rule wants every rejected
 record to be noted with the number of its line. After a cell with a line break, one submission noted the wrong line, and
-no check noticed. [[MORE FAMILIES, IF ANY, EACH WITH ITS REASON.]] All numbers below are without this family, except in
-Table @completion@ and Table @service@, which count everything that was played. Appendix B shows the comparisons with
-all families.
+no check noticed. [[MORE FAMILIES, IF ANY, EACH WITH ITS REASON.]] All results of live turns below are without this
+family, except in Table @completion@ and Table @service@, which count everything that was played. Appendix B shows the
+comparisons with all families.

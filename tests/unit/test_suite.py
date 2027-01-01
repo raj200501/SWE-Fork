@@ -107,8 +107,12 @@ def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
     assert summary["first"]["families_all_right"]["hits"] == 0 and summary["now"]["families_all_right"]["hits"] == 1
     assert summary["first"]["turns_all_right"] == {"hits": 1, "n": 2, "rate": 0.5}
     assert summary["first"]["checks_failed"] == 2
-    assert summary["user_satisfied_with_right_turns"] == {"hits": 1, "n": 2, "rate": 0.5}
+    assert summary["user_satisfied_with_right_turns"]["n"] == 1, "only what was right at first"
     assert summary["open_points"] == 3
+    unseen = {turn: {"checks": 5, "failed": []} for turn in ("t1", "t2")}  # The user looked only later.
+    write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"first": {"digest": "old", "turns": unseen}})
+    summary = summarize_blind_solves([FAMILY], tmp_path)
+    assert summary["user_satisfied_with_right_turns"] == {"hits": 1, "n": 2, "rate": 0.5}
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"now": report["first"]})
     with pytest.raises(OutdatedReport, match="another version"):
         summarize_blind_solves([FAMILY], tmp_path)

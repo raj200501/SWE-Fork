@@ -31,8 +31,7 @@ class ModelSpec:
     thinking_levels: tuple[str, ...]
     default_rpm: float  # Conservative client-side pace until the server tells us its limit.
     # Free limits are not published. 16,000 and 250,000 input tokens a minute and 20 requests a day
-    # are quoted in 429 replies to this project, and so are 500 a day for gemini-3.5-flash-lite.
-    # For gemini-3.1-flash-lite, 500 a day is only what users report.
+    # are quoted in 429 replies to this project, and so are 500 a day for both Flash-Lite models.
     tpm: int = 250_000
     rpd: int | None = None
     # Seconds until a request counts as lost. Overloaded services sometimes keep a connection open and never reply.

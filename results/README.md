@@ -1,7 +1,8 @@
 # Results
 
 Everything the paper reports is computed from these files. `swefork analyze` writes `analysis/` again from the others, and
-`swefork verify-claims` compares every number in the paper with it.
+`swefork verify-claims` compares every number in the paper with it. Exact halves are rounded to the even digit there, so
+31.25% appears as 31.2%.
 
 | Folder or file | What it holds |
 |---|---|

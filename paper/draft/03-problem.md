@@ -38,7 +38,7 @@ A submission is correct if every check in $G$ passes and every check in $S$ fail
 
 ### 3.2 Four Capabilities
 
-Each task has five steps. In turn 1 the user asks for a feature (T1). In turn 2 they see that the result breaks a rule
+Each task has five steps. In turn 1 the user asks for a feature (T1). In turn 2 they see that the program breaks a rule
 that they have not stated so far, and state it in general terms (T2). We call it the *standing rule*, because it holds
 for everything from then on. If the user cannot see the problem, because the agent already did it right or because the
 feature only gives an error, they leave out the complaint and just state the rule. Turn 3 asks for more, in code that

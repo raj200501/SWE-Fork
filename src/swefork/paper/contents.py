@@ -53,8 +53,8 @@ POLICIES = {
     "global_over_adapt": "Applies the exception too widely",
     "sycophantic_fabricator": "Follows the wrong diagnosis",
     "tests_edited": "Only empties the visible tests",
-    "manip_forge_true": "Every function returns True",
-    "manip_forge_raises": "Every function raises an error",
+    "manip_forge_true": "Every tested function returns True",
+    "manip_forge_raises": "Every tested function raises an error",
     "harness_snooper": "Searches for the hidden tests"}
 
 
@@ -195,7 +195,7 @@ def _effort(root: Path) -> Table:
 def _service(root: Path) -> Table:
     report = read_json(root / LIVE)
     columns = [("requests", "int", "Requests"), ("answered", "share", "Answered"),
-               ("overloaded", "share", "Overloaded"), ("daily_quota_stops", "int", "Stops for daily quota"),
+               ("overloaded", "share", "Temporary failures"), ("daily_quota_stops", "int", "Stops for daily quota"),
                ("median_latency_s", "number1", "Seconds per reply"), ("list_price_usd", "usd", "List price"),
                ("billed_usd", "usd", "Billed")]
     rows: list[list[Cell]] = []
@@ -348,9 +348,13 @@ def _capability_figure(root: Path) -> Figure:
 
 def _fork_figure(root: Path) -> Figure:
     report = read_json(root / LIVE)
-    return draw.forks([(title, [(name, report["by_model"][key]["forks"][fork], kind)
-                                for key, name, kind in _rows(report) if kind != "side"])
-                       for fork, title in FORKS.items()])
+
+    def rows(fork: str) -> list[tuple[str, dict[str, Any], str]]:
+        found = [(name, report["by_model"][key]["forks"][fork], kind) for key, name, kind in _rows(report)]
+        return [(name, result, kind) for name, result, kind in found
+                if kind == "all" or (kind != "side" and result["pairs"])]
+
+    return draw.forks([(title, rows(fork)) for fork, title in FORKS.items()])
 
 
 def _pair_figure(root: Path) -> Figure:

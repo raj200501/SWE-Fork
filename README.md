@@ -175,6 +175,7 @@ scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json
 | `scripts/blind_solve.py` | has a family solved by somebody who sees only the messages |
 | `results/` | every attempt with its conversation, observations and grades |
 | `docs/RESEARCH_REVIEW.md` | related work, and what is new here and what is not |
+| `docs/INSTRUCTIONS.md` | what the agents were told that wrote, reviewed, solved and judged |
 
 ## Limits
 

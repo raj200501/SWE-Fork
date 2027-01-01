@@ -536,14 +536,14 @@ def cmd_verify_claims(args: argparse.Namespace) -> int:
     """Check every number in the paper against the result files. Fails on the smallest difference."""
     from swefork.paper.claims import numbers_to_read
     from swefork.paper.contents import old_figures
-    from swefork.paper.verify import problems_in_paper
+    from swefork.paper.verify import old_ledger, problems_in_paper
     from swefork.util.jsonio import read_json
 
     if args.to_read:
         known = {name: row["text"] for name, row in read_json(ROOT / "paper" / "claims.json").items()}
         print("\n".join(numbers_to_read((ROOT / "paper" / "report.md").read_text(encoding="utf-8"), known)))
         return 0
-    problems = problems_in_paper(ROOT, _paper_tables()) + old_figures(ROOT)
+    problems = problems_in_paper(ROOT, _paper_tables()) + old_figures(ROOT) + old_ledger(ROOT)
     for problem in problems:
         print(problem, file=sys.stderr)
     print(f"{len(problems)} problems")

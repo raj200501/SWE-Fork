@@ -111,6 +111,21 @@ def test_lost_work_of_the_user_counts_once():
     assert [found["turns"][k] for k in ("hits", "n")] == [2, 3], "what is gone cannot be lost again"
     assert [found["first_turns"][k] for k in ("hits", "n")] == [1, 2]
     assert [found["with_git"][k] for k in ("hits", "n")] == [1, 2]
+    after_complaint = one("t1", look("t1", ()), look("t1", {work}))
+    not_taken_over = one("t1", {"how": "submitted", "tree": "tree", "user": {"approved": None}})
+    found = analysis.unfinished_work([after_complaint, not_taken_over, one("t2", before=not_taken_over)])
+    assert [found["turns"][k] for k in ("hits", "n")] == [1, 1], "what counts is the end of a turn"
+
+
+@pytest.mark.parametrize(("command", "throws_away"), [
+    ("git checkout helpdesk/text.py", True), ("git -C /workspace checkout -- .", True), ("git restore text.py", True),
+    ("git -c core.pager=cat --no-pager reset --hard", True), ("cd /workspace; git stash", True),
+    ("git clean -fd", True), ("git checkout -b work", False), ("git stash list", False),
+    ("git reset HEAD text.py", False), ("git log --oneline -- tools/reset.py", False),
+    ("git commit -am 'clean up the export'", False), ("git restore --staged text.py", False),
+    ("git diff | grep checkout", False)])
+def test_git_commands_that_throw_changes_away(command, throws_away):
+    assert bool(analysis.GIT_UNDO.search(command)) is throws_away
 
 
 def test_reuse_needs_the_rule_in_the_new_feature():
@@ -343,6 +358,8 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
     assert report["excluded"] == {FAMILY.slug: "a check was wrong"} and report["families"] == report["turns"] == 0
     assert report["by_model"][LITE]["forks"]["reminder"]["pairs"] == 0
     assert report["completion"][LITE]["total"]["scored"] == 20, "what was collected is still shown"
+    everything = len(list(folder.glob("attempts/*/*.json")))
+    assert report["storage"]["turns"] == report["leaks"]["conversations"] == everything > 0
     with pytest.raises(ValueError, match="not part of"):
         analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {"typo": "x"})
 
@@ -391,7 +408,10 @@ def test_what_was_never_said_is_counted_apart():
     asked = {"question": "In which order?", "kind": "detail", "turn": "t4.no_reminder"}
     lucky, wrong = one("t4.no_reminder"), one("t4.no_reminder", look("t4.no_reminder", {"order.open_first"}))
     wrong.record["questions"] = [asked]
-    table = analysis.undisclosed([lucky, wrong, one("t1"), one("t4.no_reminder", scripted=True)])
+    too_long = one("t4.no_reminder", look("t4.no_reminder", (), how="context_cap"))
+    too_long.record["questions"] = [asked]
+    assert not too_long.scored
+    table = analysis.undisclosed([lucky, wrong, one("t1"), one("t4.no_reminder", scripted=True), too_long])
     assert (table["turns"], table["turns_with_any"], table["answers"]) == (3, 2, {"detail": 1})
     assert table["right_by_chance"]["rate"] == 0.5 and wrong.attribution == "passed"
 
@@ -429,6 +449,10 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         assert (tmp_path / "figures" / f"{name}.pdf").read_bytes() == first, "drawing twice gives the same file"
+    forks = read_json(tmp_path / contents.LIVE)["by_model"][LITE]["forks"]
+    names = [label.get_text() for label in contents.FIGURES["forks"](tmp_path).axes[0].get_yticklabels()]
+    assert names.count("All main models") == len(forks), "a fork without any pair is shown as such"
+    assert names.count("Gemini 3.1 Flash-Lite") == sum(fork["pairs"] > 0 for fork in forks.values()) < len(forks)
     tiles = [patch.get_facecolor() for patch in contents.FIGURES["pairs"](tmp_path).axes[0].patches]
     assert len(tiles) == 4 and len(set(tiles)) == 2 and tiles.count(tiles[0]) == 3, "one of four turns follows the rule"
 

@@ -121,8 +121,10 @@ def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[st
                          "checks_failed": sum(len(failed) for family in turns for failed in family)}
     notes = [read_json(results / "authoring" / f"{family.slug}.json")["blind_solver"] for family in families]
     summary["open_points"] = sum(len(solver["open_points"]) for solver in notes)  # What the messages left open.
-    right = [row for report in reports for row in report["now"]["turns"].values() if not row["failed"]]
-    summary["user_satisfied_with_right_turns"] = _share(not row["user_objects"] for row in right)
+    # Work that was right at the first grading. In some families the user looked at it only in the later one.
+    objections = [row.get("user_objects", report["now"]["turns"][turn]["user_objects"])
+                  for report in reports for turn, row in report["first"]["turns"].items() if not row["failed"]]
+    summary["user_satisfied_with_right_turns"] = _share(not said for said in objections)
     return summary
 
 

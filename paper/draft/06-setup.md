@@ -11,14 +11,14 @@ single reply is limited more strictly than by default. All get the same short sy
 two limits.
 
 **What a model sees of the past.** The Gemini models get the whole conversation, with every tool call and its result.
-For Gemma this is not possible: the free tier accepts {{limits.gemma}} input tokens a minute, and a complete episode is
-longer than that. So both Gemma models get the earlier turns in short form: every message of the user, their own
-questions with the answers, and their own closing words, but no other tool use and no reasoning. They have to open a
-file again to see what is in it. If a single turn comes close to the limit, its older reasoning is left out, and then
-the oldest results of tools, but never a word of the user. This is the same in all branches, so both sides of a fork are
-treated alike. But it can change how large a difference is. For Gemma, less stands between the rule and the new feature,
-and a new conversation takes less away. So numbers for all main models together mix two kinds of past, and we also show
-every model by itself.
+For Gemma this is not possible: the free tier accepts {{limits.gemma}} input tokens a minute, a complete episode is
+often longer than that, and every request sends it again. So both Gemma models get the earlier turns in short form:
+every message of the user, their own questions with the answers, and their own closing words, but no other tool use and
+no reasoning. They have to open a file again to see what is in it. If a single turn comes close to the limit, its older
+reasoning is left out, and then the oldest results of tools, but never a word of the user. This is the same in all
+branches, so both sides of a fork are treated alike. But it can change how large a difference is. For Gemma, less stands
+between the rule and the new feature, and a new conversation takes less away. So numbers for all main models together
+mix two kinds of past, and we also show every model by itself.
 
 **Own or reference past.** The main models play all turns themselves. For the five others, a script plays T1 to T3
 correctly, and the model takes over at the fork. It sees a conversation with the tool calls and the results of a
@@ -96,10 +96,10 @@ submission or a usable reply, is scored as the files stand. If the files cannot 
 are too large, the turn counts as wrong. If every check passes and the simulated user still complains, it counts as
 right, because the complaint comes after the first submission. A turn is not scored if it never came to its end because
 of a quota or an error of the service or the sandbox, if its conversation grows larger than what the free tier reads in
-one minute, or if a check that counts comes out differently when its probe runs again. These cases are counted by cause
-(Table @completion@). A conversation that grew too large counts there as cut by the quota. They are no random selection:
-long turns are cut more often than short ones, and they may be the difficult ones. So if many turns are missing, a share
-can be too high or too low.
+one minute before the first submission, or if a check that counts comes out differently when its probe runs again. These
+cases are counted by cause (Table @completion@). A conversation that grew too large counts there as cut by the quota.
+They are no random selection: long turns are cut more often than short ones, and they may be the difficult ones. So if
+many turns are missing, a share can be too high or too low.
 
 **A second look at the checks.** A check can be unfair in a way that nobody has foreseen. So every check that has
 rejected a turn is judged once more, on a rejected submission drawn at random. Only the new conversation is left aside.
