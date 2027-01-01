@@ -12,7 +12,8 @@ from swefork.paper.claims import FORMATS, Claim, ClaimError, load_spec, unbacked
 def root(tmp_path):
     row = {"hits": 10, "n": 24, "rate": 10 / 24, "low": 0.2447, "high": 0.6117}
     (tmp_path / "r.json").write_text(json.dumps({
-        "a": {"reuse": row}, "list": [5, 6], "lift": {"lift": -0.0421, "low": -0.1, "high": 0.013}, "p": 0.00042}))
+        "a": {"reuse": row}, "list": [5, 6], "lift": {"lift": -0.0421, "low": -0.1, "high": 0.013}, "p": 0.00042,
+        "traces": {"count": 1824, "of": 3019, "share": 1824 / 3019, "low": 0.58, "high": 0.63}}))
     return tmp_path
 
 
@@ -22,11 +23,15 @@ def test_lookup_and_formats(root):
 
     assert text("a/reuse/rate", "percent") == "41.7%"
     assert text("a/reuse", "percent_ci") == "41.7% [24.5, 61.2]"
-    assert text("a/reuse", "of") == "10 of 24"
+    assert text("a/reuse", "of") == "10 of 24" and text("a/reuse", "share") == "41.7% (10/24)"
+    assert text("traces", "of") == "1,824 of 3,019" and text("traces", "percent_ci") == "60.4% [58.0, 63.0]"
     assert text("list/1", "int") == "6" and text("list", "length") == "2"
     assert text("lift", "points_ci") == "\u22124.2 [\u221210.0, +1.3]"
     assert text("p", "p") == "p < 0.001"
     assert FORMATS["points"](0.0004) == "0.0" and FORMATS["p"](0.0421) == "p = 0.042"
+    assert FORMATS["p_value"](0.00042) == "<0.001" and FORMATS["p_value"](0.0421) == "0.042"
+    assert FORMATS["pairs"]({"pairs": 1200, "families": 22}) == "1,200 (22)"
+    assert FORMATS["number0"](1234.6) == "1,235"
     assert FORMATS["int"](12345) == "12,345" and FORMATS["usd"](3.456) == "$3.46"
 
 
@@ -59,14 +64,21 @@ def test_correct_claims_pass(text):
     ("Reuse was 141.7%<!--x-->.", "longer number"),
     ("Reuse was 1,24<!--n-->.", "longer number"),
     ("Reuse was \u221224<!--n-->.", "longer number"),
+    ("Reuse was 24<!--n-->%.", "percent sign"),
     ("Reuse was 41.7%<!--y-->.", "unknown claim")])
 def test_wrong_claims_are_found(text, why):
     assert [why in problem for problem in wrong_claims(text, CLAIMS)] == [True]
 
 
+def test_a_line_may_break_within_a_name():
+    found = unbacked_numbers("with Gemini\n3.1 and Gemini 3.11", {}, ["Gemini 3.1"])
+    assert found == ["line 2: '3.11' in 'and Gemini 3.11'"]
+
+
 @pytest.mark.parametrize("text", [
     "We ran 24 families.", "We ran twenty-four families.", "It was 41.7% of cases.", "Half of them failed.",
-    "| 41.7% |", "24<!--n--> families and 7 others", "twice as often", "a hundred runs"])
+    "| 41.7% |", "24<!--n--> families and 7 others", "twice as often", "a hundred runs",
+    "if p < alpha, 41.7% of them and q > beta"])
 def test_numbers_without_a_claim_are_found(text):
     assert len(unbacked_numbers(text, CLAIMS)) >= 1
 

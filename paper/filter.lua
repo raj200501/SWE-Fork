@@ -18,14 +18,18 @@ function Table(tbl)
   for _, row in ipairs(head) do all[#all + 1] = row end
   for _, row in ipairs(body) do all[#all + 1] = row end
   -- Long left-aligned text columns wrap and share the width; the others take what they need.
+  -- If a table would be wider than the page, all its left-aligned columns and long heads wrap.
+  local widest = 0
+  for i in ipairs(tbl.colspecs) do widest = widest + longest(all, i) + 2 end
+  local crowded = widest > 115
   local wrap, total, fixed = {}, 0, 0
   for i, spec in ipairs(tbl.colspecs) do
     local size = longest(all, i)
-    if spec[1] == 'AlignLeft' and size > 30 then
+    if spec[1] == 'AlignLeft' and (size > 30 or crowded) then
       wrap[i] = math.sqrt(size)
       total = total + wrap[i]
     else
-      fixed = fixed + longest(all, i) + 2
+      fixed = fixed + size + 2
     end
   end
   local free = math.max(0.3, 1 - fixed * 0.0098 - 0.02 * #tbl.colspecs)
@@ -40,7 +44,7 @@ function Table(tbl)
     for i, cell in ipairs(row.cells) do cells[i] = latex(cell.contents) end
     return table.concat(cells, ' & ') .. ' \\\\'
   end
-  local out = { '\\begin{table}[tb]', '\\centering\\small' }
+  local out = { '\\begin{table}[tb]', crowded and '\\centering\\footnotesize' or '\\centering\\small' }
   if #tbl.caption.long > 0 then out[#out + 1] = '\\caption{' .. latex(tbl.caption.long) .. '}' end
   out[#out + 1] = '\\begin{tabular}{@{}' .. spec .. '@{}}'
   out[#out + 1] = '\\toprule'

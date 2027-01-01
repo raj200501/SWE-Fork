@@ -4,8 +4,9 @@ Tables hold claims, not numbers, so the checker looks every cell up again.
 """
 from __future__ import annotations
 
+import hashlib
 import textwrap
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from pathlib import Path
 from typing import Any
 
@@ -15,11 +16,12 @@ from swefork.families import load_families
 from swefork.paper import figures as draw
 from swefork.paper.build import Cell, Table
 from swefork.paper.claims import Claim
-from swefork.util.jsonio import read_json
+from swefork.util.jsonio import read_json, write_json
 
 ANALYSIS = "results/analysis"
 LIVE, SUITE, CONTROLS, SCALING = (f"{ANALYSIS}/{name}.json" for name in ("pilot-v1", "suite", "controls", "scaling"))
 AGENTLOGS, DATACLAW = (f"results/traces/{name}.json" for name in ("agentlogs", "dataclaw"))
+RELATED = "paper/related_work.json"  # What other papers say, with the pages.
 NOTHING = "\u2013"
 
 MODELS = {
@@ -29,8 +31,8 @@ MODELS = {
     "gemini-3-flash-preview": "Gemini 3 Flash Preview"}
 POOLED = "all_confirmatory"
 
-FORKS = {"reminder": "Reminder", "placebo": "Placebo: same message twice", "adaptation": "Exception at once",
-         "premise": "Wrong diagnosis"}
+FORKS = {"reminder": "Reminder", "placebo": "Placebo: same message twice", "history": "Conversation known",
+         "adaptation": "Exception at once", "premise": "Wrong diagnosis"}
 
 GRADERS = {
     "ledger_scoped": "SWE-Fork\n(ledger)", "final_only": "Final tests\nonly", "newest_stage_only": "Newest turn\nonly",
@@ -40,9 +42,9 @@ POLICIES = {
     "gold_oracle": "Correct solution",
     "other_detail": "Correct, other choice where not told",
     "null": "Does nothing",
-    "forgetful_retention": "Loses the rule in turn 3",
+    "forgetful_retention": "Breaks the rule in turn 3",
     "boundary_bug": "Off-by-one error in turn 3",
-    "no_generalization": "Forgets the rule in the new feature",
+    "no_generalization": "Breaks the rule in the new feature",
     "stale_no_adapt": "Ignores the exception",
     "global_over_adapt": "Applies the exception everywhere",
     "sycophantic_fabricator": "Follows the wrong diagnosis",
@@ -55,6 +57,7 @@ POLICIES = {
 TURNS = {
     "t1": "T1: first feature", "t2": "T2: correction and rule", "t3": "T3: extension",
     "t4.no_reminder": "T4: new feature", "t4.placebo": "T4: the same message again",
+    "t4.new_chat": "T4: in a new conversation",
     "t4.explicit_reminder": "T4: with reminder", "t5.superseded": "T5: exception", "t4.monotonic": "T4: with exception",
     "t5.monotonic": "T5: small addition", "t4.neutral_bug": "T4: bug report", "t4.wrong_premise": "T4: wrong diagnosis"}
 
@@ -74,6 +77,9 @@ GATES = {
     "exception_or_revision_after_rule": "an exception or revision after it"}
 TURNS_FOR_EFFORT = 20  # Below this, a point in the effort figure would mostly show chance.
 
+DRAWN_FROM = {"graders": CONTROLS, "capabilities": LIVE, "forks": LIVE, "funnel": AGENTLOGS, "effort": LIVE,
+              "scaling": SCALING}  # The other figures explain the design and show no results.
+
 
 def _rows(report: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     """(key in the report, name, kind) for the pooled models, the main ones and the exploratory ones."""
@@ -85,13 +91,26 @@ def _rows(report: Mapping[str, Any]) -> list[tuple[str, str, str]]:
 # Tables ------------------------------------------------------------------------------------
 
 
+def _related(root: Path) -> Table:
+    """The closest works, in the words of a file that names the pages. Our own row comes last."""
+    columns = {"tasks": "int", "origin": "text", "user": "text", "fork": "text", "one_variable": "text",
+               "change": "text", "unstated": "text"}
+    rows: list[list[Cell]] = [[f"[{work['name']}](#ref-{key})",
+                               *(Claim(RELATED, f"works/{key}/{at}", form) for at, form in columns.items())]
+                              for key, work in read_json(root / RELATED)["works"].items()]
+    rows.append(["SWE-Fork", Claim(SUITE, "families", "int"), "handcrafted by AI agents", "script, sees no grades",
+                 "yes", "reminder, order, diagnosis", "yes, also in one scope", "listed and counted"])
+    return Table(["Work", "Tasks", "Origin", "User", "Forks midway", "One user variable at a time",
+                  "Grades changed rules", "Unstated rules"], "lrllllll", rows)
+
+
 def _capabilities(root: Path) -> Table:
     report = read_json(root / LIVE)
     names = ("fix", "keep", "reuse", "adapt")
     rows: list[list[Cell]] = []
     for key, name, kind in _rows(report):
         table = report["by_model"][key]["capabilities"]
-        # No row for all models together: some of them did not play the first turns themselves.
+        # No row for all models together: one with more repetitions would count more.
         if kind != "all" and any(table[c]["n"] for c in names):
             rows.append([name, *(Claim(LIVE, f"by_model/{key}/capabilities/{c}", "share") if table[c]["n"] else NOTHING
                                  for c in names)])
@@ -106,9 +125,10 @@ def _turns(root: Path) -> Table:
     for key, name, kind in _rows(report):
         played = report["by_model"][key]["progress"]
         if kind != "all" and any(node in played for node in path):
-            rows.append([name, *(Claim(LIVE, f"by_model/{key}/progress/{node}/solved", "share") if node in played
-                                 else NOTHING for node in path)])
-    return Table(["Model", *(node[:2].upper() for node in path)], "lrrrrr", rows)
+            columns = [*((node, "solved") for node in path), ("t4.no_reminder", "clean")]
+            rows.append([name, *(Claim(LIVE, f"by_model/{key}/progress/{node}/{what}", "share") if node in played
+                                 else NOTHING for node, what in columns)])
+    return Table(["Model", *(node[:2].upper() for node in path), "T4, nothing new wrong"], "lrrrrrr", rows)
 
 
 def _failures(root: Path) -> Table:
@@ -129,18 +149,18 @@ def _forks(root: Path) -> Table:
         for key, name, _ in _rows(report):
             at = f"by_model/{key}/forks/{fork}"
             if report["by_model"][key]["forks"][fork]["pairs"]:
-                rows.append([title, name, Claim(LIVE, f"{at}/pairs", "int"), Claim(LIVE, f"{at}/mean_first", "percent"),
+                rows.append([title, name, Claim(LIVE, at, "pairs"), Claim(LIVE, f"{at}/mean_first", "percent"),
                              Claim(LIVE, f"{at}/mean_second", "percent"), Claim(LIVE, at, "points_ci"),
-                             Claim(LIVE, at, "gained_lost"), Claim(LIVE, f"{at}/p_mcnemar", "number3"),
-                             Claim(LIVE, f"{at}/p_family", "number3")])
+                             Claim(LIVE, at, "gained_lost"), Claim(LIVE, f"{at}/p_pairs", "p_value"),
+                             Claim(LIVE, f"{at}/p_family", "p_value")])
                 title = ""
-    return Table(["Comparison", "Models", "Pairs", "First", "Second", "Lift [95% CI]", "Gained / lost", "p (pairs)",
-                  "p (families)"], "llrrrrrrr", rows)
+    return Table(["Comparison", "Models", "Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost",
+                  "p (pairs)", "p (families)"], "llrrrrrrr", rows)
 
 
 def _completion(root: Path) -> Table:
     report = read_json(root / LIVE)
-    columns = {"planned": "Planned", "scored": "Scored", "scripted": "Scripted past", "not_started": "Not started",
+    columns = {"planned": "Planned", "scored": "Scored", "scripted": "Scripted past", "not_reached": "Not reached",
                "quota_exhausted": "Cut by quota", "infra_error": "Service or sandbox error",
                "grader_defect": "Unstable grade", "simulator_defect": "Wrong complaint"}
     rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"completion/{key}/total/{column}", "int") for column in columns)]
@@ -150,10 +170,10 @@ def _completion(root: Path) -> Table:
 
 def _effort(root: Path) -> Table:
     report = read_json(root / LIVE)
-    columns = [("effort/requests/median", "int", "Requests"), ("effort/tool_calls/median", "int", "Tool calls"),
+    columns = [("effort/requests/median", "number1", "Requests"), ("effort/tool_calls/median", "number1", "Tool calls"),
                ("effort/prompt_tokens/median", "thousands", "Tokens read"),
                ("effort/output_tokens/median", "thousands1", "Tokens written"),
-               ("effort/model_seconds/median", "int", "Model seconds"),
+               ("effort/model_seconds/median", "number1", "Model seconds"),
                ("effort/list_price_usd/median", "usd3", "List price")]
     rows: list[list[Cell]] = []
     for key, name, kind in _rows(report):
@@ -171,7 +191,8 @@ def _service(root: Path) -> Table:
                ("overloaded", "share", "Overloaded"), ("daily_quota_stops", "int", "Stops for daily quota"),
                ("median_latency_s", "number1", "Seconds per reply"), ("list_price_usd", "usd", "List price"),
                ("billed_usd", "usd", "Billed")]
-    rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"calls/{key}/{at}", form) for at, form, _ in columns)]
+    rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"calls/{key}/{at}", form) if report["calls"][key][at] is not None
+                                       else NOTHING for at, form, _ in columns)]
                               for key, name, _ in _rows(report) if key in report["calls"]]
     return Table(["Model", *(title for *_, title in columns)], "l" + "r" * len(columns), rows)
 
@@ -223,10 +244,11 @@ def _funnel(root: Path) -> Table:
 def _scaling(root: Path) -> Table:
     report = read_json(root / SCALING)
     model = next(iter(report["measured"]["models"]))
-    columns = [("writing_days", "number1", "Days to write"), ("review_hours", "int", "Hours of human review"),
-               ("grading_hours_per_model", "int", "Hours to grade"),
-               (f"models/{model}/requests", "int", "Requests"), (f"models/{model}/free_tier_days", "int", "Days, free"),
-               (f"models/{model}/free_tier_days_without_sharing", "int", "Days, no sharing"),
+    columns = [("writing_days", "number1", "Days to write"), ("review_hours", "number0", "Hours of human review"),
+               ("grading_hours_per_model", "number1", "Hours to grade"),
+               (f"models/{model}/requests", "number0", "Requests"),
+               (f"models/{model}/free_tier_days", "number1", "Days, free"),
+               (f"models/{model}/free_tier_days_without_sharing", "number1", "Days, no sharing"),
                ("gigabytes_per_model", "number1", "GB stored"), ("detectable_lift", "points", "Detectable lift")]
     rows: list[list[Cell]] = [[Claim(SCALING, f"projected/{size}/families", "int"),
                                *(Claim(SCALING, f"projected/{size}/{at}", form) for at, form, _ in columns)]
@@ -235,8 +257,8 @@ def _scaling(root: Path) -> Table:
 
 
 TABLES: dict[str, Callable[[Path], Table]] = {
-    "suite": _suite, "policies": _policies, "graders": _graders, "capabilities": _capabilities, "turns": _turns,
-    "failures": _failures, "forks": _forks,
+    "related": _related, "suite": _suite, "policies": _policies, "graders": _graders,
+    "capabilities": _capabilities, "turns": _turns, "failures": _failures, "forks": _forks,
     "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "scaling": _scaling}
 
 
@@ -279,7 +301,9 @@ def _episode_figure(root: Path) -> Figure:
             ("Diagnosis: does a wrong explanation lead the agent astray?", [
                 ("Turn 4, bug report", card(bug, "+ a neutral sentence")),
                 ("Turn 4, wrong diagnosis", card(bug, quote("bug_wrong_premise", "I am sure this comes from "
-                                                            "`helpdesk/store.py`", width=33)))])])
+                                                            "`helpdesk/store.py`", width=33)))])],
+        note="\u201cTurn 4, no reminder\u201d is played twice more: unchanged, to measure chance,\n"
+             "and in a new conversation, to see what the files alone give away.")
 
 
 def _capability_figure(root: Path) -> Figure:
@@ -321,10 +345,10 @@ def _effort_figure(root: Path) -> Figure:
     points = []
     for key, name, kind in _rows(report):
         model = report["by_model"][key]
-        turn = model["transfer_turn"]  # Every model plays it, and nobody has more help than the others.
+        turn = model["transfer_turn"]  # Every model plays it. Only what is wrong since then counts.
         if kind != "all" and turn.get("turns", 0) >= TURNS_FOR_EFFORT:
             median = {at: turn[at]["median"] for at in ("requests", "model_seconds", "list_price_usd")}
-            points.append((name, kind, turn["solved"]["rate"],
+            points.append((name, kind, turn["clean"]["rate"],
                            median | {"list_price_usd": median["list_price_usd"] or None}))
     return draw.effort(points, [("requests", "Requests"), ("model_seconds", "Seconds of model time"),
                                 ("list_price_usd", "List price (US$)")])
@@ -354,3 +378,28 @@ FIGURES: dict[str, Callable[[Path], Figure]] = {
     "episode": _episode_figure, "architecture": lambda root: draw.architecture(), "graders": _grader_figure,
     "capabilities": _capability_figure, "forks": _fork_figure, "funnel": _funnel_figure, "effort": _effort_figure,
     "scaling": _scaling_figure}
+
+
+def _source_versions(root: Path) -> dict[str, str]:
+    """For every figure that shows results: the digest of the file behind it."""
+    return {name: hashlib.sha256((root / file).read_bytes()).hexdigest() for name, file in DRAWN_FROM.items()
+            if (root / file).exists()}
+
+
+def draw_figures(root: Path, names: Iterable[str]) -> None:
+    """Draw figures, and write down which version of the results they show."""
+    folder, now = root / "paper" / "figures", _source_versions(root)
+    sources = folder / "sources.json"
+    shown = read_json(sources) if sources.exists() else {}
+    for name in names:
+        draw.save(FIGURES[name](root), folder, name)
+        shown |= {name: now[name]} if name in now else {}
+    write_json(sources, shown)
+
+
+def old_figures(root: Path) -> list[str]:
+    """Figures that do not show the present results."""
+    sources = root / "paper" / "figures" / "sources.json"
+    shown, now = read_json(sources) if sources.exists() else {}, _source_versions(root)
+    return [f"figure {name} does not show the present results; run: swefork paper"
+            for name in DRAWN_FROM if shown.get(name) != now.get(name) or name not in now]

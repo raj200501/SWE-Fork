@@ -35,9 +35,19 @@ def _p(value: float) -> str:
     return "p < 0.001" if value < 0.001 else f"p = {value:.3f}"
 
 
+# The analysis writes a proportion as rate, hits and n, the trace study as share, count and of.
+def _rate(value: Mapping[str, Any]) -> float:
+    return value["rate"] if "rate" in value else value["share"]
+
+
+def _counts(value: Mapping[str, Any]) -> tuple[int, int]:
+    return (value["hits"], value["n"]) if "hits" in value else (value["count"], value["of"])
+
+
 FORMATS: dict[str, Callable[[Any], str]] = {
     "text": str,
     "int": lambda v: f"{_whole(v):,}",
+    "number0": lambda v: f"{v:,.0f}",
     "number1": lambda v: f"{v:,.1f}",
     "number2": lambda v: f"{v:,.2f}",
     "number3": lambda v: f"{v:,.3f}",
@@ -49,12 +59,14 @@ FORMATS: dict[str, Callable[[Any], str]] = {
     "percent": lambda v: f"{100 * v:.1f}%",
     "points": lambda v: _signed(100 * v),
     "p": _p,
+    "p_value": lambda v: "<0.001" if v < 0.001 else f"{v:.3f}",
     "length": lambda v: str(len(v)),
     # These take an object with several numbers.
-    "of": lambda v: f"{v['hits']} of {v['n']}",
-    "share": lambda v: f"{100 * v['rate']:.1f}% ({v['hits']}/{v['n']})",
+    "of": lambda v: "{:,} of {:,}".format(*_counts(v)),
+    "share": lambda v: f"{100 * _rate(v):.1f}% " + "({}/{})".format(*_counts(v)),
     "gained_lost": lambda v: f"{v['only_second']} / {v['only_first']}",
-    "percent_ci": lambda v: f"{100 * v['rate']:.1f}% [{100 * v['low']:.1f}, {100 * v['high']:.1f}]",
+    "pairs": lambda v: f"{v['pairs']:,} ({v['families']})",
+    "percent_ci": lambda v: f"{100 * _rate(v):.1f}% [{100 * v['low']:.1f}, {100 * v['high']:.1f}]",
     "points_ci": lambda v: f"{_signed(100 * v['lift'])} [{_signed(100 * v['low'])}, {_signed(100 * v['high'])}]",
     "ci_percent": lambda v: f"{100 * v['low']:.1f}% to {100 * v['high']:.1f}%",
     "ci_points": lambda v: f"{_signed(100 * v['low'])} to {_signed(100 * v['high'])}",
@@ -130,6 +142,8 @@ def wrong_claims(text: str, claims: Mapping[str, str]) -> list[str]:
             problems.append(f"line {line}: {name} is {want!r}, but the text says {before[-len(want) - 8:]!r}")
         elif re.search(r"[\d.,\u2212+-]$", before[:-len(want)]):
             problems.append(f"line {line}: {name}: {want!r} is only the end of a longer number")
+        elif text.startswith("%", match.end()):
+            problems.append(f"line {line}: {name}: the percent sign must come from the claim")
     return problems
 
 
@@ -138,7 +152,8 @@ _NO_RESULT = (
     re.compile(r"```.*?```", re.DOTALL),                         # Code blocks,
     re.compile(r"`[^`\n]*`"),                                    # code in a sentence,
     re.compile(r"<!-- begin references -->.*?<!-- end -->", re.DOTALL),  # the generated list of references,
-    re.compile(r"<[^>]*>"), re.compile(r"\]\([^)\s]*\)"),        # HTML, link targets,
+    re.compile(r"<!--.*?-->|</?[a-z][^<>\n]*>", re.DOTALL | re.IGNORECASE),  # HTML (not: p < 0.05 and q > 1),
+    re.compile(r"\]\([^)\s]*\)"),                               # link targets,
     re.compile(r"^#+ .*$", re.MULTILINE),                        # headings,
     re.compile(r"^ *\d+\. ", re.MULTILINE),                      # numbers of list items,
     re.compile(r"\b(?:Figure|Table|Section|Appendix)s? [A-Z]?\d+(?:\.\d+)*(?:(?:,| and| to) \d+(?:\.\d+)*)*"),
@@ -173,6 +188,7 @@ def unbacked_numbers(text: str, claims: Mapping[str, str], phrases: Iterable[str
     for pattern in _NO_RESULT:
         text = pattern.sub(blank, text)
     for phrase in sorted(phrases, key=len, reverse=True):
-        text = re.sub(rf"(?<!\w){re.escape(phrase)}(?!\w)", blank, text)
+        words = r"\s+".join(map(re.escape, phrase.split()))  # A line may break anywhere.
+        text = re.sub(rf"(?<!\w){words}(?!\w)", blank, text)
     return [f"line {number}: {match[0]!r} in {line.strip()[:100]!r}"
             for number, line in enumerate(text.splitlines(), 1) for match in _NUMBER.finditer(line)]

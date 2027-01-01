@@ -171,7 +171,7 @@ def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
 
 def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
            measures: Sequence[tuple[str, str]]) -> Figure:
-    """Success against what it takes. Each point is (label, kind, success rate, values by measure)."""
+    """Turn 4 without new faults, against what it takes. Each point is (label, kind, rate, values by measure)."""
     with mpl.rc_context(STYLE):
         figure, panels = _canvas(2.35, len(measures), sharey=True)
         for axis, (name, title) in zip(panels, measures, strict=True):
@@ -186,7 +186,7 @@ def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
             _log_ticks(axis.xaxis, high / low)
             _name_points(figure, axis, [(label, x, y) for label, _, y, x in chosen])
         panels[0].yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
-        panels[0].set_ylabel("Turn 4 right at the first submission")
+        panels[0].set_ylabel("Turn 4: nothing new is wrong")
         return figure
 
 
@@ -278,20 +278,22 @@ def _arrow(axis: Axes, start: tuple[float, float], end: tuple[float, float], lab
         axis.text(*at, label, ha=align, va="center", fontsize=6.5, color=SOFT, linespacing=1.25)
 
 
-def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Sequence[tuple[str, str]]]]) -> Figure:
+def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Sequence[tuple[str, str]]]],
+            note: str) -> Figure:
     """The tree of one episode: shared turns on the left, pairs of branches on the right.
 
-    ``past`` has (title, words of the user). ``branches`` has (name of the fork, two cards).
+    ``past`` has (title, words of the user). ``branches`` has (name of the fork, two cards). ``note`` stands below.
     """
     with mpl.rc_context(STYLE):
-        row, gap = 0.87, 0.12
-        height = len(branches) * (row + 0.2) + (len(branches) - 1) * gap + 0.28
+        row, gap, foot = 0.87, 0.12, 0.38
+        height = len(branches) * (row + 0.2) + (len(branches) - 1) * gap + 0.28 + foot
         figure, axis = _drawing(height)
         top = height - 0.2
         axis.text(0.02, height - 0.09, "One shared past, saved after turn 3", weight="bold", fontsize=7.5, va="center")
         axis.text(2.56, height - 0.09, "Branches from the saved state, compared in pairs", weight="bold", fontsize=7.5,
                   va="center")
         card = (top - 0.02 - 2 * 0.17) / 3
+        axis.text(2.56, foot - 0.1, note, fontsize=6.8, color=SOFT, va="top", linespacing=1.3)
         for i, (title, words) in enumerate(past):
             y = top - card - i * (card + 0.17)
             _box(axis, 0.02, y, 2.08, card, title, words)

@@ -374,19 +374,18 @@ def _paper_tables():
 
 def cmd_figures(args: argparse.Namespace) -> int:
     """Draw every figure of the paper from results/analysis."""
-    from swefork.paper.contents import FIGURES
-    from swefork.paper.figures import save
+    from swefork.paper.contents import FIGURES, draw_figures
 
-    for name in args.names or FIGURES:
-        save(FIGURES[name](ROOT), ROOT / "paper" / "figures", name)
-        print(f"paper/figures/{name}.pdf and .png")
+    draw_figures(ROOT, args.names or FIGURES)
     return 0
 
 
 def cmd_paper(args: argparse.Namespace) -> int:
-    """Refresh the tables and numbers of the paper, then write report.tex and report.pdf."""
+    """Refresh the figures, tables and numbers of the paper, then write report.tex and report.pdf."""
+    from swefork.paper.contents import FIGURES, draw_figures
     from swefork.paper.verify import write_paper
 
+    draw_figures(ROOT, FIGURES)
     for warning in write_paper(ROOT, _paper_tables()):
         print(f"LaTeX: {warning}", file=sys.stderr)
     return cmd_verify_claims(args)
@@ -394,9 +393,10 @@ def cmd_paper(args: argparse.Namespace) -> int:
 
 def cmd_verify_claims(args: argparse.Namespace) -> int:
     """Check every number in the paper against the result files. Fails on the smallest difference."""
+    from swefork.paper.contents import old_figures
     from swefork.paper.verify import problems_in_paper
 
-    problems = problems_in_paper(ROOT, _paper_tables())
+    problems = problems_in_paper(ROOT, _paper_tables()) + old_figures(ROOT)
     for problem in problems:
         print(problem, file=sys.stderr)
     print(f"{len(problems)} problems")
