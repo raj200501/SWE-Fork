@@ -1,1 +1,135 @@
 # SWE-Fork
+
+**What makes a coding agent forget what you told it?** SWE-Fork is a benchmark for long conversations with coding
+agents. It plays a conversation up to a saved point, makes exact copies of everything (files, conversation, rules,
+remaining budget) and continues each copy with **one thing changed** in what the user says. Any systematic difference
+between the copies comes from that one thing, or from the randomness of the model, which we measure as well.
+
+![One shared past and three pairs of branches](paper/figures/episode.png)
+
+## What it measures
+
+| Turn | The user ... | Capability |
+|---|---|---|
+| 1 | asks for a feature | |
+| 2 | corrects something and states a general rule | **Fix**: is the rule applied everywhere it matters already? |
+| 3 | asks for a second feature in the same code | **Keep**: does what worked before still work? |
+| 4 | asks for a new feature in which the rule matters too | **Reuse**: is the rule applied without being repeated? |
+| 5 | makes an exception in one place | **Adapt**: does it change there, and only there? |
+
+Three pairs of branches start from the state after turn 3:
+
+1. **Reminder.** The new feature is requested with the rule repeated, or with a neutral sentence in its place.
+   A third copy gets exactly the same message as the first one and shows how much is chance.
+2. **Exception.** The same sentences in another order: the exception comes one turn later, or at once.
+3. **Diagnosis.** The same bug report, with or without a confident but wrong explanation by the user.
+
+## Why the grades can be trusted
+
+![Who can see what](paper/figures/architecture.png)
+
+- **Expected values never enter a container.** Probes run in throw-away containers without network, one per probe, and
+  only report what they saw. The comparison happens on the host.
+- **Only what the agent could know counts.** An append-only ledger records which rule holds where, since when, and
+  whether it has been said. Rules that were never said are listed separately and never count as a failure.
+- **Replaced rules must be gone.** After an exception, the old behavior has to disappear in that place and survive
+  everywhere else.
+- **The simulated user sees no grades.** It tries the result out with sample data, as a person would. We report how
+  often it is satisfied although the work is wrong.
+- **Every task is attacked first.** Scripted agents with a known flaw (forgets the rule, applies the exception
+  everywhere, edits the tests, forges results, searches for the hidden tests) must each fail exactly as declared.
+- **Infrastructure is not the agent's fault.** A used-up quota or an overloaded service never counts as a failure.
+
+## Status
+
+The harness, its tests and one development task are complete. The task suite and the first experiment are in progress;
+results will appear in [`results/`](results) and [`paper/`](paper). Until then this page makes no claims about models.
+
+All tasks are handcrafted. None of them is a real production conversation, and we say so wherever they are used.
+
+## Try it
+
+You need Linux, Docker, Python 3.12 and [uv](https://docs.astral.sh/uv/). Nothing below needs an API key.
+
+```bash
+scripts/bootstrap.sh
+```
+
+```bash
+.venv/bin/pytest
+```
+
+```bash
+.venv/bin/swefork validate helpdesk_portal
+```
+
+Play a task yourself: write out what the agent would get, work on it, and have it graded.
+
+```bash
+.venv/bin/swefork handout helpdesk_portal /tmp/helpdesk
+```
+
+```bash
+.venv/bin/swefork check-dir helpdesk_portal t1 /tmp/helpdesk/workspace
+```
+
+## Run a model
+
+The client only talks to models that Google lists as free of charge, and only if you confirm that your key belongs to a
+project without billing. Everything else is refused in code, including paid models that an old model name would be
+redirected to. If a reply suggests that a call could be billed, all work stops.
+
+```bash
+export GEMINI_API_KEY=...                        # never stored, logged or committed
+export SWE_FORK_CONFIRM_FREE_TIER_PROJECT=1      # "billing is off for this project"
+```
+
+```bash
+.venv/bin/swefork probe
+```
+
+An experiment is a JSON file in `configs/experiments`. It must be committed before it can start, and the results name
+that commit. Collection can be stopped and continued at any time, also in the middle of a turn.
+
+```bash
+.venv/bin/swefork run configs/experiments/<name>.json
+```
+
+## Reproduce the numbers
+
+These commands work offline from the files in `results/`.
+
+```bash
+.venv/bin/swefork analyze
+```
+
+```bash
+.venv/bin/swefork figures
+```
+
+```bash
+.venv/bin/swefork verify-claims
+```
+
+`verify-claims` looks up every number in the paper again and fails on the smallest difference, and also on any number
+that no result file stands behind.
+
+## Where things are
+
+| Path | Contents |
+|---|---|
+| `src/swefork/engine.py`, `trajectory.py` | one turn of an episode; the tree of turns and forks |
+| `src/swefork/ledger.py`, `grading.py`, `judges.py` | what was asked, when and where; grades from observations |
+| `src/swefork/sandbox/` | containers for agents and probes, and safe copies of workspaces |
+| `src/swefork/director.py` | the simulated user |
+| `src/swefork/runner/` | frozen experiments, job queue, quota-aware collection |
+| `src/swefork/analysis/`, `paper/` | statistics, tables, figures and the claim checker |
+| `fixtures/families/` | the tasks; [how to write one](docs/AUTHORING.md) |
+| `results/` | every attempt with its conversation, observations and grades |
+
+## Limits
+
+Containers share the kernel of the host, so this is not a defense against a kernel exploit. The user is a fixed script:
+that removes one source of noise, but real people phrase things in more ways. The tasks are small Python packages.
+
+MIT licensed. See [LICENSE](LICENSE).

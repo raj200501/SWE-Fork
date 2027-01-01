@@ -1,0 +1,41 @@
+# Notes for coding agents working on this repository
+
+## Commands
+
+```bash
+scripts/bootstrap.sh                                   # environment, git hooks, Docker images
+.venv/bin/pytest -n 3 tests/unit                       # seconds, no Docker
+.venv/bin/pytest tests/docker                          # minutes, real containers
+.venv/bin/ruff check src tests
+.venv/bin/swefork validate <family>                    # gates E1-E8; --isolated --write for reported runs
+.venv/bin/swefork controls <family>                    # scripted agents with known flaws
+.venv/bin/swefork analyze && .venv/bin/swefork figures && .venv/bin/swefork paper
+.venv/bin/swefork verify-claims                        # must print "0 problems"
+```
+
+## Rules
+
+- **Nothing may ever cost money.** Live calls go through `FreeTierGuard` and the exact-id allowlist in
+  `src/swefork/llm/models.py`. Do not add a model unless Google's price page says "Free of charge" for it. Do not
+  loosen the guard, the hard block or the stop after a reply without a free-tier label.
+- **Never write an API key anywhere.** The hooks in `.githooks` scan commits, messages and pushes. Do not skip them.
+- **Results are append-only.** Never edit or delete files in `results/live`. If a grade is wrong, fix the grader and run
+  `swefork analyze`; stored observations can be graded again offline.
+- **No number in the paper by hand.** `paper/report.md` is the only source. A number is followed by its claim tag,
+  `41.7%<!--name-->`, which `paper/claims.spec.json` connects to a result file. Tables between `begin table` and `end`
+  are generated. `report.tex`, `report.pdf` and `claims.json` come from `swefork paper`.
+- **A started experiment is frozen.** Its file must be committed first. Changing a family changes its digest, and the
+  runner then refuses to continue.
+- **Hidden material stays on the host.** Nothing from `hidden/` or `reference/` may enter an agent's container, and
+  expected values may not enter any container.
+- If you change how a turn is played or what is said, raise `PROTOCOL` in `src/swefork/engine.py`.
+
+## Design in one paragraph
+
+`trajectory.py` defines the tree of turns. `engine.py` plays one turn from a saved state to the next saved state
+(`checkpoints.py`); a fork is simply two turns with the same parent. `director.py` is the simulated user and sees only
+`user/` of a family. `ledger.py` knows which rule holds where and whether it was disclosed; `grading.py` turns
+observations of `sandbox/verifier.py` into grades with it. `runner/` turns a frozen JSON matrix into jobs and survives
+quota limits, overloads and crashes. `analysis/` grades everything again from raw observations.
+
+To write a task family, read `docs/AUTHORING.md` and copy the style of `fixtures/families/helpdesk_portal`.
