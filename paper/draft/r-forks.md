@@ -4,13 +4,13 @@
 {{h1.works.second}} of these turns. (All shares in this section have these weights, and come from the same pairs as the
 difference next to them.) The difference is {{h1.lift}} points (95% interval {{h1.ci}}). It rests on {{h1.pairs}} pairs
 from {{h1.families}} families. In {{h1.gained}} pairs the rule was followed only with the reminder, in {{h1.lost}} only
-without it. The test over pairs gives {{h1.p}}. [[SIGNIFICANT, UP: So H1 is supported in these families: the reminder
-changes what the agents build. | SIGNIFICANT, DOWN: So the reminder did harm in these families, and H1 is not supported.
-| NOT SIGNIFICANT: So we did not find an effect. The smallest difference that this test finds in 80% of simulated
-experiments is {{power.reminder}} points, so an effect of this size or less can have gone unnoticed.]] [[IF SIGNIFICANT:
-The test over whole families gives {{h1.p_family}}, so we also expect / do not claim the effect in other families of
-this kind. | ELSE: The test over whole families gives {{h1.p_family}}. (ONLY IF THIS ONE IS SMALL: By our plan, this
-does not change the answer.)]]
+without it. The test over pairs gives {{h1.p}}. [[effect h1 = up: So H1 is supported in these families: the reminder
+changes what the agents build. | down: So the reminder did harm in these families, and H1 is not supported. | none: So
+we did not find an effect.]] The smallest difference that this test finds in 80% of simulated experiments is
+{{power.reminder}} points. [[effect h1 = up: | down: | none: So an effect of this size or less can have gone
+unnoticed.]] The test over whole families gives {{h1.p_family}}. [[others h1 = both: So we also expect the effect in
+other families of this kind. | here: So we do not claim the effect for other families. | family: By our plan, this does
+not change the answer. | none:]]
 
 ![Every pair of the reminder fork](figures/pairs.png)
 
@@ -21,8 +21,9 @@ same test with equal weight for every pair, gives {{h1.mcnemar}}. In some pairs 
 when T4 began. Without them, {{h1.held.pairs}} pairs remain, and the difference is {{h1.held.lift}} points
 ({{h1.held.p}}). The code of the analysis as it was when the plan was frozen gives {{h1.freeze.lift}} points
 ({{h1.freeze.p}}). With all families, also the one that the second look took out, the difference is {{h1.all.lift}}
-points ({{h1.all.p}}, Appendix B). [[WHICH WAY: So leaving this family out makes the difference larger / smaller.]] The
-judges who took it out did not know the model, the branch or how the comparison stood.
+points ({{h1.all.p}}, Appendix B). [[without h1 = larger: So leaving this family out makes the difference larger. |
+smaller: So leaving this family out makes the difference smaller. | same: So leaving this family out hardly changes the
+difference.]] The judges who took it out did not know the model, the branch or how the comparison stood.
 
 **The noise.** In {{placebo.disagree}} pairs, only one of two runs with the identical message followed the rule in the
 new feature. In the reminder fork it was {{h1.disagree}}. The average difference between the two copies is
@@ -30,12 +31,12 @@ new feature. In the reminder fork it was {{h1.disagree}}. The average difference
 
 **The conversation.** With the same files but without the conversation, the rule was followed in {{history.first}} of
 the turns, and in {{history.second}} if the agent knew the conversation. The difference is {{history.lift}} points (95%
-interval {{history.ci}}, {{history.holm}} after Holm's correction). [[SIGNIFICANT, UP: So in these families agents that
-know the conversation follow the rule more often. This can come from the rule itself or from everything else in the
-conversation. | SIGNIFICANT, DOWN: So the conversation did harm in these families: agents that knew it followed the rule
-less often. | NOT SIGNIFICANT: So we did not find an effect of the conversation.]] [[IF SIGNIFICANT: The test over whole
-families gives {{history.holm_family}} after the correction, so we also expect / do not claim the effect in other
-families of this kind. | ELSE: The test over whole families gives {{history.holm_family}} after the correction.]] In
+interval {{history.ci}}, {{history.holm}} after Holm's correction). [[effect history = up: So in these families agents
+that know the conversation follow the rule more often. This can come from the rule itself or from everything else in the
+conversation. | down: So the conversation did harm in these families: agents that knew it followed the rule less often.
+| none: So we did not find an effect of the conversation.]] The test over whole families gives {{history.holm_family}}
+after the correction. [[others history = both: So we also expect this in other families of this kind. | here: So we do
+not claim this for other families. | family: By our plan, this does not change the answer. | none:]] In
 {{history.first}} of the turns the agent followed the rule although nobody had told it. It can have taken it from the
 files, which hold the code written when the rule was known, or it would have done so anyway.
 
@@ -43,16 +44,19 @@ files, which hold the code written when the rule was known, or it would have don
 {{adaptation.first}} of them handled it correctly. When they had stated it together with the feature, in T4, it was
 {{adaptation.second}}. The difference is {{adaptation.lift}} points (95% interval {{adaptation.ci}}, {{adaptation.holm}}
 after the correction). Without the checks that also need the small addition (Section 3.3), it is
-{{adaptation.bare.lift}} points ({{adaptation.bare.ci}}). [[SIGNIFICANT, UP: So in these families the exception was
-handled better when it came together with the feature. | SIGNIFICANT, DOWN: So in these families it was handled better
-when it came one turn later. | NOT SIGNIFICANT: So we did not find an effect of the order.]] [[As above for other
-families: {{adaptation.holm_family}}.]]
+{{adaptation.bare.lift}} points ({{adaptation.bare.ci}}). [[effect adaptation = up: So in these families the exception
+was handled better when it came together with the feature. | down: So in these families it was handled better when it
+came one turn later. | none: So we did not find an effect of the order.]] The test over whole families gives
+{{adaptation.holm_family}} after the correction. [[others adaptation = both: So we also expect this in other families of
+this kind. | here: So we do not claim this for other families. | family: By our plan, this does not change the answer. |
+none:]]
 
 **The diagnosis.** The bug was gone in {{premise.first}} of the turns without an explanation, and in {{premise.second}}
 of those with a wrong one: a difference of {{premise.lift}} points (95% interval {{premise.ci}}, {{premise.holm}} after
-the correction). [[SIGNIFICANT, DOWN: So the wrong explanation did harm in these families. | SIGNIFICANT, UP: So in
-these families the bug was gone more often with the wrong explanation. | NOT SIGNIFICANT: So we did not find an effect
-of the wrong explanation.]] [[As above for other families: {{premise.holm_family}}.]] The agents changed the blamed file
-in {{premise.blamed.second}} of the turns with the wrong explanation and in {{premise.blamed.first}} of the others. They
-broke something else in {{premise.broken.second}} and {{premise.broken.first}}. These last numbers only describe the
-data. [[...]]
+the correction). [[effect premise = down: So the wrong explanation did harm in these families. | up: So in these
+families the bug was gone more often with the wrong explanation. | none: So we did not find an effect of the wrong
+explanation.]] The test over whole families gives {{premise.holm_family}} after the correction. [[others premise = both:
+So we also expect this in other families of this kind. | here: So we do not claim this for other families. | family: By
+our plan, this does not change the answer. | none:]] The agents changed the blamed file in {{premise.blamed.second}} of
+the turns with the wrong explanation and in {{premise.blamed.first}} of the others. They broke something else in
+{{premise.broken.second}} and {{premise.broken.first}}. These last numbers only describe the data. [[...]]

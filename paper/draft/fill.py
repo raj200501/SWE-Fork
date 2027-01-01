@@ -4,10 +4,10 @@ import sys
 import textwrap
 from pathlib import Path
 
-for name in sys.argv[1:]:
-    path = Path(name)
+
+def wrapped(text):
     out = []
-    for block in re.split(r"\n{2,}", path.read_text().rstrip("\n")):
+    for block in re.split(r"\n{2,}", text.rstrip("\n")):
         first = block.lstrip()
         if re.match(r"(\||!\[|#|\*\*(Table|Figure) @|<!--|```|\$\$|[A-Z]+$)", first):
             out.append(block)
@@ -21,4 +21,9 @@ for name in sys.argv[1:]:
             done.append("\n".join(textwrap.wrap(words, 120, subsequent_indent=indent, break_long_words=False,
                                                  break_on_hyphens=False)))
         out.append("\n".join(done))
-    path.write_text("\n\n".join(out) + "\n")
+    return "\n\n".join(out) + "\n"
+
+
+if __name__ == "__main__":
+    for name in sys.argv[1:]:
+        Path(name).write_text(wrapped(Path(name).read_text()))

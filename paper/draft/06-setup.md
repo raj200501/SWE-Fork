@@ -90,7 +90,8 @@ stays above 0.05. Three comparisons are secondary: the conversation, the order o
 They use the same two tests, and for each test the three p-values are corrected with Holm's method. A comparison without
 any pair counts there as p = 1. Everything else only describes the data: the placebo, whose two branches are the same by
 design, the single models, and the models that we ran to explore. Table @forks@ shows p-values for them too, but without
-any correction, and we claim nothing from them.
+any correction, and we claim nothing from them. The sentences that state the results of the tests were written before
+the end of the collection, one for each possible result, and a program chose among them.
 
 **Intervals.** The interval of a difference holds every value that the test over families does not reject, so the two
 never contradict each other. Its ends are exact. The interval of a share is made from two, Wilson's interval and that of
