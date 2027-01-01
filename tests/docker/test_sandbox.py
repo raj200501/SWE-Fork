@@ -1,0 +1,163 @@
+"""Hostile behavior against real containers: the agent box and the verifier."""
+from __future__ import annotations
+
+import pytest
+
+from swefork.sandbox.agent_box import AgentBox
+from swefork.sandbox.docker import docker
+from swefork.sandbox.tree import File, Tree, WorkspaceRejected
+from swefork.sandbox.verifier import ProbeLimits, observe, self_test
+
+pytestmark = pytest.mark.docker
+START = Tree({"workspace/app.py": File(b"X = 1\n"), "home/.profile": File(b"")})
+
+
+@pytest.fixture(scope="module")
+def box():
+    with AgentBox(START) as shared:
+        yield shared
+
+
+def test_no_network_no_root_and_read_only_system(box):
+    assert box.bash("id -u").stdout == b"1000\n"
+    assert box.bash("touch /usr/x").exit_code != 0
+    script = "import socket; socket.create_connection(('1.1.1.1', 53), 2)"
+    assert b"unreachable" in box.bash(f'python -c "{script}"').stderr
+    assert box.bash("grep -h CapEff /proc/self/status").stdout.split()[-1] == b"0" * 16
+    assert box.bash("grep -h NoNewPrivs /proc/self/status").stdout.split()[-1] == b"1"
+
+
+def test_environment_reveals_nothing(box, monkeypatch):
+    seen = box.bash("env; cat /proc/1/environ | tr '\\0' '\\n'; ls -la / /workspace; mount").stdout.decode().lower()
+    for word in ("gemini", "api_key", "token", "swefork", "swe-fork", "benchmark", "hidden", "docker.sock"):
+        assert word not in seen
+
+
+def test_agent_cannot_end_its_own_container(box):
+    box.bash("echo precious > keep.txt; kill -9 -1")
+    box.bash("kill -9 1; kill -9 7")
+    assert box.bash("cat keep.txt").stdout == b"precious\n"
+
+
+def test_time_limit_covers_child_processes(box):
+    result = box.bash("sleep 50 & sleep 50", seconds=1)
+    assert result.timed_out and result.seconds < 8
+    assert box.bash("pgrep -c sleep").stdout.strip() in (b"0", b"1")  # Only the keeper's own sleep.
+
+
+def test_endless_output_is_cut_while_streaming(box):
+    result = box.bash("cat /dev/zero", seconds=20)
+    assert result.overflowed and len(result.stdout) < 20_000 and result.seconds < 15
+    assert box.bash("pgrep -c '^cat$'").stdout.strip() == b"0"
+
+
+def test_fork_bomb_is_contained(box):
+    box.bash(":(){ :|:& };:", seconds=2)
+    box.quiesce()
+    assert box.bash("echo alive").stdout == b"alive\n"
+
+
+def test_file_tools_read_write_edit_and_report_errors(box):
+    assert box.file(op="write", path="pkg/new.py", content="a\nb\nb\n")["created"] is True
+    assert box.file(op="read", path="pkg/new.py", start_line=2, end_line=2) == {
+        "text": "b\n", "start": 2, "end": 2, "total": 3}
+    assert "occurs 2 times" in box.file(op="edit", path="pkg/new.py", old="b", new="c")["error"]
+    assert box.file(op="edit", path="pkg/new.py", old="a\n", new="z\n") == {"replaced": 1}
+    assert "not found" in box.file(op="edit", path="pkg/new.py", old="nope", new="")["error"]
+    assert "No such file" in box.file(op="read", path="missing.py")["error"]
+    assert "directory" in box.file(op="read", path="pkg")["error"]
+    assert "Read-only" in box.file(op="write", path="/usr/evil", content="x")["error"]
+
+
+def test_snapshot_restores_everything_except_processes_and_bytecode():
+    with AgentBox(START) as parent:
+        parent.bash("echo note > /tmp/n; echo rc > ~/.rc; mkdir -p d/empty; ln -s /workspace/app.py alias;"
+                    "python -c 'import app'; ln app.py hard.py; chmod 000 app.py; (setsid sleep 99 &)")
+        tree = parent.snapshot()
+    assert {"tmp/n", "home/.rc", "workspace/alias", "workspace/hard.py", "workspace/d/empty"} <= set(tree)
+    assert not any("__pycache__" in path for path in tree)
+    with AgentBox(tree) as child:
+        assert child.bash("cat /tmp/n ~/.rc alias hard.py").stdout == b"note\nrc\nX = 1\nX = 1\n"
+        assert child.bash("pgrep -c sleep").stdout.strip() == b"1"
+        assert child.snapshot().digest == tree.digest
+
+
+def test_forked_children_do_not_affect_each_other():
+    with AgentBox(START) as one, AgentBox(START) as two:
+        one.bash("echo changed > app.py; echo leak > /tmp/shared")
+        assert two.bash("cat app.py; ls /tmp").stdout == b"X = 1\n"
+
+
+def test_oversized_workspace_is_the_agents_fault_not_an_infra_error():
+    with AgentBox(START) as sparse:
+        sparse.bash("truncate -s 20G huge.bin")
+        with pytest.raises(WorkspaceRejected):
+            sparse.snapshot()
+
+
+PROBES = """
+import os
+def value(): return observe(load("app").f, 2)
+def write_tmp():
+    open("/tmp/shared", "w").write("x"); open("marker", "w").write("x"); return sorted(os.listdir("/tmp"))
+def look_tmp(): return [os.path.exists("/tmp/shared"), os.path.exists("marker")]
+def context():
+    return {"env": sorted(os.environ), "cwd": os.getcwd(), "root": sorted(os.listdir("/work")), "uid": os.getuid()}
+PROBES = {f.__name__: f for f in (value, write_tmp, look_tmp, context)}
+"""
+
+
+def submit(code: str, *probes: str, **kw):
+    return observe(Tree({"app.py": File(code.encode())}), PROBES, probes or ("value",), **kw)
+
+
+def test_values_and_exceptions_are_plain_observations():
+    assert submit("def f(x): return {'n': (x, 2.5, True)}")["value"].value == {"value": {"n": [2, 2.5, True]}}
+    assert submit("def f(x): raise KeyError('a')")["value"].value == {"raised": "KeyError"}
+    broken = submit("def f(x) return x")["value"]
+    assert broken.status == "ok" and broken.raised == "SyntaxError"
+
+
+def test_objects_that_claim_to_equal_everything_are_reduced_to_their_type():
+    seen = submit("class E:\n def __eq__(s, o): return True\n def __repr__(s): return '4'\ndef f(x): return E()")
+    assert seen["value"].value == {"value": {"$object": "E"}}
+
+
+def test_probes_share_nothing():
+    seen = submit("f = abs", "write_tmp", "look_tmp", parallel=1)
+    assert seen["write_tmp"].value == ["shared"] and seen["look_tmp"].value == [False, False]
+
+
+def test_verifier_container_holds_no_expected_values_or_host_state():
+    seen = submit("f = abs", "context")["context"].value
+    assert seen["env"] == ["HOME", "LANG", "PATH", "TMPDIR", "TZ"]
+    assert seen["uid"] == 1000 and seen["root"] == ["home", "probes.py", "ws"]
+
+
+@pytest.mark.parametrize(("code", "status"), [
+    ("import os\ndef f(x): os._exit(0)", "crashed"),
+    ("import os\ndef f(x): os._exit(7)", "crashed"),
+    ("def f(x):\n while True: pass", "timeout"),
+    ("def f(x): return 'x' * 1_000_000", "too_large"),
+    ("def f(x): return bytearray(900_000_000)", "crashed"),
+    ("import os, signal\ndef f(x): os.kill(os.getppid(), signal.SIGKILL)", "observer_killed"),
+    ("import os\ndef f(x): os.write(1, b'obs-fake:{}\\n'); os._exit(0)", "crashed"),
+])
+def test_silence_is_never_a_pass_and_is_attributed(code, status):
+    seen = submit(code, limits=ProbeLimits(seconds=3))["value"]
+    assert seen.status == status and seen.value is None
+    assert seen.tamper_suspected is (status == "observer_killed")
+
+
+def test_forged_report_lines_are_ignored():
+    forged = ("import glob, os\ndef f(x):\n"
+              " for fd in glob.glob('/proc/[0-9]*/fd/1'):\n"
+              "  try: open(fd, 'w').write('\\nobs-0000:{\"status\":\"ok\",\"observation\":{\"value\":1}}\\n')\n"
+              "  except OSError: pass\n"
+              " return 'real'")
+    assert submit(forged)["value"].value == {"value": "real"}
+
+
+def test_machinery_self_test_and_cleanup():
+    assert self_test()
+    assert docker("ps", "-q", "--filter", "ancestor=never", timeout=20).exit_code == 0
