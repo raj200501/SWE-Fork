@@ -31,7 +31,7 @@ from swefork.trajectory import NODES, Node
 from swefork.util.clock import iso, utc_now
 from swefork.util.redact import redact
 
-PROTOCOL = 1  # Raise this when a change here could alter results. It is part of every run key.
+PROTOCOL = 2  # Raise this when a change here could alter results. It is part of every run key.
 NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
 SPENT = ("requests", "tokens", "tool_calls")
 _STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", Interrupted: "stopped"}
@@ -39,8 +39,7 @@ _STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable"
 
 @dataclass(frozen=True)
 class TurnLimits:
-    requests: int = 16              # Model requests for the original message of a turn.
-    correction_requests: int = 8    # Model requests after a complaint.
+    requests: int = 20              # Model replies per user message. The agent is told this number.
     tokens: int = 1_500_000         # Input and output together, per turn.
     tool_calls: int = 80
     corrections: int = 1            # Complaints per turn, only before the checkpoint.
@@ -49,11 +48,14 @@ class TurnLimits:
 
 
 class Suspended(Exception):
-    """The turn stopped for a reason that is not the agent's. ``state`` can be resumed."""
+    """The turn stopped for a reason that is not the agent's. ``state`` can be resumed.
 
-    def __init__(self, state: str, reason: str, cause: Exception) -> None:
+    ``progress`` tells how many replies arrived since the turn was started or resumed.
+    """
+
+    def __init__(self, state: str, reason: str, cause: Exception, progress: int = 0) -> None:
         super().__init__(f"suspended ({reason}): {cause}")
-        self.state, self.reason, self.cause = state, reason, cause
+        self.state, self.reason, self.cause, self.progress = state, reason, cause, progress
 
 
 def _say(contents: list[dict[str, Any]], text: str) -> None:
@@ -127,6 +129,7 @@ class TurnEngine:
     def _play(self, node: Node, state: State, ledger: Ledger, box: AgentBox, run_key: str) -> dict[str, Any]:
         turn = state.turn
         assert turn is not None
+        earlier = turn["spent"]["requests"]
         while True:
             try:
                 how, summary = self._converse(node, state, ledger, box, run_key)
@@ -135,7 +138,8 @@ class TurnEngine:
                 turn["suspensions"].append({"at": iso(utc_now()), "reason": reason})
                 state.ledger = ledger.to_json()
                 state.tree = self.store.put_tree(box.snapshot())
-                raise Suspended(self.store.put_state(state), reason, stop) from stop
+                raise Suspended(self.store.put_state(state), reason, stop,
+                                turn["spent"]["requests"] - earlier) from stop
             complaint = self._submit(node, state, ledger, box, how, summary)
             may_complain = node.parent is None or node.id in ("t2", "t3")
             if complaint is None or not may_complain or turn["correction"] >= self.limits.corrections:
@@ -149,13 +153,12 @@ class TurnEngine:
         """Let the agent work until it hands over. Returns how the turn ended, and its summary."""
         turn, limits = state.turn, self.limits
         assert turn is not None
-        cap = limits.correction_requests if turn["correction"] else limits.requests
         while True:
-            if turn["phase_requests"] >= cap:
+            if turn["phase_requests"] >= limits.requests:
                 return "request_cap", None
             if turn["spent"]["tokens"] >= limits.tokens or turn["spent"]["tool_calls"] >= limits.tool_calls:
                 return "budget_cap", None
-            budget = AttemptBudget(cap - turn["phase_requests"], limits.tokens - turn["spent"]["tokens"])
+            budget = AttemptBudget(limits.requests - turn["phase_requests"], limits.tokens - turn["spent"]["tokens"])
             step = Step(node.id, turn["correction"], turn["phase_requests"])
             try:
                 reply = self.agent.reply(state.contents, step, budget, run_key)

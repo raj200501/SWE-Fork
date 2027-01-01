@@ -1,7 +1,8 @@
 """What a model gets to see of its own past."""
 from __future__ import annotations
 
-from swefork.agents import GeminiAgent, without_old_reasoning
+from swefork.agents import NOT_BY_GEMINI, GeminiAgent, ScriptedAgent, Step, without_old_reasoning
+from swefork.sandbox.tree import File, Tree
 
 
 def user(text: str) -> dict:
@@ -31,5 +32,23 @@ def test_reasoning_is_kept_within_a_tool_chain_and_dropped_once_the_user_speaks_
 
 
 def test_the_history_rule_is_part_of_the_run_key():
-    gemma, gemini = (GeminiAgent(None, name).describe() for name in ("gemma-4-31b-it", "gemini-3.1-flash-lite"))
+    gemma, gemini = (GeminiAgent(None, name, replies=20).describe()
+                     for name in ("gemma-4-31b-it", "gemini-3.1-flash-lite"))
     assert gemma["history"] != gemini["history"]
+
+
+def test_the_agent_is_told_its_reply_limit():
+    assert "at most 20 replies" in GeminiAgent(None, "gemini-3.1-flash-lite", replies=20).describe()["system_prompt"]
+
+
+def test_a_script_changes_only_what_differs_and_marks_its_calls_as_not_by_gemini():
+    start = Tree({"a.py": File(b"1"), "b.py": File(b"1"), "c.py": File(b"1")})
+    wanted = {"t1": Tree({"a.py": File(b"2"), "b.py": File(b"1")})}
+    script = ScriptedAgent("x", start, wanted.get, before=("id",), after=("python3 -m unittest",), summary="Finished.")
+    parts = script.reply([], Step("t1", 0, 0), None, "").content["parts"]
+    assert [(p["functionCall"]["name"], next(iter(p["functionCall"]["args"].values()))) for p in parts] == [
+        ("run_bash", "id"), ("write_file", "a.py"), ("run_bash", "rm -f -- 'c.py'"),
+        ("run_bash", "python3 -m unittest"), ("submit_stage", "Finished.")]
+    assert [p.get("thoughtSignature") for p in parts] == [NOT_BY_GEMINI, None, None, None, None]
+    after_complaint = script.reply([], Step("t1", 1, 0), None, "").content["parts"]
+    assert [p["functionCall"]["name"] for p in after_complaint] == ["submit_stage"]

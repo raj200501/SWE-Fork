@@ -194,6 +194,16 @@ def test_transient_errors_are_retried_then_reported_as_infrastructure(tmp_path):
     assert len(down.urls) == 3
 
 
+def test_models_with_a_tiny_daily_quota_are_never_retried_at_once(tmp_path):
+    """A 503 uses up the daily quota like a success, so quick retries would waste most of it."""
+    assert {spec.id for spec in ALLOWLIST.values() if spec.scarce} == {
+        "gemini-helium", "gemini-4-hydrogen", "gemini-3.8-flash", "gemini-3.6-flash", "gemini-3-flash-preview"}
+    server = FakeServer((503, "overloaded"), (200, ok()))
+    with pytest.raises(ServiceUnavailable):
+        call(make(server, tmp_path), "gemini-3.8-flash")
+    assert len(server.urls) == 1
+
+
 def test_bad_request_is_not_retried_and_does_not_leak_the_key(tmp_path):
     server = FakeServer((400, f"invalid {FAKE_KEY}"))
     with pytest.raises(BadRequest) as caught:

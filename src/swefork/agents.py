@@ -21,8 +21,12 @@ Use the tools to look at the project, change it and run commands. There is no ne
 standard library is installed. When you have finished a request, call submit_stage with a short summary. The user \
 then looks at the result and may send another request.
 
-You can call several tools in one reply. Do that whenever the calls do not depend on each other, for example to read \
-several files at once."""
+You have at most {replies} replies for each message of the user. After that the user looks at the workspace as it is. \
+One reply can contain several tool calls, so make calls that do not depend on each other together, for example to \
+read several files at once."""
+
+# Google's documented placeholder for function calls that Gemini did not write itself.
+NOT_BY_GEMINI = "skip_thought_signature_validator"
 
 
 @dataclass(frozen=True)
@@ -56,14 +60,15 @@ def without_old_reasoning(contents: list[dict[str, Any]]) -> list[dict[str, Any]
 
 
 class GeminiAgent:
-    def __init__(self, client: GeminiClient, model: str, thinking: str | None = None, *,
+    def __init__(self, client: GeminiClient, model: str, thinking: str | None = None, *, replies: int,
                  purpose: str = "live") -> None:
         self.client, self.model, self.thinking, self.purpose = client, model, thinking, purpose
+        self.system_prompt = SYSTEM_PROMPT.format(replies=replies)
         self.drops_reasoning = model.startswith("gemma")
 
     def describe(self) -> dict[str, Any]:
         return {"kind": "gemini", "model": self.model, "thinking": self.thinking or "model default",
-                "system_prompt": SYSTEM_PROMPT, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "system_prompt": self.system_prompt, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS,
                 "history": "without reasoning of earlier turns" if self.drops_reasoning else "complete"}
 
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
@@ -72,7 +77,7 @@ class GeminiAgent:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking}
         if self.drops_reasoning:
             contents = without_old_reasoning(contents)
-        body = {"systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]}, "contents": contents,
+        body = {"systemInstruction": {"parts": [{"text": self.system_prompt}]}, "contents": contents,
                 "tools": [{"functionDeclarations": DECLARATIONS}], "generationConfig": config}
         return self.client.generate(self.model, body, purpose=self.purpose, budget=budget, run_key=run_key)
 
@@ -81,10 +86,15 @@ Plan = Callable[[str], Tree | None]  # Turn id to the workspace that the script 
 
 
 class ScriptedAgent:
-    """Writes prepared files with the normal tools, then submits. Costs nothing."""
+    """Writes prepared files with the normal tools, then submits. Costs nothing.
 
-    def __init__(self, name: str, start: Tree, plan: Plan, commands: tuple[str, ...] = ()) -> None:
-        self.name, self._start, self._plan, self._commands = name, start, plan, commands
+    ``before`` and ``after`` are shell commands to run around the changes.
+    """
+
+    def __init__(self, name: str, start: Tree, plan: Plan, *, before: tuple[str, ...] = (),
+                 after: tuple[str, ...] = (), summary: str = "Done.") -> None:
+        self.name, self._start, self._plan = name, start, plan
+        self._before, self._after, self._summary = before, after, summary
 
     def describe(self) -> dict[str, Any]:
         return {"kind": "scripted", "model": self.name}
@@ -98,7 +108,7 @@ class ScriptedAgent:
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
         calls: list[tuple[str, dict[str, Any]]] = []
         if step.correction == 0:
-            calls += [("run_bash", {"command": command}) for command in self._commands]
+            calls += [("run_bash", {"command": command}) for command in self._before]
             before, after = self._wanted(NODES[step.node].parent), self._wanted(step.node)
             for path, node in after.items():
                 if isinstance(node, File) and before.get(path) != node:
@@ -106,7 +116,9 @@ class ScriptedAgent:
             gone = [path for path in before if path not in after and isinstance(before[path], File)]
             if gone:
                 calls.append(("run_bash", {"command": "rm -f -- " + " ".join(f"'{path}'" for path in gone)}))
-        calls.append(("submit_stage", {"summary": f"{self.name} at {step.node}"}))
-        parts = [{"functionCall": {"name": name, "args": args}} for name, args in calls]
+            calls += [("run_bash", {"command": command}) for command in self._after]
+        calls.append(("submit_stage", {"summary": self._summary}))
+        parts: list[dict[str, Any]] = [{"functionCall": {"name": name, "args": args}} for name, args in calls]
+        parts[0]["thoughtSignature"] = NOT_BY_GEMINI
         return Reply({"role": "model", "parts": parts}, "STOP", self.name,
                      {"prompt": 0, "cached": 0, "output": 0, "thoughts": 0}, 0)

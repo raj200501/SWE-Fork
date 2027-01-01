@@ -130,8 +130,14 @@ class GeminiClient:
     def generate(self, model_id: str, body: dict[str, Any], *, purpose: str,
                  budget: AttemptBudget, run_key: str | None = None,
                  max_transient_retries: int | None = None) -> Reply:
-        """One model turn. Waits out per-minute limits; raises at once on a daily limit."""
-        retries = self.max_transient_retries if max_transient_retries is None else max_transient_retries
+        """One model turn. Waits out per-minute limits; raises at once on a daily limit.
+
+        Overload replies (503) use up the daily quota like successes, so a model with a small
+        one is not asked again right away. The caller rests and comes back later.
+        """
+        if max_transient_retries is None:
+            max_transient_retries = 0 if require_allowed(model_id).scarce else self.max_transient_retries
+        retries = max_transient_retries
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
         for attempt in range(retries + 1):
             spec = self.guard.check_request(model_id, body)

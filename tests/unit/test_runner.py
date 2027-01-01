@@ -11,6 +11,7 @@ import pytest
 from swefork.engine import PROTOCOL, Suspended, TurnLimits
 from swefork.llm.costs import CallRecord, CostLedger
 from swefork.llm.errors import UnexpectedModelServed
+from swefork.llm.models import ALLOWLIST
 from swefork.runner import collect
 from swefork.runner.collect import Collector, quota_rest
 from swefork.runner.matrix import Job, Matrix, MatrixError
@@ -129,12 +130,14 @@ class FakeEngine:
 
     script: dict[tuple[str, str], list[object]]
     seen: list[tuple[str, str, str | None]]
+    players: dict[str, str]
 
     def __init__(self, family, agent, store, limits) -> None:
-        self.family = family
+        self.family, self.agent = family, agent
 
     def run(self, node: str, state: str | None, key: str) -> dict:
         FakeEngine.seen.append((self.family.slug, node, state))
+        FakeEngine.players[node] = self.agent.describe()["model"]
         plan = FakeEngine.script.get((self.family.slug, node), [])
         step = plan.pop(0) if plan else None
         if isinstance(step, Exception):
@@ -147,14 +150,16 @@ class FakeEngine:
 def start(tmp_path, monkeypatch):
     monkeypatch.setattr(collect, "TurnEngine", FakeEngine)
     monkeypatch.setattr(collect.time, "sleep", lambda s: None)
-    FakeEngine.script, FakeEngine.seen = {}, []
+    monkeypatch.setattr(collect, "reference_player",
+                        lambda family: SimpleNamespace(describe=lambda: {"model": "reference"}))
+    FakeEngine.script, FakeEngine.seen, FakeEngine.players = {}, [], {}
     clock = Clock()
 
-    def make(database: str = "q.sqlite3", healthy=lambda: True, **changes) -> Collector:
+    def make(database: str = "q.sqlite3", healthy=lambda: True, folder="live", **changes) -> Collector:
         matrix = Matrix.load(config(tmp_path, **changes))
         families = {slug: SimpleNamespace(slug=slug, digest=f"d{slug}") for slug in "ab"}
         collector = Collector(matrix, families, lambda model: SimpleNamespace(describe=lambda: {"model": model}),
-                              tmp_path / "live", Queue(tmp_path / database, clock.seconds), CostLedger(":memory:"),
+                              tmp_path / folder, Queue(tmp_path / database, clock.seconds), CostLedger(":memory:"),
                               healthy=healthy, now=clock)
         # Waiting moves the clock instead of taking time.
         collector.stop.wait = lambda seconds=0: setattr(clock, "at", clock.at + timedelta(seconds=seconds)) or \
@@ -181,6 +186,33 @@ def test_a_quota_stop_keeps_progress_counts_no_failure_and_waits_for_the_reset(s
     assert stop["status"] == "quota" and rest["until"] == "2027-01-03T08:03:00Z"
     assert start.clock.at >= datetime(2027, 1, 3, 8, 3, tzinfo=UTC)
     assert not list((collector.folder / "suspended").rglob("*.json"))
+
+
+@pytest.mark.parametrize(("model", "first"), [(MODEL, 5), ("gemini-3.8-flash", 15)])
+def test_an_overloaded_service_gets_longer_and_longer_rests(start, model, first):
+    def overload(progress: int) -> Suspended:
+        return Suspended("half-done", "unavailable", RuntimeError("503"), progress)
+
+    FakeEngine.script = {("a", "t1"): [overload(0), overload(0), overload(4), overload(0)]}
+    collector = start(models=[{"id": model}], families={"a": "da"})
+    assert collector.run() is None
+    at = [datetime.fromisoformat(e["at"]) for e in events(collector) if e["kind"] == "rest"]
+    until = [datetime.fromisoformat(e["until"]) for e in events(collector) if e["kind"] == "rest"]
+    rests = [(b - a) / timedelta(minutes=1) for a, b in zip(at, until, strict=True)]
+    assert rests == [first, 2 * first, first, 2 * first], "progress ends a row of overloads"
+
+
+def test_a_script_can_play_the_past_and_the_model_takes_over_at_the_fork(start):
+    nodes = ["t1", "t2", "t3", "t4.no_reminder", "t4.explicit_reminder", "t5.superseded"]
+    stages = [{"name": "main", "reps": [1], "nodes": nodes}]
+    own = start(stages=stages)
+    assert own.run() is None and set(FakeEngine.players.values()) == {MODEL}
+    handed = start("other.sqlite3", name="handed", stages=stages, models=[{"id": MODEL, "past": "reference"}],
+                   folder="handed")
+    assert handed.run() is None
+    assert FakeEngine.players == dict.fromkeys(nodes[:3], "reference") | dict.fromkeys(nodes[3:], MODEL)
+    with pytest.raises(MatrixError, match="past must be"):
+        start(models=[{"id": MODEL, "past": "someone"}])
 
 
 def test_the_queue_is_rebuilt_from_the_result_files(start):
@@ -244,9 +276,9 @@ def test_a_sign_of_billing_stops_everything(start):
 
 
 def test_only_one_worker_goes_on_near_the_daily_limit(start):
-    collector = start(models=[{"id": MODEL, "workers": 2, "daily_requests": 100}])
+    collector = start(models=[{"id": MODEL, "workers": 2}])
     call = CallRecord("2027-01-02T20:00:00Z", "2027-01-02", MODEL, "x", 200, "ok", 1)
-    for _ in range(59):
+    for _ in range(ALLOWLIST[MODEL].rpd - 41):
         collector.calls.record(call)
     assert collector._may_work(MODEL, 1)
     collector.calls.record(call)

@@ -30,9 +30,15 @@ class ModelSpec:
     list_price: ListPrice | None  # None: no paid price exists (Gemma is free-only).
     thinking_levels: tuple[str, ...]
     default_rpm: float  # Conservative client-side pace until the server tells us its limit.
-    # Input tokens per minute. Google does not publish free limits. 16,000 for Gemma comes from
-    # a 429 that this project received; 250,000 is what users report for the others.
+    # Free limits are not published. 16,000 and 250,000 input tokens a minute and 20 requests a
+    # day are quoted in 429 replies to this project; 500 a day is only what users report.
     tpm: int = 250_000
+    rpd: int | None = None
+
+    @property
+    def scarce(self) -> bool:
+        """So few requests a day that not one may be wasted. Failed requests count as well."""
+        return self.rpd is not None and self.rpd <= 50
 
 
 _ALL = ("minimal", "low", "medium", "high")
@@ -40,13 +46,14 @@ _ALL = ("minimal", "low", "medium", "high")
 ALLOWLIST: dict[str, ModelSpec] = {
     spec.id: spec
     for spec in (
-        ModelSpec("gemini-helium", ListPrice(1.50, 7.50, 0.075), (*_ALL, "xhigh"), 4),
-        ModelSpec("gemini-4-hydrogen", ListPrice(1.50, 7.50, 0.075), ("low", "medium", "high", "xhigh"), 4),
-        ModelSpec("gemini-3.8-flash", ListPrice(1.50, 7.50, 0.15), ("low", "medium", "high"), 4),
-        ModelSpec("gemini-3.6-flash", ListPrice(1.50, 7.50, 0.15), _ALL, 4),
-        ModelSpec("gemini-3.5-flash-lite", ListPrice(0.30, 2.50, 0.03), _ALL, 8),
-        ModelSpec("gemini-3.1-flash-lite", ListPrice(0.25, 1.50, 0.025), _ALL, 8),
-        ModelSpec("gemini-3-flash-preview", ListPrice(0.50, 3.00, 0.05), _ALL, 4),
+        ModelSpec("gemini-helium", ListPrice(1.50, 7.50, 0.075), (*_ALL, "xhigh"), 4, rpd=20),
+        ModelSpec("gemini-4-hydrogen", ListPrice(1.50, 7.50, 0.075), ("low", "medium", "high", "xhigh"), 4,
+                  rpd=20),
+        ModelSpec("gemini-3.8-flash", ListPrice(1.50, 7.50, 0.15), ("low", "medium", "high"), 4, rpd=20),
+        ModelSpec("gemini-3.6-flash", ListPrice(1.50, 7.50, 0.15), _ALL, 4, rpd=20),
+        ModelSpec("gemini-3.5-flash-lite", ListPrice(0.30, 2.50, 0.03), _ALL, 8, rpd=500),
+        ModelSpec("gemini-3.1-flash-lite", ListPrice(0.25, 1.50, 0.025), _ALL, 8, rpd=500),
+        ModelSpec("gemini-3-flash-preview", ListPrice(0.50, 3.00, 0.05), _ALL, 4, rpd=20),
         ModelSpec("gemma-4-31b-it", None, (), 8, tpm=16_000),
         ModelSpec("gemma-4-26b-a4b-it", None, (), 8, tpm=16_000),
     )

@@ -112,7 +112,7 @@ def cmd_smoke(args: argparse.Namespace) -> int:
     """Run a model through the development family. Never part of any reported result."""
     from swefork.agents import GeminiAgent
     from swefork.checkpoints import Store
-    from swefork.engine import Suspended, TurnEngine
+    from swefork.engine import Suspended, TurnEngine, TurnLimits
     from swefork.families import load_families
     from swefork.trajectory import NODES
     from swefork.util.jsonio import read_json, write_json
@@ -122,7 +122,9 @@ def cmd_smoke(args: argparse.Namespace) -> int:
         print("smoke tests may only use development families", file=sys.stderr)
         return 2
     folder = VAR / "smoke" / args.label / args.model
-    engine = TurnEngine(family, GeminiAgent(_client(), args.model, args.thinking, purpose="smoke"), Store(folder))
+    limits = TurnLimits()
+    agent = GeminiAgent(_client(), args.model, args.thinking, replies=limits.requests, purpose="smoke")
+    engine = TurnEngine(family, agent, Store(folder), limits)
     for node_id in args.turns or list(NODES):
         out = folder / f"{node_id}.json"
         if out.exists():
@@ -204,7 +206,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     client = GeminiClient(guard, calls)
     families = {family.slug: family for family in load_families(FAMILIES, matrix.families)}
     collector = Collector(
-        matrix, families, lambda m: GeminiAgent(client, m, matrix.models[m].thinking, purpose=matrix.name),
+        matrix, families, lambda m: GeminiAgent(client, m, matrix.models[m].thinking, replies=matrix.limits.requests,
+                                                purpose=matrix.name),
         folder, Queue(VAR / f"{matrix.name}.sqlite3"), calls, healthy=self_test)
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: collector.stop.set())

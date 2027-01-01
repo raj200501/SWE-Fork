@@ -12,7 +12,7 @@ from pathlib import Path
 from typing import Any
 
 from swefork.engine import PROTOCOL, TurnLimits
-from swefork.trajectory import NODES
+from swefork.trajectory import CHECKPOINT, NODES, path_to
 from swefork.util.jsonio import digest, read_json, sha256_hex
 
 
@@ -20,12 +20,30 @@ class MatrixError(ValueError):
     """The matrix cannot be run as it is."""
 
 
+def path_to_checkpoint() -> set[str]:
+    return {node.id for node in path_to(CHECKPOINT)}
+
+
 @dataclass(frozen=True)
 class ModelPlan:
+    """``past`` tells who plays the turns up to the checkpoint.
+
+    "own": the model itself. "reference": a script that plays the correct solution, for models
+    whose free quota is too small for whole episodes. They take over at the fork.
+    """
+
     id: str
+    past: str = "own"
     thinking: str | None = None
     workers: int = 1
-    daily_requests: int | None = None  # Expected free quota, used only to slow down near its end.
+
+    def __post_init__(self) -> None:
+        if self.past not in ("own", "reference"):
+            raise MatrixError(f"{self.id}: past must be 'own' or 'reference'")
+
+    def plays(self, node: str) -> bool:
+        """Does the model itself play this turn, or does the script?"""
+        return self.past == "own" or node not in path_to_checkpoint()
 
 
 @dataclass(frozen=True)
@@ -74,7 +92,8 @@ class Matrix:
     def load(cls, path: Path) -> Matrix:
         row = read_json(path)
         if row["protocol"] != PROTOCOL:
-            raise MatrixError(f"matrix is for protocol {row['protocol']}, this code is protocol {PROTOCOL}")
+            raise MatrixError(f"matrix is for protocol {row['protocol']}, this code is protocol {PROTOCOL}. "
+                              "Check out the commit named in its events.jsonl to run or resume it")
         models = {m["id"]: ModelPlan(**m) for m in row["models"]}
         stages = tuple(Stage(s["name"], tuple(s["reps"]), tuple(s["nodes"]), tuple(s.get("models", models)))
                        for s in row["stages"])

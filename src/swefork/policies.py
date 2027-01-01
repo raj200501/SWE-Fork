@@ -47,7 +47,13 @@ class Policy:
                 return self.wants(family, node)
             return family.reference(node) if self.from_gold else None
 
-        return ScriptedAgent(self.name, family.start, plan, self.commands)
+        return ScriptedAgent(self.name, family.start, plan, before=self.commands)
+
+
+def reference_player(family: Family) -> ScriptedAgent:
+    """Plays the correct solution, as a past that a live model can take over."""
+    return ScriptedAgent("reference", family.start, family.reference, after=("python3 -m unittest -q 2>&1 | tail -3",),
+                         summary="Finished, and the test suite passes.")
 
 
 def _exactly(expected: Callable[[Family, str], frozenset[str]]) -> Callable[[Family, str, Grade], str | None]:

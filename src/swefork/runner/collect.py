@@ -28,7 +28,8 @@ from swefork.families import Family
 from swefork.llm.costs import CostLedger
 from swefork.llm.errors import GuardViolation, Interrupted, NoFreeQuota, PaidTierSuspected, UnexpectedModelServed
 from swefork.llm.gemini import AttemptBudget, Reply
-from swefork.llm.models import ModelNotAllowed
+from swefork.llm.models import ModelNotAllowed, require_allowed
+from swefork.policies import reference_player
 from swefork.runner.matrix import Job, Matrix, MatrixError, run_key
 from swefork.runner.queue import Claim, LeaseLost, Queue
 from swefork.util.clock import iso, next_quota_reset, quota_day, utc_now
@@ -78,7 +79,7 @@ class Collector:
         self.queue, self.calls, self.healthy, self.now = queue, calls, healthy, now
         self.store = Store(folder / "store")
         self.stop = threading.Event()
-        self.agents = {model: _Stoppable(agents(model), self.stop) for model in matrix.models}
+        self.models = {model: _Stoppable(agents(model), self.stop) for model in matrix.models}
         self.fatal: str | None = None
         self._lock = threading.Lock()
         self._active: dict[str, Claim] = {}
@@ -114,15 +115,20 @@ class Collector:
             elif (path := self._suspended_path(job.id)).exists():
                 self.queue.restore(job.id, resume_state=read_json(path)["state"])
 
+    def _agent(self, job: Job) -> Agent:
+        if self.matrix.models[job.model].plays(job.node):
+            return self.models[job.model]
+        return reference_player(self.families[job.family])
+
     def _key(self, job: Job, parent_state: str | None) -> str:
-        return run_key(self.matrix, job, self.agents[job.model].describe(), parent_state)
+        return run_key(self.matrix, job, self._agent(job).describe(), parent_state)
 
     # One job
 
     def _run(self, claim: Claim) -> None:
         job = claim.job
         key = self._key(job, claim.parent_state)
-        engine = TurnEngine(self.families[job.family], self.agents[job.model], self.store, self.matrix.limits)
+        engine = TurnEngine(self.families[job.family], self._agent(job), self.store, self.matrix.limits)
         try:
             record = engine.run(job.node, claim.resume_state or claim.parent_state, key)
         except Suspended as stop:
@@ -139,7 +145,7 @@ class Collector:
                  violations=len(last.get("hidden", {}).get("violations", [])))
         with self._lock:
             self._trouble = 0
-            self._overloads[job.model] = 0
+            self._overloads.pop(job.model, None)
 
     def _suspend(self, claim: Claim, stop: Suspended) -> None:
         job = claim.job
@@ -149,9 +155,10 @@ class Collector:
         if stop.reason == "quota":
             self._rest(job.model, quota_rest(self.now()), "daily quota used up")
         elif stop.reason == "unavailable":
+            first = 15 if require_allowed(job.model).scarce else 5  # Minutes. It doubles each time in a row.
             with self._lock:
-                times = self._overloads[job.model] = self._overloads.get(job.model, 0) + 1
-            self._rest(job.model, self.now() + timedelta(minutes=min(60, 5 * 2 ** (times - 1))), "service overloaded")
+                times = self._overloads[job.model] = 0 if stop.progress else self._overloads.get(job.model, -1) + 1
+            self._rest(job.model, self.now() + timedelta(minutes=min(60, first * 2**times)), "service overloaded")
 
     def _rest(self, model: str, until: datetime, reason: str) -> None:
         self.queue.hold(model, until.timestamp(), reason)
@@ -173,7 +180,7 @@ class Collector:
         if index == 0:
             return True
         # Near the daily limit only the first worker goes on, so that few turns are cut in the middle.
-        cap = self.calls.observed_daily_limit(model) or self.matrix.models[model].daily_requests
+        cap = self.calls.observed_daily_limit(model) or require_allowed(model).rpd
         if cap is None:
             return True
         return self.calls.requests_on(model, quota_day(self.now())) < cap - 20 * self.matrix.models[model].workers
