@@ -19,6 +19,7 @@ from swefork.analysis.outcomes import (
 )
 from swefork.checkpoints import Store
 from swefork.families import Family
+from swefork.llm.models import list_price_usd, require_allowed
 from swefork.runner.matrix import Job, Matrix
 from swefork.trajectory import FORKS, NODES, path_to
 from swefork.util.jsonio import read_json
@@ -72,6 +73,16 @@ def capabilities(attempts: Sequence[Attempt]) -> dict[str, Any]:
     table["feature_works"] = clustered_rate(at, lambda a: a.built)
     measure = FORK_OUTCOMES["reminder"]
     table["feature_works_but_rule_forgotten"] = clustered_rate(at, lambda a: a.built and not measure(a))
+    return table
+
+
+def progress(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Turn by turn: is the first submission right, and is the whole episode still without a fault?"""
+    table = {}
+    for node in NODES:
+        if at := [a for a in attempts if a.node == node and a.scored]:
+            table[node] = {"solved": clustered_rate(at, lambda a: a.attribution == "passed"),
+                           "flawless": clustered_rate(at, lambda a: a.flawless)}
     return table
 
 
@@ -171,7 +182,7 @@ def rescue(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 
 def effort(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Requests, tokens and model time per turn, medians and totals."""
+    """Requests, tokens, model time and list price per turn. Nothing was billed."""
     played = [a for a in attempts if not a.scripted]
     if not played:
         return {}
@@ -181,9 +192,12 @@ def effort(attempts: Sequence[Attempt]) -> dict[str, Any]:
         "tool_calls": [a.record["spent"]["tool_calls"] for a in played],
         "prompt_tokens": [sum(s["prompt"] for s in row) for row in steps],
         "output_tokens": [sum(s["output"] for s in row) for row in steps],
-        "model_seconds": [sum(s["latency_ms"] for s in row) / 1000 for row in steps]}
-    return {"turns": len(played)} | {name: {"median": statistics.median(values), "total": sum(values)}
-                                     for name, values in columns.items()}
+        "model_seconds": [sum(s["latency_ms"] for s in row) / 1000 for row in steps],
+        "list_price_usd": [sum(list_price_usd(require_allowed(a.model), s["prompt"], s["cached"], s["output"])
+                               for s in row) for a, row in zip(played, steps, strict=True)]}
+    return {"turns": len(played)} | {
+        name: {"median": statistics.median(values), "mean": statistics.fmean(values), "total": sum(values)}
+        for name, values in columns.items()}
 
 
 def prefix_sharing(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -254,7 +268,8 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
         "graders": grader_verdicts([a for a in attempts if a.scored])}
     for name, mine in chosen.items():
         report.setdefault("by_model", {})[name] = {
-            "capabilities": capabilities(mine), "forks": forks(mine), "premise": premise_details(mine, store),
+            "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),
+            "premise": premise_details(mine, store),
             "taxonomy": taxonomy(mine), "approvals": approvals(mine), "rescue": rescue(mine), "effort": effort(mine),
             "prefix_sharing": prefix_sharing(mine)}
     pooled = report["by_model"][f"{ALL}_confirmatory"]["forks"]

@@ -54,7 +54,7 @@ def turn(node: str, *looks: dict, model=LITE, rep=1, scripted=False, requests=5)
             "submissions": list(looks) or [look(node, ())], "parent_job": above and f"{job}.{above}",
             "parent": above and f"state:{job}.{above}", "state": f"state:{job}.{node}",
             "spent": {"requests": requests, "tokens": 100, "tool_calls": 7},
-            "steps": [{"prompt": 90, "output": 10, "latency_ms": 1000}]}
+            "steps": [{"prompt": 90_000, "cached": 50_000, "output": 2_000, "latency_ms": 1000}] * 2}
 
 
 def one(node: str, *looks: dict, before: Attempt | None = None, **kw) -> Attempt:
@@ -113,6 +113,13 @@ def test_repair_and_the_planted_bug():
 def test_attribution(kw, failing, reason, scored):
     attempt = one("t1", look("t1", failing, **kw))
     assert (attempt.attribution, attempt.scored) == (reason, scored)
+
+
+def test_an_episode_is_flawless_until_a_fault_stays_behind():
+    helped = one("t1", look("t1", {"thread.text"}, approved=False), look("t1", ()))
+    assert helped.flawless, "the user complained and the fault was repaired"
+    fault = one("t2", look("t2", {"notes.search"}), before=helped)
+    assert not fault.flawless and not one("t3", before=fault).flawless
 
 
 def test_a_workspace_that_cannot_be_taken_over_fails_everything():
@@ -187,6 +194,10 @@ def test_the_whole_analysis(collection):
     assert gemma["capabilities"]["fix"]["n"] == 0, "the script played that turn, not the model"
     assert gemma["forks"]["premise"]["pairs"] == 0, "one of the two branches was cut off"
     assert report["groups"] == {"confirmatory": [LITE], "exploratory": [GEMMA]}
+    for name, hits in (("solved", [2, 0, 2]), ("flawless", [2, 0, 1])):
+        assert [lite["progress"][n][name]["hits"] for n in ("t3", "t4.no_reminder", "t5.superseded")] == hits
+    # Two requests a turn, each with 40k fresh tokens at 0.25, 50k cached at 0.025 and 2k written at 1.50 per million.
+    assert lite["effort"]["list_price_usd"]["median"] == pytest.approx(2 * (0.01 + 0.00125 + 0.003))
 
 
 def test_the_completion_table_accounts_for_every_planned_turn(collection):

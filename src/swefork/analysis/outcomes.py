@@ -101,6 +101,12 @@ class Attempt:
     # What was achieved
 
     @cached_property
+    def flawless(self) -> bool:
+        """Nothing that was asked for is missing or broken at the end of this turn or of any turn before."""
+        here = self.last.grade is not None and self.last.grade.passed
+        return here and (self.parent is None or self.parent.flawless)
+
+    @cached_property
     def regressions(self) -> frozenset[str]:
         """Checks that passed after the turn before, are still in force, and now fail."""
         before = self.parent.last.grade if self.parent else None
