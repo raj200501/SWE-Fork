@@ -108,6 +108,45 @@ def cmd_handout(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_smoke(args: argparse.Namespace) -> int:
+    """Run a model through the development family. Never part of any reported result."""
+    from swefork.agents import GeminiAgent
+    from swefork.checkpoints import Store
+    from swefork.engine import Suspended, TurnEngine
+    from swefork.families import load_families
+    from swefork.trajectory import NODES
+    from swefork.util.jsonio import read_json, write_json
+
+    family, = load_families(FAMILIES, [args.family])
+    if family.split != "dev":
+        print("smoke tests may only use development families", file=sys.stderr)
+        return 2
+    folder = VAR / "smoke" / args.label / args.model
+    engine = TurnEngine(family, GeminiAgent(_client(), args.model, args.thinking, purpose="smoke"), Store(folder))
+    for node_id in args.turns or [node for node in NODES]:
+        out = folder / f"{node_id}.json"
+        if out.exists():
+            continue
+        parent = NODES[node_id].parent
+        resume = folder / f"{node_id}.suspended.json"
+        before = read_json(resume)["state"] if resume.exists() else \
+            read_json(folder / f"{parent}.json")["state"] if parent else None
+        try:
+            result = engine.run(node_id, before, f"smoke-{args.label}-{args.model}-{node_id}")
+        except Suspended as stop:
+            write_json(resume, {"state": stop.state, "reason": stop.reason})
+            print(f"{args.model} {node_id}: {stop}", flush=True)
+            return 3
+        write_json(out, result)
+        for item in result["submissions"]:
+            hidden = item.get("hidden", {})
+            print(f"{args.model} {node_id:<21} {item['how']:<12} requests={item['requests']:<3} "
+                  f"approved={item.get('user', {}).get('approved')} violations={hidden.get('violations')}", flush=True)
+        print(f"    spent {result['spent']} asked={result['asked']} "
+              f"reasons={sorted({step['finish_reason'] for step in result['steps']})}", flush=True)
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swefork", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -120,6 +159,13 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--isolated", action="store_true", help="one container per probe, as for real submissions")
     check.add_argument("--write", action="store_true", help="store the reports in results/validation")
     check.set_defaults(run=cmd_validate)
+    smoke = commands.add_parser("smoke", help=cmd_smoke.__doc__)
+    smoke.add_argument("model")
+    smoke.add_argument("turns", nargs="*")
+    smoke.add_argument("--family", default="helpdesk_portal")
+    smoke.add_argument("--thinking", help="thinking level (default: whatever the model does by itself)")
+    smoke.add_argument("--label", default="a", help="name of this series; a new one starts from scratch")
+    smoke.set_defaults(run=cmd_smoke)
     hand = commands.add_parser("handout", help=cmd_handout.__doc__)
     hand.add_argument("family")
     hand.add_argument("directory")
