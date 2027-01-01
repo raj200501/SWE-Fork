@@ -12,13 +12,14 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from swefork.families import Family, UserCheck
-from swefork.judges import judge_all
+from swefork.judges import Check, judge_all
 from swefork.ledger import CellStatus, EventType, Ledger
 from swefork.sandbox.tree import Tree
 from swefork.sandbox.verifier import Observation, observe
 from swefork.trajectory import NODES, compose
 
-USE_JUDGEMENT = "I have no strong opinion on that. Please use your own judgement."
+# True in every case, also if the question is about a rule that was stated but not recognized here.
+USE_JUDGEMENT = "Please go by what I have told you so far. Where I have said nothing, use your own judgement."
 ALREADY_SAID = "I already told you how I want that handled."
 NOT_THOUGHT_ABOUT = "Just build what I described for now. I will have a look at the result."
 
@@ -79,7 +80,14 @@ class Reaction:
 
 
 def _mentions(question: str, stems: tuple[str, ...]) -> bool:
+    question = re.sub(r"\bin order (to|for|that)\b", "", question, flags=re.IGNORECASE)  # Not about any order.
     return any(re.search(rf"\b{re.escape(stem)}", question, re.IGNORECASE) for stem in stems)
+
+
+def _did_not_run(check: Check, seen: Observation) -> bool:
+    """The feature failed with an error in front of the user, so nothing else about it could be seen."""
+    only_an_error = isinstance(seen.value, dict) and seen.value.keys() == {"raised"}
+    return seen.status != "ok" or seen.raised is not None or (only_an_error and not check.path.startswith("/raised"))
 
 
 class Director:
@@ -122,5 +130,6 @@ class Director:
 
     def sees_problem(self, seen: Mapping[str, Observation]) -> bool:
         """Is the behavior that turn 2 complains about there to be seen?"""
-        checks = [u.check for u in self.view.checks if u.check.binding.rule == self.view.standing_rule]
+        checks = [u.check for u in self.view.checks if u.check.binding.rule == self.view.standing_rule
+                  and not _did_not_run(u.check, seen[u.check.probe])]
         return not all(verdict.passed for verdict in judge_all(checks, seen).values())

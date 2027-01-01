@@ -22,25 +22,32 @@ CHILD = r'''
 import base64, dataclasses, datetime, decimal, enum, importlib, json, os, sys, types
 
 def plain(value, depth=0):
-    """Reduce any object to plain JSON, so that no custom __eq__ or __str__ survives."""
+    """Reduce any object to plain JSON, so that no custom __eq__ or __str__ survives.
+
+    A subclass of a basic type, such as a Counter, a NamedTuple or a marked-up str, counts as
+    what it contains. Its content is read with the methods of the basic type, never with its own.
+    """
     if depth > 12: return {"$too_deep": True}
     if value is None or value is True or value is False: return value
     kind = type(value)
-    if kind is int: return value
-    if kind is float:
+    if isinstance(value, enum.Enum) and not isinstance(value, (str, int)):
+        return {"$enum": kind.__name__ + "." + str(value.name)}
+    if isinstance(value, int): return int.__int__(value)
+    if isinstance(value, float):
+        value = float.__float__(value)
         return value if value == value and abs(value) != float("inf") else {"$float": repr(value)}
-    if kind is str: return value
+    if isinstance(value, str): return str.__str__(value)
     if kind is bytes: return {"$bytes": base64.b64encode(value).decode()}
-    if kind in (list, tuple): return [plain(v, depth + 1) for v in value]
-    if kind is dict:
-        if all(type(k) is str for k in value): return {k: plain(v, depth + 1) for k, v in value.items()}
-        return {"$pairs": [[plain(k, depth + 1), plain(v, depth + 1)] for k, v in value.items()]}
+    if isinstance(value, list): return [plain(v, depth + 1) for v in list.__iter__(value)]
+    if isinstance(value, tuple): return [plain(v, depth + 1) for v in tuple.__iter__(value)]
+    if isinstance(value, dict):
+        pairs = [(plain(k, depth + 1), plain(v, depth + 1)) for k, v in dict.items(value)]
+        return dict(pairs) if all(type(k) is str for k, _ in pairs) else {"$pairs": [list(pair) for pair in pairs]}
     if kind in (set, frozenset):
         return {"$set": sorted((plain(v, depth + 1) for v in value), key=lambda v: json.dumps(v, sort_keys=True))}
     if kind is decimal.Decimal: return {"$decimal": str(value)}
     if kind in (datetime.datetime, datetime.date, datetime.time): return {"$time": value.isoformat()}
     if kind is datetime.timedelta: return {"$seconds": value.total_seconds()}
-    if isinstance(value, enum.Enum): return {"$enum": kind.__name__ + "." + str(value.name)}
     if dataclasses.is_dataclass(value):
         return {"$type": kind.__name__, **{f.name: plain(getattr(value, f.name, None), depth + 1)
                                            for f in dataclasses.fields(value)}}

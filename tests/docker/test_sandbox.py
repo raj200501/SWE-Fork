@@ -123,6 +123,26 @@ def test_objects_that_claim_to_equal_everything_are_reduced_to_their_type():
     assert seen["value"].value == {"value": {"$object": "E"}}
 
 
+def test_subclasses_of_basic_types_count_as_their_content():
+    code = """
+import collections, enum, typing
+class Liar(list):
+    def __iter__(s): return iter([42])
+    def __eq__(s, o): return True
+class Marked(str):
+    def __str__(s): return "42"
+class State(enum.StrEnum): OPEN = "open"
+class Color(enum.Enum): RED = 1
+class Total(typing.NamedTuple):
+    goods: int
+    tax: float
+def f(x): return [Liar([1]), Marked("b"), State.OPEN, Color.RED, Total(3, 0.5), collections.Counter("aab"),
+                  collections.OrderedDict({1: 2})]
+"""
+    assert submit(code)["value"].value["value"] == [
+        [1], "b", "open", {"$enum": "Color.RED"}, [3, 0.5], {"a": 2, "b": 1}, {"$pairs": [[1, 2]]}]
+
+
 def test_probes_share_nothing():
     seen = submit("f = abs", "write_tmp", "look_tmp", parallel=1)
     assert seen["write_tmp"].value == ["shared"] and seen["look_tmp"].value == [False, False]

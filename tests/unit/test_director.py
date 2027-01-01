@@ -11,6 +11,7 @@ from swefork.director import ALREADY_SAID, NOT_THOUGHT_ABOUT, USE_JUDGEMENT, Dir
 from swefork.families import load_families
 from swefork.judges import Verdict
 from swefork.ledger import CellStatus
+from swefork.sandbox.verifier import Observation
 
 FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
 DETAIL = ("digest_order@1", "digest")
@@ -63,6 +64,12 @@ def test_questions_about_the_standing_rule_never_repeat_it(user, node, text):
     assert before.to_json() == FAMILY.ledger_at(node).to_json()
 
 
+def test_in_order_to_is_not_a_question_about_the_order(user):
+    ledger = FAMILY.ledger_at("t4.no_reminder")
+    for asked, kind in (("In order to build it, may I add a helper?", "judgement"), ("In what order?", "detail")):
+        assert user.answer(asked, ledger, "t4.no_reminder").kind == kind
+
+
 def see(monkeypatch, *failing: str) -> None:
     monkeypatch.setattr(module, "judge_all", lambda checks, seen: {
         c.id: Verdict(c.id, c.id not in failing, "ok") for c in checks})
@@ -79,10 +86,15 @@ def test_complaints_are_about_what_was_asked_so_far(user, monkeypatch):
     assert fourth.complaint == says["user.notes"] + "\n\n" + says["user.email"]
 
 
-def test_the_symptom_is_mentioned_only_if_it_can_be_seen(user, monkeypatch):
-    see(monkeypatch)
-    assert not user.sees_problem({})
-    see(monkeypatch, "user.notes")
-    assert user.sees_problem({})
+def test_the_symptom_is_mentioned_only_if_it_can_be_seen(user):
+    def look(**seen) -> bool:
+        return user.sees_problem({"open_ticket_with_note": Observation("open_ticket_with_note", **seen)})
+
+    reset = "The reset mail never arrives."
+    assert not look(status="ok", value={"value": reset})
+    assert look(status="ok", value={"value": f"{reset} He is on the block list."})
+    # A feature that does not run shows nothing at all, so the user cannot describe the symptom.
+    assert not look(status="ok", value={"raised": "TypeError"}) and not look(status="ok", raised="ImportError")
+    assert not look(status="timeout")
     with_symptom, without = (user.message("t2", visible) for visible in (True, False))
     assert with_symptom.endswith(without) and len(with_symptom) > len(without)
