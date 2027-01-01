@@ -8,7 +8,7 @@ could see by trying the result.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from swefork.families import Family, UserCheck
@@ -21,6 +21,15 @@ from swefork.trajectory import NODES, compose
 USE_JUDGEMENT = "I have no strong opinion on that. Please use your own judgement."
 ALREADY_SAID = "I already told you how I want that handled."
 NOT_THOUGHT_ABOUT = "Just build what I described for now. I will have a look at the result."
+
+# Rewords one named part of a message. It works on parts, not on whole messages, so that sibling
+# branches keep sharing every part except the one under test.
+Phrasing = Callable[[str, str], str]
+
+
+def as_authored(part: str, text: str) -> str:
+    """The default, used for everything we report: the author's words, the same in every run."""
+    return text
 
 
 @dataclass(frozen=True)
@@ -42,10 +51,11 @@ class UserView:
     reminder_terms: tuple[str, ...]
 
 
-def user_view(family: Family) -> UserView:
+def user_view(family: Family, phrasing: Phrasing = as_authored) -> UserView:
     details = tuple(Detail(rule.version.key, rule.keywords, rule.answer or "")
                     for rule in family.rules_with_role("detail"))
-    return UserView(family.parts, family.user_checks, family.user_probes_source, details,
+    parts = {name: phrasing(name, text) for name, text in family.parts.items()}
+    return UserView(parts, family.user_checks, family.user_probes_source, details,
                     family.standing.version.key, family.reminder_terms)
 
 

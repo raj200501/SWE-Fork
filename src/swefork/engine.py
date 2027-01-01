@@ -12,7 +12,7 @@ from typing import Any
 
 from swefork.agents import Agent, Step
 from swefork.checkpoints import State, Store
-from swefork.director import Director, user_view
+from swefork.director import Director, Phrasing, as_authored, user_view
 from swefork.families import Family
 from swefork.grading import grade, observe_hidden, verdicts_for
 from swefork.ledger import Ledger
@@ -78,10 +78,11 @@ def overview(tree: Tree) -> str:
 
 
 class TurnEngine:
-    def __init__(self, family: Family, agent: Agent, store: Store, limits: TurnLimits | None = None) -> None:
+    def __init__(self, family: Family, agent: Agent, store: Store, limits: TurnLimits | None = None,
+                 phrasing: Phrasing = as_authored) -> None:
         self.family, self.agent, self.store = family, agent, store
         self.limits = limits or TurnLimits()
-        self.director = Director(user_view(family))
+        self.director, self.phrasing = Director(user_view(family, phrasing)), phrasing.__name__
 
     def initial_state(self) -> State:
         tree = self.family.start_with_git.nested("workspace")
@@ -263,7 +264,7 @@ class TurnEngine:
             "run_key": run_key, "protocol": PROTOCOL, "family": self.family.slug,
             "family_digest": self.family.digest, "node": node.id, "parent": turn["parent"],
             "state": self.store.put_state(state), "agent": self.agent.describe(), "limits": asdict(self.limits),
-            "message": turn["message"], "problem_was_visible": turn["problem_was_visible"],
+            "phrasing": self.phrasing, "message": turn["message"], "problem_was_visible": turn["problem_was_visible"],
             "submissions": turn["submissions"], "steps": turn["steps"], "spent": turn["spent"],
             "suspensions": turn["suspensions"], "ledger": state.ledger,
             "questions": [q for q in state.user["questions"] if q["turn"] == node.id],

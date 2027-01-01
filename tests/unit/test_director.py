@@ -28,6 +28,16 @@ def test_the_user_knows_nothing_about_hidden_checks():
     assert not [check for check in FAMILY.checks if f"'{check}'" in shown]
 
 
+def test_other_wording_still_changes_only_one_part_between_siblings():
+    def shouting(part: str, text: str) -> str:
+        return f"<{part}> {text.upper()}"
+    user = Director(user_view(FAMILY, shouting))
+    plain, reminded = (user.message(f"t4.{branch}", False).split("\n\n") for branch in
+                       ("no_reminder", "explicit_reminder"))
+    assert plain[0].startswith("<t4_feature> ") and plain[:-1] == reminded[:-1]
+    assert (plain[-1][:11], reminded[-1][:13]) == ("<t4_filler>", "<t4_reminder>")
+
+
 def test_a_detail_is_revealed_when_asked_and_only_once(user):
     ledger = FAMILY.ledger_at("t4.no_reminder")
     assert ledger.cells[DETAIL].status is CellStatus.PLANNED
