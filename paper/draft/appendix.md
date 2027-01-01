@@ -113,7 +113,7 @@ swefork controls --all --write              # the scripted agents
 swefork mutation --all --write              # small changes of the reference solutions
 python -m swefork.traces all                # the study of public conversations
 swefork analyze                             # grades all stored turns again and computes every number
-swefork paper                               # draws the figures, and writes the tables, quotes and numbers
+swefork paper                               # draws the figures, writes tables, quotes and numbers
 swefork verify-claims                       # compares the numbers of this paper with the results
 ```
 

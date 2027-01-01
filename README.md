@@ -184,6 +184,7 @@ scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json
 | `src/swefork/play.py`, `examples/` | playing tasks with [an agent of your own](docs/OWN_AGENT.md) |
 | `fixtures/families/` | the tasks; [how to write one](docs/AUTHORING.md) |
 | `scripts/blind_solve.py` | has a family solved by somebody who sees only the messages |
+| `scripts/try_case.py` | runs a check next to the work of one case of the second look, in a container without a network |
 | `results/` | every attempt with its conversation, observations and grades |
 | `docs/RESEARCH_REVIEW.md` | related work, and what is new here and what is not |
 | `docs/INSTRUCTIONS.md` | what the agents were told that wrote, reviewed, solved and judged |

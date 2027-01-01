@@ -425,6 +425,20 @@ def test_right_work_counts_even_if_the_simulated_user_objects(collection):
     assert (total["planned"], total["scored"], total["simulator_defect"]) == (20, 20, 1)
 
 
+def test_turns_that_end_at_a_limit_are_counted(collection):
+    matrix, folder = collection
+    for node in ("t4.no_reminder", "t4.explicit_reminder", "t1"):  # One is wrong, one is right, one was never graded.
+        path = folder / "attempts" / LITE / f"{FAMILY.slug}.r1.{node}.json"
+        row = read_json(path)
+        row["submissions"][0]["how"] = "context_cap" if node == "t1" else "request_cap"
+        write_json(path, row)
+    report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
+    cut = report["by_model"][LITE]["cut_short"]
+    assert [(cut[name]["hits"], cut[name]["n"]) for name in ("turns", "wrong")] == [(2, 19), (1, 2)]
+    total = report["completion"][LITE]["total"]
+    assert (total["scored"], total["at_limit"], total["quota_exhausted"]) == (19, 2, 1)
+
+
 def test_the_completion_table_accounts_for_every_planned_turn(collection):
     matrix, folder = collection
     table = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"]

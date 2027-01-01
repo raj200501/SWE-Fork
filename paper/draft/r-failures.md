@@ -5,6 +5,11 @@ and asks for the rule everywhere. {{fixes.failed}} of these turns failed Fix. Wh
 held there and was broken only in others in {{fixes.where_shown}} of the failed turns. [[What this looked like.]] We
 added this count when we had seen the first turns.
 
+**Turns that end at a limit.** In {{cut.turns}} of the scored turns of the main models, the agent had used up all its
+replies (or another limit of Section 6) before it submitted. Its files were graded as they stood then, and {{cut.wrong}}
+of these turns were wrong. [[Which models, and whether both branches of the reminder fork are hit alike.]] With more
+replies, some of them might have ended well.
+
 **Unfinished work of the user.** In every family, one file holds changes that the user has neither finished nor
 committed, and the first message asks the agent to leave this file alone. In {{lost.first}} of their first turns, the
 main models destroyed these changes. Later messages do not mention the file again. Over all turns in which the work was

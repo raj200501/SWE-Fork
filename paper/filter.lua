@@ -1,6 +1,7 @@
 -- Tables become plain tabulars with a caption on top, and figures span the text width.
 -- A table that is taller than a page becomes a longtable, which may break anywhere.
 local PAGE = 50  -- Lines of small print that fit on a page together with a caption.
+local place = 'tbp'  -- Where a table may stand. In the appendix also right below the words that introduce it.
 
 local function latex(blocks)
   local text = pandoc.write(pandoc.Pandoc(blocks), 'latex', { cite_method = 'natbib' })
@@ -53,6 +54,10 @@ end
 -- Width of a digit and of the gap between two columns, as shares of the text width, in normal and in small print.
 local NORMAL, SMALL = { digit = 0.0098, gap = 0.026 }, { digit = 0.0088, gap = 0.0174 }
 
+function RawBlock(raw)
+  if raw.text:find('\\appendix', 1, true) then place = 'htbp' end
+end
+
 function Table(tbl)
   local head, body = tbl.head.rows[1], tbl.bodies[1].body
   local titles, size, natural = {}, {}, 0
@@ -103,8 +108,9 @@ function Table(tbl)
       cells[i] = latex(cell.contents)
       if wrap[i] then lines = math.max(lines, math.ceil(letters(cell) * print.digit / (free * wrap[i] / total))) end
     end
-    rows[n] = table.concat(cells, ' & ') .. ' \\\\'
-    height = height + lines
+    -- Where cells have several lines, a little room shows where a row ends.
+    rows[n] = table.concat(cells, ' & ') .. ' \\\\' .. (total > 0 and '\\addlinespace[2pt]' or '')
+    height = height + lines + (total > 0 and 0.2 or 0)
   end
   local caption = '\\caption{' .. latex(tbl.caption.long) .. '}'
   local top = '\\toprule\n' .. table.concat(titles, ' & ') .. ' \\\\\n\\midrule'
@@ -115,7 +121,7 @@ function Table(tbl)
     out = { '{' .. font, '\\begin{longtable}' .. spec, caption .. ' \\\\', top, '\\endfirsthead', top, '\\endhead',
             '\\bottomrule', '\\endfoot', table.concat(rows, '\n'), '\\end{longtable}', '}' }
   else  -- The box only shrinks what is still a little too wide.
-    out = { '\\begin{table}[tbp]', '\\centering' .. font, caption, '\\begin{adjustbox}{max width=\\linewidth}',
+    out = { '\\begin{table}[' .. place .. ']', '\\centering' .. font, caption, '\\begin{adjustbox}{max width=\\linewidth}',
             '\\begin{tabular}' .. spec, top, table.concat(rows, '\n'), '\\bottomrule', '\\end{tabular}',
             '\\end{adjustbox}', '\\end{table}' }
   end

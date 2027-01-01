@@ -5,7 +5,7 @@ COLLECTED
 Table @completion@ shows what became of every planned turn. A turn that was cut and never finished is not a failure of
 the model, and is not counted as one.
 
-**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6).
+**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. *At a limit*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6).
 
 <!-- begin table completion -->
 <!-- end -->

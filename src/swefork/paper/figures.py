@@ -302,6 +302,7 @@ def scaling(panels: Sequence[tuple[str, Sequence[tuple[str, Sequence[tuple[float
                 axis.annotate(name, (xs[-1], ys[-1]), (6, place), textcoords="offset points", va="center", fontsize=6.8)
             axis.set(title=title, xscale="log", yscale="log")
             axis.set_xlim(70, 10_000 * (2.2 if all(not name for name, *_ in lines) else 14))
+            axis.set_ymargin(0.1)  # Room for a name at the end of the upper line.
             axis.set_xticks([100, 1000, 10_000], ["100", "1,000", "10,000"])
             axis.xaxis.set_minor_locator(mpl.ticker.NullLocator())
             _log_ticks(axis.yaxis, *axis.get_ylim())

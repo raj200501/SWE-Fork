@@ -1,6 +1,8 @@
 """Checks are judged again by somebody who cannot tell the model or the branch."""
 from __future__ import annotations
 
+import subprocess
+import sys
 from pathlib import Path
 
 import pytest
@@ -22,6 +24,7 @@ from swefork.checkpoints import Store
 from swefork.sandbox.tree import File, Tree
 from swefork.util.jsonio import read_json, write_json
 
+ROOT = Path(__file__).parents[2]
 DIGEST = {"notes.digest"}
 
 
@@ -142,3 +145,10 @@ def test_every_check_needs_a_verdict_and_a_reason(tmp_path, answer):
     write_json(tmp_path / "f" / "verdicts.json", {"case-1": {"a.check": answer}})
     with pytest.raises(ValueError, match=r"no usable verdict about a\.check"):
         take_verdicts({"f/case-1": {"job": "m/f.r1.t2", "checks": {"a.check": []}}}, Path(tmp_path))
+
+
+def test_a_judge_has_the_helpers_of_a_real_run():
+    code = ("import runpy; space = runpy.run_path('scripts/try_case.py'); exec(space['helpers']()); "
+            "print(observe(lambda: {1: 2.5}), observe(lambda: 1 / 0), load('json').__name__, WORKSPACE)")
+    done = subprocess.run([sys.executable, "-c", code], cwd=ROOT, capture_output=True, text=True, check=True)
+    assert done.stdout == "{'value': {'$pairs': [[1, 2.5]]}} {'raised': 'ZeroDivisionError'} json /tmp/work\n"

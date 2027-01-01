@@ -167,8 +167,9 @@ def _forks(root: Path, file: str = LIVE) -> Table:
 
 def _completion(root: Path) -> Table:
     report = read_json(root / LIVE)
-    columns = {"planned": "Planned", "scored": "Scored", "simulator_defect": "of these: wrong complaint",
-               "scripted": "Scripted past", "not_reached": "Not reached", "quota_exhausted": "Cut by quota",
+    columns = {"planned": "Planned", "scored": "Scored", "at_limit": "of these: at a limit",
+               "simulator_defect": "of these: wrong complaint", "scripted": "Scripted past",
+               "not_reached": "Not reached", "quota_exhausted": "Cut by quota",
                "infra_error": "Service or sandbox error", "grader_defect": "Unstable grade"}
     rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"completion/{key}/total/{column}", "int") for column in columns)]
                               for key, name, kind in _rows(report) if kind != "all"]
