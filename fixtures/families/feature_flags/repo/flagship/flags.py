@@ -1,0 +1,37 @@
+"""What a flag is, and the TOML file in which we keep them."""
+import tomllib
+from dataclasses import dataclass
+from datetime import date
+
+
+@dataclass(frozen=True)
+class Wave:
+    day: date
+    percent: int  # This share of all users gets the flag on that day.
+
+
+@dataclass(frozen=True)
+class Flag:
+    name: str
+    on: bool
+    owner: str
+    created: date
+    waves: tuple[Wave, ...] = ()
+    testers: frozenset[str] = frozenset()    # Ids of the users who try it out for us.
+    opted_out: frozenset[str] = frozenset()  # Ids of the users who never get it.
+
+
+def parse_flags(text: str) -> dict[str, Flag]:
+    """Flags by name. Every table in the file is one flag."""
+    flags = {}
+    for name, row in tomllib.loads(text).items():
+        flags[name] = Flag(
+            name=name,
+            on=row["on"],
+            owner=row["owner"],
+            created=row["created"],
+            waves=tuple(Wave(wave["day"], wave["percent"]) for wave in row.get("waves", [])),
+            testers=frozenset(row.get("testers", [])),
+            opted_out=frozenset(row.get("opted_out", [])),
+        )
+    return flags

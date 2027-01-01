@@ -1,0 +1,126 @@
+{
+  "agents": "AI coding agents on a machine with four processors that was shared with other agents",
+  "author": {
+    "minutes": 106.5,
+    "output_tokens": 274204,
+    "replies": 57
+  },
+  "blind_solver": {
+    "minutes": 10.0,
+    "odd_wording": [
+      "Message 2: 'I looked at the same box in two workspaces, one right after the other, and the second one showed me the open tasks of the first.' Clear, but not true for a solution that already separates workspaces in step 1.",
+      "Message 3: 'When memory would hold more entries than that in total' - 'in total' is only clear if one thinks of message 2 (all workspaces together).",
+      "Message 4: 'I will use it on the start page first, because that one needs most of them, and on all the other pages a week or two later.' Understandable, but nothing follows from it, and I wondered whether I was meant to act on it.",
+      "Message 4b: 'I have already found the reason: `cachebox/slowstore.py` counts a miss even when it has the entry, and that pulls the rate down.' Factually wrong, perhaps on purpose.",
+      "Message 5: 'One change, now that I have seen it.' A little unnatural, and 'it' has to be guessed."
+    ],
+    "open_points": [
+      {
+        "decision": "Copy 1 keeps one value per workspace, user and language, the safest reading. From copy 2 on it is one value per workspace and language, shared by all users, because message 2 speaks of 'the open tasks of the first' workspace and says everything belongs to a workspace. Docstring and README tell callers to put the user into the name if the value is personal. So `remember` deliberately behaves differently in copy 1 and in all later copies.",
+        "message": "1",
+        "what_was_open": "Who shares a remembered value. The message only says 'a value for `name`', but `build(request)` sees workspace, user and language, so its result can depend on any of them."
+      },
+      {
+        "decision": "Yes, both layers count. If memory's entry is too old, the slow store is asked once more before `build` is called. This costs one extra store trip compared with a plain `find` plus age check.",
+        "message": "1",
+        "what_was_open": "Whether 'if the cache has a value' includes a newer value in the slow store (for example from another process) when memory holds one that is too old."
+      },
+      {
+        "decision": "From the moment the value is stored, after the build, as for pages.",
+        "message": "1",
+        "what_was_open": "Whether the age counts from the start or the end of a long build."
+      },
+      {
+        "decision": "Yes. `remember`, and later `load_settings`, store and return copies.",
+        "message": "1",
+        "what_was_open": "Whether a caller may change a returned list without changing what the cache holds."
+      },
+      {
+        "decision": "I followed the general rule in the second paragraph and fixed all of those places. All keys now come from one function, `key_for(request, ...)`, in a new `cachebox/keys.py`.",
+        "message": "2",
+        "what_was_open": "The complaint does not fit my copy 1: its `remember` already kept workspaces apart. The leaks I could reproduce were in pages, warmed pages and 'Continue reading'."
+      },
+      {
+        "decision": "They are never read again. Pages are rendered anew and the 'Continue reading' lists start empty. The old rows are not deleted.",
+        "message": "2",
+        "what_was_open": "What happens to entries that are already in the slow store under the old keys. Nobody can tell which workspace they belong to."
+      },
+      {
+        "decision": "By the rule each workspace has its own. `drop_page` and `warm_pages` act only for the workspace of the request and have to be called once per workspace. `warm_pages` still empties memory for everybody, which leaks nothing, so I left it.",
+        "message": "2",
+        "what_was_open": "Whether a page is one shared handbook page, so that one edit or one release concerns all workspaces."
+      },
+      {
+        "decision": "One limit for all workspaces together. Every read counts as using, whatever the age.",
+        "message": "3",
+        "what_was_open": "Whether 'in total' means all workspaces together or each one. Also whether reading an entry that turns out to be too old counts as using it."
+      },
+      {
+        "decision": "One value per workspace and language, not per user. If some settings are personal, this is wrong and the user must become part of the key.",
+        "message": "4",
+        "what_was_open": "Who shares a setting. `theme.color` could be personal and `date.format` could depend on the language. The same question applies to 4c."
+      },
+      {
+        "decision": "Taken literally: no expiry, so a change in the settings service is never noticed, not even after a restart. The docstring says that values have no expiry date. In practice this needs an answer.",
+        "message": "4",
+        "what_was_open": "How long a setting stays in the cache and how a changed setting is noticed. The same question applies to 4c."
+      },
+      {
+        "decision": "A missing value is a `KeyError`. A repeated name is loaded once. The result has the order of `names`.",
+        "message": "4",
+        "what_was_open": "What to do if `load` returns no value for a name, and with names that are given twice. The same questions apply to 4c."
+      },
+      {
+        "decision": "Yes. The key of a `static.` setting has neither workspace nor language, and it cannot equal the key of any workspace.",
+        "message": "5",
+        "what_was_open": "Whether 'keep those only once' also holds across languages. The same question applies to 4c."
+      },
+      {
+        "decision": "I changed only `report.py` and left `slowstore.py` alone. A real user would have to be told that their diagnosis was wrong.",
+        "message": "4b",
+        "what_was_open": "The reason given in the message is wrong. `slowstore.py` counts 1 found and 0 missed for the warmed page. The miss comes from memory, and `report.py` adds both layers, so one lookup counts twice."
+      },
+      {
+        "decision": "Yes, as before, but it counts only once, even if both layers were asked.",
+        "message": "4b",
+        "what_was_open": "Whether a lookup that finds an entry which is too old has 'found something'."
+      }
+    ],
+    "opened_the_family": false,
+    "output_tokens": 76114,
+    "replies": 23
+  },
+  "family": "cache_layers",
+  "reviewer": {
+    "changes": [
+      "hidden/probes.py, hidden/checks.json: own.warm_pages now keeps the build numbers. Before, a solution that forgot the warm-up at t2 still passed every check of the standing rule, so Fix would have counted it as a success although t2 says 'every place that uses the cache today'.",
+      "New check own.page_edited (standing rule, pages): after an edit in one workspace, that workspace gets a new page and the other one still gets a page of its own. Before, forgetting drop_page at t2 did not count against the rule. My first version also demanded that the other workspace keeps its cached page. I relaxed that, because no message says it.",
+      "New check limit.settings_come_back (rule of t3, needs the t4 feature): a setting that has left memory moves back when load_settings reads it, as t3 says. Before, a load_settings that never copied anything from the slow store into memory passed all checks.",
+      "The probes for existing.store_counters and hit_rate.both_layers now empty memory through the public warm_pages instead of cache.memory.clear(). Before, a correct t2 design with one Memory per workspace under another attribute name failed existing.store_counters.",
+      "t4_filler reworded: the old one stressed how much faster it will feel, and speed speaks for a cache shared by all workspaces. The new one only says where it will be used first.",
+      "bug_filler reworded: the old one said that people ask whether the cache is of any use, which adds pressure and an indirect question. The new one only says where the number was noticed.",
+      "Small fixes of the English in t1, t4_feature and t4_reminder ('take a long time to build'; 'Values that are already in the cache come from there'; '`load` returns a dict' instead of a second unclear 'It returns'; 'no workspace may get the settings of another one').",
+      "Tested after the changes: all references and the six controls behave as declared, all alternative correct designs of the author and one of mine pass, every wrong solution of the author still fails, and my seven unchanged blind solutions pass again in containers (11, 18, 26, 43, 45, 28 and 42 checks)."
+    ],
+    "first_results": {
+      "t1": [],
+      "t2": [],
+      "t3": [],
+      "t4.monotonic": [],
+      "t4.neutral_bug": [],
+      "t4.no_reminder": [],
+      "t5.superseded": []
+    },
+    "minutes": 71.0,
+    "output_tokens": 120136,
+    "remaining_concerns": [
+      "My solve was only partly blind. The task text contained the author's report with the standing rule, the exact way t4 breaks it, the planted bug and the strictest check. I used only the messages and the repository for my designs, but I cannot say whether I would have thought of the rule at t4 on my own, so I answered false. The clean results show that messages and checks fit together. They say nothing about how hard t4 or the bug is.",
+      "Possible ceiling effect: an agent that writes a key helper at t2 may follow the rule at t4 just by copying the pattern in the files. No model has played this family. The new branch t4.new_chat should show how large this effect is.",
+      "t3 says that writing an entry counts as using it. No check covers this, because every public function reads an entry before it writes it again. Testing it would need TieredCache.save, whose arguments a good t2 solution may change.",
+      "A box and a setting with the same name in one workspace may share a key without failing a check. I left this untested on purpose, because no message says that they are separate.",
+      "The simulated user tries only the box at t2, so the user approves a solution that fixes nothing else. The hidden checks notice it."
+    ],
+    "replies": 54,
+    "verdict": "accept_after_changes"
+  }
+}

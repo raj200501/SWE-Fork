@@ -1,0 +1,16 @@
+"""The list "Continue reading" on the start page."""
+from cachebox.request import Request
+from cachebox.tiered import TieredCache
+
+LENGTH = 5
+
+
+def note_visit(cache: TieredCache, request: Request, path: str) -> None:
+    others = [old for old in recent_paths(cache, request) if old != path]
+    cache.save(f"recent:{request.user}", [path, *others][:LENGTH])
+
+
+def recent_paths(cache: TieredCache, request: Request) -> list[str]:
+    """The pages that this user opened last, newest first, each of them once."""
+    entry = cache.find(f"recent:{request.user}")
+    return list(entry.value) if entry else []
