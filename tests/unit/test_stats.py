@@ -15,12 +15,11 @@ from swefork.analysis.stats import (
     holm,
     macro,
     mcnemar_exact,
-    mcnemar_power,
     micro,
     pairs_needed,
     sign_flip_exact,
     sign_flip_interval,
-    smallest_detectable_gain,
+    smallest_detectable_lift,
     wilson,
 )
 
@@ -98,33 +97,22 @@ def test_bootstrap_is_reproducible_and_wider_when_clusters_agree_internally():
     assert first == again and first.high - first.low > other.high - other.low
 
 
-def test_power_matches_simulation():
-    rng = random.Random(7)
-    hits = 0
-    for _ in range(4000):
-        gain = loss = 0
-        for _ in range(60):
-            draw = rng.random()
-            gain += draw < 0.25
-            loss += 0.25 <= draw < 0.30
-        hits += mcnemar_exact(loss, gain) <= 0.05
-    assert mcnemar_power(60, 0.25, 0.05) == pytest.approx(hits / 4000, abs=0.03)
+@pytest.mark.parametrize("pairs", [80, 150])
+def test_the_formula_is_close_to_the_simulation(pairs):
+    simulated, quick = smallest_detectable_lift([Fraction(1)] * pairs, 0.04, seed=1), detectable_lift(pairs, 0.04)
+    assert -0.015 < simulated - quick < 0.04, "the formula is a little optimistic, never much"
 
 
-def test_power_never_exceeds_alpha_without_an_effect():
-    assert all(mcnemar_power(n, 0.15, 0.15) <= 0.05 for n in (10, 40, 100))
+def test_pairs_that_count_less_find_less():
+    """One model that played once and one that played six times share the weight of a family."""
+    even = [Fraction(1)] * 7 * 20
+    uneven = [Fraction(1, 2), *[Fraction(1, 12)] * 6] * 20
+    assert smallest_detectable_lift(uneven, 0.03, seed=1) > smallest_detectable_lift(even, 0.03, seed=1)
 
 
-def test_smallest_detectable_gain():
-    gain = smallest_detectable_gain(72, 0.05)
-    assert mcnemar_power(72, 0.05 + gain, 0.05) >= 0.8 > mcnemar_power(72, 0.05 + gain - 0.01, 0.05)
-    assert smallest_detectable_gain(4, 0.05) is None
-
-
-@pytest.mark.parametrize("pairs", [80, 150, 300])
-def test_the_quick_lift_is_close_to_the_exact_one(pairs):
-    exact, quick = smallest_detectable_gain(pairs, 0.04), detectable_lift(pairs, 0.04)
-    assert -0.005 < exact - quick < 0.035, "the approximation is a little optimistic, never much"
+def test_too_few_pairs_find_nothing():
+    assert smallest_detectable_lift([Fraction(1)] * 4, 0.05, seed=1) is None
+    assert smallest_detectable_lift([Fraction(1)] * 12, 0.02, seed=1) > 0.5
 
 
 def test_more_pairs_find_smaller_lifts():

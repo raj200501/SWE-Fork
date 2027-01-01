@@ -155,9 +155,15 @@ def compare(pairs: Sequence[Pair], measure: Measure) -> dict[str, Any]:
         "lift": float(statistics.mean(gains)), "low": interval.low, "high": interval.high,
         "families": len(gains), "families_up": sum(gain > 0 for gain in gains),
         "families_down": sum(gain < 0 for gain in gains),
-        "p_pairs": stats.sign_flip_exact(changes), "p_family": stats.sign_flip_exact(gains),
-        "smallest_detectable_lift": stats.smallest_detectable_gain(
-            len(pairs), loss=max(only_first, 1) / len(pairs))}
+        "p_pairs": stats.sign_flip_exact(changes), "p_family": stats.sign_flip_exact(gains)}
+
+
+def smallest_detectable_lift(pairs: Sequence[Pair], measure: Measure, seed: int) -> float | None:
+    """What the test over these pairs can find, if as many pairs as here get worse. At least one is assumed to."""
+    if not pairs:
+        return None
+    worse = sum(measure(a) and not measure(b) for a, b in pairs)
+    return stats.smallest_detectable_lift(_weights(pairs), max(worse, 1) / len(pairs), seed=seed)
 
 
 def forks(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -395,8 +401,11 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "taxonomy": taxonomy(mine), "approvals": approvals(mine), "undisclosed": undisclosed(mine),
             "rescue": rescue(mine), "effort": effort(mine),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
-    pooled = report["by_model"][f"{ALL}_confirmatory"]["forks"]
+    pooled, primary = report["by_model"][f"{ALL}_confirmatory"]["forks"], plan["primary"]["fork"]
     tested = [fork for fork in plan["secondary"] if fork in FORKS and pooled[fork]["pairs"]]
-    report["tests"] = {"primary": pooled[plan["primary"]["fork"]].get("p_pairs"),
-                       "secondary_holm": stats.holm({fork: pooled[fork]["p_pairs"] for fork in tested})}
+    report["tests"] = {
+        "primary": pooled[primary].get("p_pairs"),
+        "smallest_detectable_lift": smallest_detectable_lift(
+            fork_pairs(chosen[f"{ALL}_confirmatory"], primary), FORK_OUTCOMES[primary], matrix.seed),
+        "secondary_holm": stats.holm({fork: pooled[fork]["p_pairs"] for fork in tested})}
     return report

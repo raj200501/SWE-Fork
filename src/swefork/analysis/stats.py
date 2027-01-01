@@ -136,52 +136,37 @@ def cluster_bootstrap(clusters: Clusters, *, seed: int, draws: int = 10_000, ave
 # Power ---------------------------------------------------------------------------------------
 
 
-def _binomial(n: int, p: float) -> list[float]:
-    if p <= 0:
-        return [1.0] + [0.0] * n
-    if p >= 1:
-        return [0.0] * n + [1.0]
-    logs = (math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(p)
-            + (n - k) * math.log1p(-p) for k in range(n + 1))
-    return [math.exp(value) for value in logs]
+def smallest_detectable_lift(weights: Sequence[Fraction], loss: float, *, seed: int, power: float = 0.8,
+                             alpha: float = 0.05, draws: int = 1_000) -> float | None:
+    """The smallest lift, in whole points, that ``sign_flip_exact`` finds in this share of simulated experiments.
 
-
-@cache
-def _rejects_up_to(n: int, alpha: float) -> int:
-    """The largest count of the rarer kind that is still significant among n discordant pairs."""
-    k = -1
-    while 2 * (k + 1) <= n and mcnemar_exact(k + 1, n - k - 1) <= alpha:
-        k += 1
-    return k
-
-
-def mcnemar_power(pairs: int, gain: float, loss: float, alpha: float = 0.05) -> float:
-    """Chance of a significant exact McNemar test for independent pairs.
-
-    ``gain`` and ``loss`` are the shares of pairs in which only the second or only the first
-    branch succeeds. Clustering is ignored, so the true power is lower.
+    Every pair keeps its weight and is drawn on its own: only the second branch succeeds with chance
+    ``loss`` + lift, only the first one with chance ``loss``. That pairs of one family resemble each
+    other is left out, so this is a best case.
     """
-    discordant = gain + loss
-    if discordant <= 0:
-        return 0.0
-    power = 0.0
-    for n, weight in enumerate(_binomial(pairs, discordant)):
-        k = _rejects_up_to(n, alpha)
-        if weight > 1e-15 and k >= 0:
-            split = _binomial(n, gain / discordant)
-            power += weight * (sum(split[:k + 1]) + sum(split[n - k:]))
-    return min(1.0, power)
+    rng = random.Random(seed)
+    experiments = [[rng.random() for _ in weights] for _ in range(draws)]  # The same ones for every lift.
 
+    def enough(points: int) -> bool:
+        gain = loss + points / 100
+        found = 0
+        for chances in experiments:
+            changes = [weight if chance < gain else -weight
+                       for weight, chance in zip(weights, chances, strict=True) if chance < gain + loss]
+            found += sign_flip_exact(changes) <= alpha
+        return found >= power * draws
 
-def smallest_detectable_gain(pairs: int, loss: float, power: float = 0.8, alpha: float = 0.05) -> float | None:
-    """The smallest lift (gain minus loss) found with the given power, in steps of one point."""
-    for step in range(1, 101):
-        lift = step / 100
-        if 2 * loss + lift > 1:
+    highest = int(100 * (1 - 2 * loss))
+    low, high = 0, 1
+    while not enough(min(high, highest)):
+        if high >= highest:
             return None
-        if mcnemar_power(pairs, loss + lift, loss, alpha) >= power:
-            return lift
-    return None
+        low, high = high, 2 * high
+    high = min(high, highest)
+    while high - low > 1:
+        middle = (low + high) // 2
+        low, high = (low, middle) if enough(middle) else (middle, high)
+    return high / 100
 
 
 def pairs_needed(lift: float, loss: float, power: float = 0.8, alpha: float = 0.05) -> float:
@@ -192,7 +177,7 @@ def pairs_needed(lift: float, loss: float, power: float = 0.8, alpha: float = 0.
 
 
 def detectable_lift(pairs: int, loss: float, power: float = 0.8, alpha: float = 0.05) -> float | None:
-    """Like ``smallest_detectable_gain``, but quick for many pairs, not rounded, and slightly optimistic."""
+    """Like ``smallest_detectable_lift`` for pairs of equal weight, but by a formula, for any number of pairs."""
     low, high = 0.0, 1 - 2 * loss
     if high <= 0 or pairs_needed(high, loss, power, alpha) > pairs:
         return None
