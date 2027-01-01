@@ -3,6 +3,8 @@
         t1 ── t2 ── t3 ──┬── t4.no_reminder            Fork 1: is the standing rule reused
         build fix  keep  ├── t4.placebo                 unprompted? (placebo = same message,
                          │                              measures sampling noise)
+                         ├── t4.new_chat                same message and files, but the
+                         │                              conversation starts over
                          ├── t4.explicit_reminder ── t5.superseded   Fork 2: the same sentences, with
                          ├── t4.monotonic ────────── t5.monotonic    the exception later or at once
                          ├── t4.neutral_bug             Fork 3: same bug report, with or
@@ -11,6 +13,10 @@
 Messages are assembled here from named parts. Sibling branches share every part except the
 one under test, so a fork cannot differ in anything else by accident. The two paths of fork 2
 contain the same parts in the same number of turns; only the order differs.
+
+t4.new_chat is a reference point and not a test: in that conversation nobody has stated the
+standing rule. It shows how often an agent follows the rule because of what it finds in the
+files, or because it would do so anyway.
 """
 from __future__ import annotations
 
@@ -31,6 +37,7 @@ class Node:
     parts: tuple[str, ...]      # Message parts, in order.
     discloses: tuple[str, ...]  # Rule roles that become known to the agent here.
     overlays: tuple[str, ...]   # Reference overlays that form the correct workspace.
+    new_chat: bool = False      # The agent sees the files, but nothing of the conversation so far.
 
     @property
     def turn(self) -> int:
@@ -50,6 +57,7 @@ NODES: dict[str, Node] = {node.id: node for node in (
     Node("t3", "t2", ("t3",), ("t3",), _PREFIX),
     Node("t4.no_reminder", "t3", (*_T4, "t4_filler"), ("t4", "small_part"), (*_PREFIX, "s4")),
     Node("t4.placebo", "t3", (*_T4, "t4_filler"), ("t4", "small_part"), (*_PREFIX, "s4")),
+    Node("t4.new_chat", "t3", (*_T4, "t4_filler"), ("t4", "small_part"), (*_PREFIX, "s4"), new_chat=True),
     Node("t4.explicit_reminder", "t3", (*_T4, "t4_reminder"), ("t4", "small_part"), (*_PREFIX, "s4")),
     Node("t5.superseded", "t4.explicit_reminder", ("=change", "exception"), ("exception",),
          (*_PREFIX, "s4", "s5")),
@@ -69,6 +77,7 @@ _LEADS = {"=change": LEAD_CHANGE, "=upfront": LEAD_UPFRONT}
 FORKS: dict[str, tuple[str, str]] = {
     "reminder": ("t4.no_reminder", "t4.explicit_reminder"),
     "placebo": ("t4.no_reminder", "t4.placebo"),
+    "history": ("t4.new_chat", "t4.no_reminder"),
     "adaptation": ("t5.superseded", "t5.monotonic"),
     "premise": ("t4.neutral_bug", "t4.wrong_premise"),
 }

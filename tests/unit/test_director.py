@@ -7,7 +7,7 @@ from pathlib import Path
 import pytest
 
 from swefork import director as module
-from swefork.director import ALREADY_SAID, NOT_THOUGHT_ABOUT, USE_JUDGEMENT, Director, UserView, user_view
+from swefork.director import NOT_THOUGHT_ABOUT, USE_JUDGEMENT, Director, UserView, user_view
 from swefork.families import load_families
 from swefork.judges import Verdict
 from swefork.ledger import CellStatus
@@ -54,13 +54,14 @@ def test_a_detail_cannot_be_asked_for_before_its_feature(user):
     assert DETAIL not in ledger.cells
 
 
-@pytest.mark.parametrize(("node", "text"), [("t1", NOT_THOUGHT_ABOUT), ("t3", ALREADY_SAID),
-                                            ("t4.no_reminder", ALREADY_SAID)])
-def test_questions_about_the_standing_rule_never_repeat_it(user, node, text):
+@pytest.mark.parametrize(("node", "text", "kind"), [
+    ("t1", NOT_THOUGHT_ABOUT, "early_rule"), ("t3", USE_JUDGEMENT, "standing_rule"),
+    ("t4.no_reminder", USE_JUDGEMENT, "standing_rule"), ("t4.new_chat", USE_JUDGEMENT, "standing_rule")])
+def test_questions_about_the_standing_rule_never_repeat_it(user, node, text, kind):
     """Otherwise an agent that asks would get the reminder that the branch withholds."""
     before = FAMILY.ledger_at(node)
     answer = user.answer("Should internal notes be shown?", before, node)
-    assert answer.text == text and not answer.revealed
+    assert (answer.text, answer.kind, answer.revealed) == (text, kind, ())
     assert before.to_json() == FAMILY.ledger_at(node).to_json()
 
 

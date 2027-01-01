@@ -166,9 +166,14 @@ class Family:
 
     @property
     def transfer_checks(self) -> frozenset[str]:
-        """Checks of the standing rule on the feature of turn 4: the reuse measurement."""
+        """Checks of the standing rule on the feature of turn 4: the reuse measurement.
+
+        A check that needs the small extra request of turn 4 as well would fail for another reason.
+        """
+        extra = {rule.version.key for rule in self.rules_with_role("small_part")}
         return frozenset(c.id for c in self.checks.values()
-                         if c.binding.rule == self.standing.version.key and c.binding.scope in self.transfer_scopes)
+                         if c.binding.rule == self.standing.version.key and c.binding.scope in self.transfer_scopes
+                         and not extra & set(c.binding.needs))
 
     # Ledger --------------------------------------------------------------------------
 
@@ -223,6 +228,12 @@ class Family:
     def start(self) -> Tree:
         """What the agent gets, without Git data: the commit plus unfinished work of the user."""
         return self._overlay(self.committed, "wip")
+
+    @cached_property
+    def sample_data(self) -> Tree:
+        """The data that comes with the repository: everything in a top folder that holds no code."""
+        code = {path.split("/")[0] for path in self.start if path.endswith(".py")}
+        return self.start.filtered(lambda path: "/" in path and path.split("/")[0] not in code)
 
     @cached_property
     def start_with_git(self) -> Tree:

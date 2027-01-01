@@ -8,7 +8,8 @@ import pytest
 
 from swefork.agents import ScriptedAgent
 from swefork.checkpoints import Store
-from swefork.engine import NUDGE, Suspended, TurnEngine, TurnLimits
+from swefork.director import USE_JUDGEMENT
+from swefork.engine import NUDGE, Suspended, TurnEngine, TurnLimits, overview
 from swefork.families import load_families
 from swefork.llm.errors import DailyQuotaExhausted, QuotaKind, QuotaVerdict
 from swefork.llm.gemini import Reply
@@ -84,6 +85,20 @@ def test_branches_start_from_one_past_and_cannot_see_each_other(past):
     told = [run["conversation"][-1]["parts"][0]["functionResponse"]["response"] for run in runs]
     assert "left" in told[0]["stdout"] and "left" not in told[1].get("stdout", "") and told[1]["exit_code"] != 0
     assert runs[0]["parent"] == runs[1]["parent"] == checkpoint and runs[0]["state"] != runs[1]["state"]
+
+
+def test_a_new_conversation_keeps_the_files_and_nothing_else(past):
+    store, checkpoint = past
+    agent = Talker([("ask_user", {"question": "Should internal notes be part of it?"})], [SUBMIT])
+    record = TurnEngine(FAMILY, agent, store, LIMITS).run("t4.new_chat", checkpoint, "new")
+    opening, = agent.seen[0]
+    message, files = (part["text"] for part in opening["parts"])
+    assert message == FAMILY.message("t4.no_reminder") and opening["role"] == "user"
+    now = store.get_tree(store.get_state(checkpoint).tree).under("workspace")
+    assert files == overview(now) and len(now.files()) > len(FAMILY.start_with_git.files()), "files added since"
+    assert [q["answer"] for q in record["questions"]] == [USE_JUDGEMENT], "the user does not hint at the rule"
+    assert record["parent"] == checkpoint and len(record["conversation"]) == 5
+    assert "notes.digest" in record["submissions"][0]["hidden"]["graded"], "graded like its sibling"
 
 
 def test_a_quota_stop_in_the_middle_changes_nothing(past):

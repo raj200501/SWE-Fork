@@ -1,9 +1,9 @@
 # SWE-Fork
 
-**What makes a coding agent forget what you told it?** SWE-Fork is a benchmark for long conversations with coding
-agents. It plays a conversation up to a saved point, makes exact copies of everything (files, conversation, rules,
-remaining budget) and continues each copy with **one thing changed** in what the user says. Any systematic difference
-between the copies comes from that one thing, or from the randomness of the model, which we measure as well.
+**When does a coding agent stop following a rule that you gave it?** SWE-Fork is a benchmark for long conversations
+with coding agents. It plays a conversation up to a saved point, makes exact copies of everything (files, conversation,
+rules, remaining budget) and continues each copy with **one thing changed** in what the user says. So a difference
+between the copies comes from that one thing or from the randomness of the model, and we measure that randomness too.
 
 ![One shared past and three pairs of branches](paper/figures/episode.png)
 
@@ -20,7 +20,8 @@ between the copies comes from that one thing, or from the randomness of the mode
 Three pairs of branches start from the state after turn 3:
 
 1. **Reminder.** The new feature is requested with the rule repeated, or with a neutral sentence in its place.
-   A third copy gets exactly the same message as the first one and shows how much is chance.
+   The message without the rule goes to two more copies. One is an exact repetition and shows how much is chance. The
+   other starts a new conversation with the same files and shows how much the files alone give away.
 2. **Exception.** The same sentences in another order: the exception comes one turn later, or at once.
 3. **Diagnosis.** The same bug report, with or without a confident but wrong explanation by the user.
 
@@ -36,8 +37,8 @@ Three pairs of branches start from the state after turn 3:
   everywhere else.
 - **The simulated user sees no grades.** It tries the result out with sample data, as a person would. We report how
   often it is satisfied although the work is wrong.
-- **Every task is attacked first.** Scripted agents with a known flaw (forgets the rule, applies the exception
-  everywhere, edits the tests, forges results, searches for the hidden tests) must each fail exactly as declared.
+- **Every task is attacked first.** Scripted agents with a known flaw (breaks the rule in the next feature, applies the
+  exception everywhere, edits the tests, forges results, searches for the hidden tests) must fail exactly as declared.
 - **Infrastructure is not the agent's fault.** A used-up quota or an overloaded service never counts as a failure.
 
 ## Status

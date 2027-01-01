@@ -328,7 +328,8 @@ class Validator:
         for name, is_right in expect.items():
             if not is_right({family.checks[check].binding.rule for check in fails[name]}):
                 yield f"{name} does not fail the kind of check it stands for"
-        if not fails["no_generalization"] <= family.transfer_checks:
+        where = {(family.checks[c].binding.rule, family.checks[c].binding.scope) for c in fails["no_generalization"]}
+        if not where <= {(standing, scope) for scope in family.transfer_scopes}:
             yield "no_generalization may only fail the standing rule on the feature of turn 4"
         # Two controls that need no files: nothing adapted, and only the visible tests touched.
         stuck = self._grade(family.reference("t4.explicit_reminder"), "t5.superseded").violations

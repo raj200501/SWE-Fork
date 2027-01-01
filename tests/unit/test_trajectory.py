@@ -14,6 +14,7 @@ def said(node_id: str) -> list[str]:
 @pytest.mark.parametrize(("fork", "only_first", "only_second"), [
     ("reminder", ["t4_filler"], ["t4_reminder"]),
     ("placebo", [], []),
+    ("history", [], []),
     ("premise", ["bug_filler"], ["bug_wrong_premise"])])
 def test_siblings_differ_in_one_part(fork, only_first, only_second):
     first, second = FORKS[fork]
@@ -32,6 +33,11 @@ def test_the_two_paths_of_the_adaptation_fork_say_the_same_in_another_order():
     assert [len(path) for path in paths] == [2, 2]
     rules = [sorted(role for node in path for role in node.discloses) for path in paths]
     assert rules[0] == rules[1] and paths[0][-1].overlays == paths[1][-1].overlays
+
+
+def test_only_the_reference_point_forgets_the_conversation():
+    assert [node.id for node in NODES.values() if node.new_chat] == ["t4.new_chat"]
+    assert not any(node.parent == "t4.new_chat" for node in NODES.values())
 
 
 def test_every_part_is_used_and_paths_start_at_the_first_turn():

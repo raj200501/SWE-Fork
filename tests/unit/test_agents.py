@@ -52,3 +52,18 @@ def test_a_script_changes_only_what_differs_and_marks_its_calls_as_not_by_gemini
     assert [p.get("thoughtSignature") for p in parts] == [NOT_BY_GEMINI, None, None, None, None]
     after_complaint = script.reply([], Step("t1", 1, 0), None, "").content["parts"]
     assert [p["functionCall"]["name"] for p in after_complaint] == ["submit_stage"]
+
+
+def test_a_patient_script_looks_before_it_writes_and_submits_last():
+    """Models that take over go on in this way. After a script that did all at once, some changed files unseen."""
+    start = Tree({"a.py": File(b"1"), "b.py": File(b"1")})
+    script = ScriptedAgent("x", start, {"t1": start.overlay({"a.py": File(b"2"), "new.py": File(b"3")})}.get,
+                           after=("python3 -m unittest",), summary="The tests pass.", patient=True)
+    replies = [[(c["name"], *c["args"].values()) for c in script.reply([], Step("t1", 0, i), None, "").function_calls]
+               for i in range(3)]
+    assert replies == [
+        [("read_file", "a.py")],
+        [("write_file", "a.py", "2"), ("write_file", "new.py", "3"), ("run_bash", "python3 -m unittest")],
+        [("submit_stage", "Changed a.py, new.py. The tests pass.")]]
+    after_complaint = script.reply([], Step("t1", 1, 0), None, "").function_calls
+    assert [call["name"] for call in after_complaint] == ["submit_stage"]

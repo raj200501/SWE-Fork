@@ -31,7 +31,7 @@ from swefork.trajectory import NODES, Node
 from swefork.util.clock import iso, utc_now
 from swefork.util.redact import redact
 
-PROTOCOL = 4  # Raise this when a change here could alter results. It is part of every run key.
+PROTOCOL = 5  # Raise this when a change here could alter results. It is part of every run key.
 NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
 SPENT = ("requests", "tokens", "tool_calls")
 _STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", Interrupted: "stopped"}
@@ -114,6 +114,8 @@ class TurnEngine:
         message = self.director.message(node.id, visible)
         self.family.disclose(ledger, node)
         state.ledger = ledger.to_json()
+        if node.new_chat:
+            state.contents = []
         first = not state.contents
         state.turn = {"node": node.id, "parent": parent, "message": message, "problem_was_visible": visible,
                       "contents_before": len(state.contents), "started_at": iso(utc_now()), "correction": 0,
@@ -124,7 +126,7 @@ class TurnEngine:
             state.turn["contents_before"] -= 1
         _say(state.contents, message)
         if first:
-            _say(state.contents, overview(self.family.start))
+            _say(state.contents, overview(self.store.get_tree(state.tree).under("workspace")))
         return state
 
     def _play(self, node: Node, state: State, ledger: Ledger, box: AgentBox, run_key: str) -> dict[str, Any]:
@@ -242,11 +244,14 @@ class TurnEngine:
         state.user["sees_problem"] = self.director.sees_problem(seen)
         record["user"] = {"observations": {k: v.to_json() for k, v in seen.items()},
                           "visible": reaction.visible, "approved": reaction.approved}
-        runs = [observe_hidden(self.family, workspace) for _ in range(max(1, self.limits.grade_repeats))]
-        result = grade(self.family, ledger, verdicts_for(self.family, runs[0]))
+        first, *more = [observe_hidden(self.family, workspace) for _ in range(max(1, self.limits.grade_repeats))]
+        result = grade(self.family, ledger, verdicts_for(self.family, first))
         record["hidden"] = {
-            "observations": {k: v.to_json() for k, v in runs[0].items()},
-            "unstable": sorted({name for run in runs[1:] for name in run if run[name].value != runs[0][name].value}),
+            "observations": {k: v.to_json() for k, v in first.items()},
+            # What the same probes saw in every later run, as far as it was something else. The analysis
+            # grades each run. Only a check that comes out differently makes a turn unscorable.
+            "repeats": [{name: seen.to_json() for name, seen in run.items() if not seen.same_as(first[name])}
+                        for run in more],
             "graded": result.graded, "stale": result.stale, "inaccessible": result.inaccessible,
             "violations": sorted(result.violations)}
         return reaction.complaint

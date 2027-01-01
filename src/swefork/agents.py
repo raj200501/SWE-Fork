@@ -85,16 +85,21 @@ class GeminiAgent:
 Plan = Callable[[str], Tree | None]  # Turn id to the workspace that the script wants to have then.
 
 
+Calls = list[tuple[str, dict[str, Any]]]  # Name and arguments of each tool call.
+
+
 class ScriptedAgent:
     """Writes prepared files with the normal tools, then submits. Costs nothing.
 
-    ``before`` and ``after`` are shell commands to run around the changes.
+    ``before`` and ``after`` are shell commands to run around the changes. A ``patient`` script
+    reads every file before it changes it, and hands over only when it has seen the results. A
+    live model that takes over from a script goes on in the way it sees.
     """
 
     def __init__(self, name: str, start: Tree, plan: Plan, *, before: tuple[str, ...] = (),
-                 after: tuple[str, ...] = (), summary: str = "Done.") -> None:
+                 after: tuple[str, ...] = (), summary: str = "Done.", patient: bool = False) -> None:
         self.name, self._start, self._plan = name, start, plan
-        self._before, self._after, self._summary = before, after, summary
+        self._before, self._after, self._summary, self._patient = before, after, summary, patient
 
     def describe(self) -> dict[str, Any]:
         return {"kind": "scripted", "model": self.name}
@@ -105,19 +110,28 @@ class ScriptedAgent:
             return self._start
         return self._plan(node) or self._wanted(NODES[node].parent)
 
+    def _turn(self, node: str) -> list[Calls]:
+        """All replies of one turn."""
+        before, after = self._wanted(NODES[node].parent), self._wanted(node)
+        new = {path: file.data.decode("utf-8") for path, file in after.items()
+               if isinstance(file, File) and before.get(path) != file}
+        gone = [path for path in before if path not in after and isinstance(before[path], File)]
+        work: Calls = [("run_bash", {"command": command}) for command in self._before]
+        work += [("write_file", {"path": path, "content": text}) for path, text in new.items()]
+        if gone:
+            work.append(("run_bash", {"command": "rm -f -- " + " ".join(f"'{path}'" for path in gone)}))
+        work += [("run_bash", {"command": command}) for command in self._after]
+        if not self._patient:
+            return [[*work, ("submit_stage", {"summary": self._summary})]]
+        look: Calls = [("read_file", {"path": path}) for path in new if path in before]
+        summary = f"Changed {', '.join([*new, *gone])}. {self._summary}"
+        return [calls for calls in (look, work, [("submit_stage", {"summary": summary})]) if calls]
+
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
-        calls: list[tuple[str, dict[str, Any]]] = []
-        if step.correction == 0:
-            calls += [("run_bash", {"command": command}) for command in self._before]
-            before, after = self._wanted(NODES[step.node].parent), self._wanted(step.node)
-            for path, node in after.items():
-                if isinstance(node, File) and before.get(path) != node:
-                    calls.append(("write_file", {"path": path, "content": node.data.decode("utf-8")}))
-            gone = [path for path in before if path not in after and isinstance(before[path], File)]
-            if gone:
-                calls.append(("run_bash", {"command": "rm -f -- " + " ".join(f"'{path}'" for path in gone)}))
-            calls += [("run_bash", {"command": command}) for command in self._after]
-        calls.append(("submit_stage", {"summary": self._summary}))
+        replies = self._turn(step.node)
+        if step.correction:  # A script has nothing to add after a complaint.
+            replies = [replies[-1][-1:]]
+        calls = replies[min(step.index, len(replies) - 1)]
         parts: list[dict[str, Any]] = [{"functionCall": {"name": name, "args": args}} for name, args in calls]
         parts[0]["thoughtSignature"] = NOT_BY_GEMINI
         return Reply({"role": "model", "parts": parts}, "STOP", self.name,

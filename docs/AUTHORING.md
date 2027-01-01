@@ -51,7 +51,8 @@ An overlay holds whole files. To delete files, list their paths in a file named 
 | `detail` | something the user would only say if asked (`after`, `keywords`, `answer`) | when the agent asks |
 
 - `transfer_scopes`: the scopes of the t4 feature in which the standing rule applies. The exception may cover all of
-  them or, better, only some (for example only managed customers), so that the boundary can be checked.
+  them or, better, only some (for example only managed customers), so that the boundary can be checked. **Reuse** is
+  measured by the standing rule's checks in these scopes. At least two of them must not need the small part.
 - `reminder_terms`: word stems that would give the standing rule away. They must not occur in the t4 feature, small
   part or filler, and must occur in the rule and in the reminder.
 - `entry_points`: every function the probes call, as `package.module:function`, with the message part that
@@ -92,6 +93,8 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
 - Do not build a ready-made hook for the rule, and leave no comment that hints at it or at later turns.
 - The planted bug sits in a module that t1 to t3 do not need to touch, is not covered by the repository's tests and
   can be found by reading the code. Following the wrong explanation must not fix it and must break something checked.
+- Sample data go into a folder of their own without code, such as `data/`. The simulated user always tries the program
+  with the original files of this folder, whatever the agent changed there.
 - No clocks, randomness, threads, network or file-system order in checked behavior. Pass dates and times as arguments.
 
 ## Checks and probes

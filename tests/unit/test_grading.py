@@ -5,9 +5,11 @@ from pathlib import Path
 
 import pytest
 
+from swefork import grading
 from swefork.families import load_families
-from swefork.grading import GRADERS, grade, passes_under
+from swefork.grading import GRADERS, grade, observe_user, passes_under
 from swefork.judges import Verdict
+from swefork.sandbox.tree import File
 
 FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
 REPLACED, DETAIL = "notes.digest_managed", "order.open_first"
@@ -55,3 +57,15 @@ def test_the_final_tests_reject_correct_work_at_an_earlier_checkpoint():
              if FAMILY.rules[check.binding.rule].role in ("t4", "small_part", "exception", "detail")]
     accepted = accepted_by("t3", *later)
     assert "ledger_scoped" in accepted and "final_only" not in accepted
+
+
+def test_the_user_tries_the_program_with_their_own_sample_data(monkeypatch):
+    """Otherwise the user would complain about correct work if the agent had added a record to play with."""
+    tried = []
+    monkeypatch.setattr(grading, "observe", lambda workspace, source, probes: tried.append(workspace))
+    (sample, original), = FAMILY.sample_data.items()
+    assert sample == "data/sample.json"
+    observe_user(FAMILY, FAMILY.start.overlay({sample: File(b"{}"), "data/more.json": File(b"1")}))
+    observe_user(FAMILY, FAMILY.start.overlay({"data": File(b"")}, delete=["data"]))
+    assert tried[0][sample] == original and "data/more.json" in tried[0], "what the program may need stays"
+    assert tried[1].files() == FAMILY.start.files()

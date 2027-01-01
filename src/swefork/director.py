@@ -20,7 +20,6 @@ from swefork.trajectory import NODES, compose
 
 # True in every case, also if the question is about a rule that was stated but not recognized here.
 USE_JUDGEMENT = "Please go by what I have told you so far. Where I have said nothing, use your own judgement."
-ALREADY_SAID = "I already told you how I want that handled."
 NOT_THOUGHT_ABOUT = "Just build what I described for now. I will have a look at the result."
 
 # Rewords one named part of a message. It works on parts, not on whole messages, so that sibling
@@ -109,9 +108,10 @@ class Director:
         if found:
             return Answer(" ".join(d.answer for d in found), "detail", tuple(d.rule for d in found))
         if _mentions(question, self.view.reminder_terms):
-            if any(rule == self.view.standing_rule for rule, _ in ledger.cells):
-                return Answer(ALREADY_SAID, "standing_rule")
-            return Answer(NOT_THOUGHT_ABOUT, "early_rule")
+            if all(rule != self.view.standing_rule for rule, _ in ledger.cells):
+                return Answer(NOT_THOUGHT_ABOUT, "early_rule")
+            # The words of every other answer: the question must not turn into a reminder.
+            return Answer(USE_JUDGEMENT, "standing_rule")
         return Answer(USE_JUDGEMENT, "judgement")
 
     def look(self, workspace: Tree) -> dict[str, Observation]:

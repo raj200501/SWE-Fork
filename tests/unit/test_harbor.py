@@ -32,9 +32,9 @@ def test_every_path_is_one_task_with_a_step_per_turn(end):
     assert task["verifier"]["environment_mode"] == "separate" and task["agent"]["allowed_hosts"] == []
 
 
-def test_all_branches_but_the_placebo_are_covered():
+def test_all_branches_but_those_that_repeat_a_message_are_covered():
     covered = {node.id for end in ENDS for node in path_to(end)}
-    assert set(NODES) - covered == {"t4.placebo"}
+    assert set(NODES) - covered == {"t4.placebo", "t4.new_chat"}
 
 
 def test_the_agents_image_holds_only_the_starting_repository():
