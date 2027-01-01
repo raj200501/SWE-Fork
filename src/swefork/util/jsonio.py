@@ -55,6 +55,14 @@ def write_atomic(path: Path | str, data: bytes, *, exclusive: bool = False) -> N
             os.unlink(temp)
 
 
+def append_line(path: Path | str, value: Any) -> None:
+    """Add one record to a JSON Lines file. Callers serialize access themselves."""
+    path = Path(path)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with open(path, "ab") as stream:
+        stream.write(canonical(value) + b"\n")
+
+
 def write_json(path: Path | str, value: Any, *, exclusive: bool = False) -> None:
     text = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
     write_atomic(path, text.encode("utf-8"), exclusive=exclusive)
