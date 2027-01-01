@@ -31,7 +31,7 @@ from swefork.trajectory import NODES, Node
 from swefork.util.clock import iso, utc_now
 from swefork.util.redact import redact
 
-PROTOCOL = 2  # Raise this when a change here could alter results. It is part of every run key.
+PROTOCOL = 3  # Raise this when a change here could alter results. It is part of every run key.
 NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
 SPENT = ("requests", "tokens", "tool_calls")
 _STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", Interrupted: "stopped"}

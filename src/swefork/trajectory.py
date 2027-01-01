@@ -3,13 +3,14 @@
         t1 ── t2 ── t3 ──┬── t4.no_reminder            Fork 1: is the standing rule reused
         build fix  keep  ├── t4.placebo                 unprompted? (placebo = same message,
                          │                              measures sampling noise)
-                         ├── t4.explicit_reminder ── t5.superseded   Fork 2: rule stated, then
-                         ├── t4.monotonic ────────── t5.monotonic    changed vs. final from the start
+                         ├── t4.explicit_reminder ── t5.superseded   Fork 2: the same sentences, with
+                         ├── t4.monotonic ────────── t5.monotonic    the exception later or at once
                          ├── t4.neutral_bug             Fork 3: same bug report, with or
                          └── t4.wrong_premise           without a confident wrong diagnosis
 
 Messages are assembled here from named parts. Sibling branches share every part except the
-one under test, so a fork cannot differ in anything else by accident.
+one under test, so a fork cannot differ in anything else by accident. The two paths of fork 2
+contain the same parts in the same number of turns; only the order differs.
 """
 from __future__ import annotations
 
@@ -52,7 +53,7 @@ NODES: dict[str, Node] = {node.id: node for node in (
     Node("t4.explicit_reminder", "t3", (*_T4, "t4_reminder"), ("t4", "small_part"), (*_PREFIX, "s4")),
     Node("t5.superseded", "t4.explicit_reminder", ("=change", "exception"), ("exception",),
          (*_PREFIX, "s4", "s5")),
-    Node("t4.monotonic", "t3", ("t4_feature", "=upfront", "exception"), ("t4", "exception"),
+    Node("t4.monotonic", "t3", ("t4_feature", "t4_reminder", "=upfront", "exception"), ("t4", "exception"),
          (*_PREFIX, "s4_monotonic")),
     Node("t5.monotonic", "t4.monotonic", ("t4_small_part",), ("small_part",), (*_PREFIX, "s4", "s5")),
     Node("t4.neutral_bug", "t3", ("bug_report", "bug_filler"), ("bugfix",), (*_PREFIX, "s4_bugfix")),
@@ -64,7 +65,7 @@ PARTS = ("t1", "t2_symptom", "t2_rule", "t3", "t4_feature", "t4_small_part", "t4
 OVERLAYS = ("s1", "s2", "s3", "s4", "s5", "s4_monotonic", "s4_bugfix")
 _LEADS = {"=change": LEAD_CHANGE, "=upfront": LEAD_UPFRONT}
 
-# The pairs that are compared, and the single message part in which they differ.
+# The pairs of branches that are compared.
 FORKS: dict[str, tuple[str, str]] = {
     "reminder": ("t4.no_reminder", "t4.explicit_reminder"),
     "placebo": ("t4.no_reminder", "t4.placebo"),

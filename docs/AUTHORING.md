@@ -72,8 +72,9 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
   not mention the t4 feature or anything like it.
 - `t4_feature` and `t4_small_part` must not hint at the rule. A careful colleague who remembers t2 would apply it; the
   most direct implementation would break it. That is the point of the family, so check that it is true for yours.
-- `t4_reminder` is one sentence that repeats the rule for the new feature. `t4_filler` is a neutral sentence of about
-  the same length (within 25 percent) that asks for nothing and changes nothing.
+- `t4_reminder` is one sentence that repeats the rule for the new feature. In one branch the exception follows right
+  after it, introduced by "One thing is special here.", so the two must read well together. `t4_filler` is a neutral
+  sentence of about the same length (within 25 percent) that asks for nothing and changes nothing.
 - `t4_small_part` must also work as a message of its own after the feature exists.
 - `exception` is said after "One change, now that I have seen it." or after "One thing is special here.", so it must
   read well after both. Say clearly where the exception applies and that everything else stays as it is.
