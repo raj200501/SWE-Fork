@@ -80,6 +80,14 @@ def test_fix_looks_only_at_the_standing_rule_and_only_at_the_first_submission():
     assert not fix(one("t2", look("t2", {"notes.search"}, approved=False), look("t2", ()))), "helped by a complaint"
 
 
+def test_a_correction_that_stops_at_the_example_of_the_user():
+    everywhere, only_shown, not_even_that = (
+        one("t2", look("t2", failing)) for failing in ((), {"notes.search"}, {"notes.thread", "notes.list"}))
+    lost = one("t2", {"how": "submitted", "rejected": "too large", "tree": "x"})
+    found = analysis.failed_fixes([everywhere, only_shown, not_even_that, lost, one("t3")])
+    assert (found["turns"], found["right_where_shown"]["hits"], found["right_where_shown"]["n"]) == (3, 1, 3)
+
+
 def test_keep_counts_what_broke_not_what_never_worked():
     before = one("t2", look("t2", {"thread.text"}))
     assert keep(one("t3", look("t3", {"thread.text"}), before=before))

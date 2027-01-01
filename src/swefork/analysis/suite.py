@@ -1,6 +1,7 @@
 """What the task suite consists of, and what its validation and the scripted agents showed."""
 from __future__ import annotations
 
+import re
 import statistics
 from collections.abc import Callable, Iterable, Sequence
 from operator import itemgetter
@@ -38,6 +39,17 @@ def _spread(values: Sequence[float]) -> dict[str, float]:
     return {"min": min(values), "median": statistics.median(values), "max": max(values), "total": sum(values)}
 
 
+def _with_code(text: str, family: Family) -> str:
+    """The rule as its author put it, with names from the code in backticks, as in the messages.
+
+    Only names that do not look like a word: ``static.`` could be the end of a sentence, ``page`` could not.
+    """
+    said = {name for part in family.parts.values() for name in re.findall(r"`([^`\n]+)`", part)}
+    for name in sorted(name for name in said if re.search("[^a-z]", name)):
+        text = re.sub(rf"(?<![\w`]){re.escape(name)}(?![\w`])", f"`{name}`", text)
+    return text
+
+
 def describe_suite(families: Sequence[Family], results: Path) -> dict[str, Any]:
     """Size of every family, and whether it passed all gates in isolated containers."""
     rows: dict[str, dict[str, Any]] = {}
@@ -46,11 +58,13 @@ def describe_suite(families: Sequence[Family], results: Path) -> dict[str, Any]:
         facts = report["facts"]
         words = [len(text.split()) for text in family.parts.values()]
         rows[family.slug] = {
-            "title": family.title, "domain": family.domain, "standing_rule": family.standing.version.text,
-            "exception": family.exception.version.text, "modules": facts["repository"]["modules"],
-            "lines": facts["repository"]["lines"], "checks": len(family.checks), "probes": len(family.probe_names),
-            "user_checks": len(family.user_checks), "places_of_rule": len(family.standing.version.scopes),
-            "words": sum(words), "containers": report["containers"],
+            "title": family.title, "domain": family.domain,
+            "standing_rule": _with_code(family.standing.version.text, family),
+            "exception": _with_code(family.exception.version.text, family),
+            "modules": facts["repository"]["modules"], "lines": facts["repository"]["lines"],
+            "checks": len(family.checks), "probes": len(family.probe_names), "user_checks": len(family.user_checks),
+            "places_of_rule": len(family.standing.version.scopes), "words": sum(words),
+            "containers": report["containers"],
             "gates_passed": sum(gate["passed"] for gate in report["gates"].values()), "gates": len(report["gates"])}
     columns = ("modules", "lines", "checks", "probes", "user_checks", "places_of_rule", "words")
     return {"families": len(rows), "domains": len({row["domain"] for row in rows.values()}),
@@ -105,6 +119,8 @@ def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[st
         summary[when] = {"families_all_right": _share(not any(failed) for failed in turns),
                          "turns_all_right": _share(not failed for family in turns for failed in family),
                          "checks_failed": sum(len(failed) for family in turns for failed in family)}
+    notes = [read_json(results / "authoring" / f"{family.slug}.json")["blind_solver"] for family in families]
+    summary["open_points"] = sum(len(solver["open_points"]) for solver in notes)  # What the messages left open.
     right = [row for report in reports for row in report["now"]["turns"].values() if not row["failed"]]
     summary["user_satisfied_with_right_turns"] = _share(not row["user_objects"] for row in right)
     return summary

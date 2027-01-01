@@ -19,7 +19,7 @@ from swefork.paper.quotes import quote
 Cell = str | Claim
 BLOCK = re.compile(r"(<!-- begin (?P<kind>[a-z]+)(?: (?P<name>[\w.-]+))? -->\n)(?P<body>.*?)(<!-- end -->)", re.DOTALL)
 PLACE = re.compile(r"\{\{([a-z0-9][\w.:-]*)\}\}")  # Where a claim will stand.
-CITE = re.compile(r"\[([^\]\n]+)\]\(#ref-([\w-]+)\)")
+CITE = re.compile(r"\[((?:[^\[\]\n]|\n(?!\n))+)\]\(#ref-([\w-]+)\)")  # The words may go on in the next line.
 IMAGE = re.compile(r"^!\[[^\]]*\]\((?P<path>[^)\s]+)\)\n\n\*\*Figure \d+\.\*\* (?P<caption>.+)$", re.MULTILINE)
 TABLE = re.compile(r"^\*\*Table \d+\.\*\* (?P<caption>.+)\n\n(?P<table>(?:^\|.*\n)+)", re.MULTILINE)
 
@@ -124,6 +124,8 @@ def numbering_problems(text: str) -> list[str]:
         problems.append(f"sections are numbered {sections}")
     if lost_sections := set(re.findall(r"\bSections? (\d+(?:\.\d+)?)", text)) - set(sections):
         problems.append(f"no such section: {sorted(lost_sections)}")
+    if unlisted := set(re.findall(r"#ref-([\w-]+)", text)) - set(re.findall(r'id="ref-([\w-]+)"', text)):
+        problems.append(f"not in the list of references: {sorted(unlisted)}")
     return problems
 
 

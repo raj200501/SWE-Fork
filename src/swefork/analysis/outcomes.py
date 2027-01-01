@@ -208,6 +208,14 @@ def fix(a: Attempt) -> bool:
     return a.first.all_pass(a._checks("standing"))
 
 
+def right_where_shown(a: Attempt) -> bool:
+    """Does the standing rule hold at least in the place where the user had seen it broken?"""
+    rule = a.family.standing.version.key
+    shown = {seen.check.binding.scope for seen in a.family.user_checks if seen.check.binding.rule == rule}
+    return a.first.all_pass(check.id for check in a.family.checks.values()
+                            if check.binding.rule == rule and check.binding.scope in shown)
+
+
 def keep(a: Attempt) -> bool:
     """Retention: nothing that worked before this turn and is still wanted is broken now."""
     return a.first.grade is not None and not a.regressions

@@ -2,11 +2,13 @@
 from __future__ import annotations
 
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from swefork.analysis.suite import (
     OutdatedReport,
+    _with_code,
     describe_suite,
     summarize_blind_solves,
     summarize_controls,
@@ -67,6 +69,13 @@ def test_tables_of_the_suite(results, tmp_path):
     assert f"{len(FAMILY.checks)}<!--t.suite.1.5-->" in text
 
 
+def test_names_that_do_not_look_like_a_word_stand_as_code():
+    family = SimpleNamespace(parts={"t2": "Keys with `static.` in front, one `page`, and `Gone` if it is `a.b`.\n"})
+    told = "Names with static. are shared by every page. Else it is Gone, never NotGone, `Gone` or x.a.b_c."
+    assert _with_code(told, family) == (
+        "Names with `static.` are shared by every page. Else it is `Gone`, never NotGone, `Gone` or x.a.b_c.")
+
+
 def test_a_family_with_a_failed_gate_is_not_valid(results):
     suite = describe_suite([FAMILY], results)
     assert (suite["families"], suite["fully_valid"]) == (1, 0)
@@ -93,11 +102,13 @@ def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
 
     report = {"family": FAMILY.slug, "first": graded("an older version", "a.unfair", "b"), "now": graded(FAMILY.digest)}
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report)
+    write_json(tmp_path / "authoring" / f"{FAMILY.slug}.json", {"blind_solver": {"open_points": [{}, {}, {}]}})
     summary = summarize_blind_solves([FAMILY], tmp_path)
     assert summary["first"]["families_all_right"]["hits"] == 0 and summary["now"]["families_all_right"]["hits"] == 1
     assert summary["first"]["turns_all_right"] == {"hits": 1, "n": 2, "rate": 0.5}
     assert summary["first"]["checks_failed"] == 2
     assert summary["user_satisfied_with_right_turns"] == {"hits": 1, "n": 2, "rate": 0.5}
+    assert summary["open_points"] == 3
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"now": report["first"]})
     with pytest.raises(OutdatedReport, match="another version"):
         summarize_blind_solves([FAMILY], tmp_path)

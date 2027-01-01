@@ -224,7 +224,7 @@ def _policies(root: Path) -> Table:
         Claim(CONTROLS, f"policies/{key}/as_declared", "of"),
         Claim(CONTROLS, f"policies/{key}/approved_by_user", "share")]
         for key, title in POLICIES.items()]
-    return Table(["Policy", "Behavior", "Turns", "Graded as declared", "User satisfied"], "llrrr", rows)
+    return Table(["Agent", "Behavior", "Turns", "Graded as declared", "User satisfied"], "llrrr", rows)
 
 
 def _suite(root: Path) -> Table:

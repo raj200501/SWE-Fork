@@ -74,6 +74,14 @@ def root(tmp_path):
 
 
 @needs_pandoc
+def test_the_words_of_a_citation_may_be_broken_over_two_lines(root):
+    source = TEXT.replace("[Work](#ref-work)", "[a work with\na long name](#ref-work)")
+    text = build.refresh(source, TABLES, root)
+    assert '1. <a id="ref-work"></a>Ann Bee et al. (2026).' in text
+    assert re.search(r"a work with\s+a long name\s+\\citep\{work\}", build.latex(text, root / "paper"))
+
+
+@needs_pandoc
 def test_a_consistent_paper_has_no_problems(root):
     assert problems_in_paper(root, TABLES) == []
     text = (root / "paper" / "report.md").read_text()
@@ -93,6 +101,7 @@ def test_a_consistent_paper_has_no_problems(root):
     ("paper/report.md", "41.7% [24.5, 61.2]<!--t.main.1.2-->", "99.9% [24.5, 61.2]<!--t.main.1.2-->", "out of date"),
     ("paper/report.md", "See Figure 1", "See Figure 3", "no such figure"),
     ("paper/report.md", "Section 2", "Section 5", "no such section"),
+    ("paper/report.md", "[Work](#ref-work)", "[Work] (#ref-other)", "not in the list of references: ['other']"),
     ("paper/report.md", "<!--reuse-->", "", "never uses"),
     ("paper/report.tex", "All models", "No models", "does not come from report.md"),
     ("paper/claims.json", "41.7%\"", "41.9%\"", "claims.json is not"),

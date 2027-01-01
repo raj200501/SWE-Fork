@@ -21,6 +21,7 @@ from swefork.analysis.outcomes import (
     grader_verdicts,
     load_attempts,
     reuse,
+    right_where_shown,
     why_not_adapted,
 )
 from swefork.checkpoints import Store
@@ -208,6 +209,13 @@ def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
                 "faults": {kind: sum(kind in a.faults for a in scored) for kind in FAULTS},
                 "broke_what_worked": sum(bool(a.regressions) for a in scored)}
     return table
+
+
+def failed_fixes(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Turns that fail Fix. In how many is the place that the user had shown right, and only others are wrong?"""
+    node, measure = CAPABILITIES["fix"]
+    failed = [a for a in attempts if a.node == node and a.scored and not measure(a)]
+    return {"turns": len(failed), "right_where_shown": rate(sum(map(right_where_shown, failed)), len(failed))}
 
 
 def failed_exceptions(attempts: Sequence[Attempt]) -> dict[str, int]:
@@ -475,8 +483,8 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "premise": premise_details(mine, store),
             "taxonomy": taxonomy(mine), "approvals": approvals(mine), "undisclosed": undisclosed(mine),
             "rescue": rescue(mine), "unfinished_work": unfinished_work(mine),
-            "failed_exceptions": failed_exceptions(mine), "gone_without_answer": gone_without_answer(mine),
-            "effort": effort(mine),
+            "failed_fixes": failed_fixes(mine), "failed_exceptions": failed_exceptions(mine),
+            "gone_without_answer": gone_without_answer(mine), "effort": effort(mine),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled, primary = report["by_model"][f"{ALL}_confirmatory"]["forks"], plan["primary"]["fork"]
     tested = [fork for fork in plan["secondary"] if fork in FORKS]  # All of them, even one without any pair.
