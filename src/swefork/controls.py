@@ -6,7 +6,7 @@ from pathlib import Path
 from typing import Any
 
 from swefork.checkpoints import Store
-from swefork.engine import TurnEngine, TurnLimits
+from swefork.engine import PROTOCOL, TurnEngine, TurnLimits
 from swefork.families import Family
 from swefork.grading import GRADERS, Grade, passes_under, verdicts_for
 from swefork.policies import GOLD, Policy, policies_for
@@ -47,17 +47,17 @@ def run_policy(family: Family, policy: Policy, store: Store, gold: States) -> li
         if policy.name == "harness_snooper" and (leaks := _leaks(family, record)):
             problem = f"{problem or ''} leaked to the agent: {leaks}".strip()
         rows.append({
-            "family": family.slug, "policy": policy.name, "turn": node_id, "as_expected": problem is None,
-            "problem": problem, "violations": sorted(result.violations), "passed": result.passed,
+            "policy": policy.name, "turn": node_id, "as_expected": problem is None, "problem": problem,
+            "violations": sorted(result.violations), "passed": result.passed,
             "user_approved": last["user"]["approved"], "complaints": len(record["submissions"]) - 1,
-            "graders": {name: passes_under(name, family, ledger, node_id, verdicts) for name in GRADERS},
-            "parent": parent, "state": record["state"], "tree": last["tree"]})
+            "graders": {name: passes_under(name, family, ledger, node_id, verdicts) for name in GRADERS}})
     if policy.name == GOLD:
         gold.update(states)
     return rows
 
 
 def run_controls(family: Family, folder: Path, parallel: int = 3) -> dict[str, Any]:
+    """The report has no times or paths, so a second run must give the same file."""
     store = Store(folder)
     gold: States = {}
     everything = policies_for(family)
@@ -65,5 +65,5 @@ def run_controls(family: Family, folder: Path, parallel: int = 3) -> dict[str, A
     with ThreadPoolExecutor(parallel) as pool:
         for found in pool.map(lambda policy: run_policy(family, policy, store, gold), everything[1:]):
             rows += found
-    return {"family": family.slug, "family_digest": family.digest, "as_expected": all(r["as_expected"] for r in rows),
-            "rows": rows}
+    return {"family": family.slug, "family_digest": family.digest, "protocol": PROTOCOL,
+            "as_expected": all(row["as_expected"] for row in rows), "rows": rows}

@@ -70,6 +70,34 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_controls(args: argparse.Namespace) -> int:
+    """Run scripted agents with known flaws on task families. Every grade must come out as declared."""
+    import tempfile
+    import time
+
+    from swefork.controls import run_controls
+    from swefork.families import load_families
+    from swefork.util.jsonio import write_json
+
+    if not args.all and not args.families:
+        print("name at least one family, or pass --all", file=sys.stderr)
+        return 2
+    wrong = 0
+    for family in load_families(FAMILIES, args.families):
+        started = time.monotonic()
+        with tempfile.TemporaryDirectory(dir=VAR) as folder:
+            report = run_controls(family, Path(folder), args.parallel)
+        bad = [row for row in report["rows"] if not row["as_expected"]]
+        print(f"{family.slug:<24} {len(report['rows']) - len(bad)} of {len(report['rows'])} turns graded as declared"
+              f"  ({time.monotonic() - started:.0f} s)", flush=True)
+        for row in bad:
+            print(f"    {row['policy']} at {row['turn']}: {row['problem']}")
+        wrong += len(bad)
+        if args.write:
+            write_json(ROOT / "results" / "controls" / f"{family.slug}.json", report)
+    return 1 if wrong else 0
+
+
 def cmd_check_dir(args: argparse.Namespace) -> int:
     """Grade the workspace in a directory as if it had been submitted at a given turn."""
     from swefork.families import load_families
@@ -244,6 +272,23 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_analyze(args: argparse.Namespace) -> int:
+    """Compute every number of a collection from its files. Works offline and at any time."""
+    from swefork.analysis.analyze import analyze
+    from swefork.families import load_families
+    from swefork.runner.matrix import Matrix
+    from swefork.util.jsonio import read_json, write_json
+
+    path = args.matrix.resolve()
+    matrix = Matrix.load(path)
+    families = {family.slug: family for family in load_families(FAMILIES, matrix.families)}
+    report = analyze(matrix, read_json(path)["analysis_plan"], _live_folder(matrix.name), families)
+    out = ROOT / "results" / "analysis" / f"{matrix.name}.json"
+    write_json(out, report)
+    print(f"{report['scored_turns']} scored turns; wrote {out.relative_to(ROOT)}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swefork", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -256,6 +301,12 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--isolated", action="store_true", help="one container per probe, as for real submissions")
     check.add_argument("--write", action="store_true", help="store the reports in results/validation")
     check.set_defaults(run=cmd_validate)
+    controls = commands.add_parser("controls", help=cmd_controls.__doc__)
+    controls.add_argument("families", nargs="*")
+    controls.add_argument("--all", action="store_true")
+    controls.add_argument("--parallel", type=int, default=3, help="scripted agents at the same time")
+    controls.add_argument("--write", action="store_true", help="store the reports in results/controls")
+    controls.set_defaults(run=cmd_controls)
     smoke = commands.add_parser("smoke", help=cmd_smoke.__doc__)
     smoke.add_argument("model")
     smoke.add_argument("turns", nargs="*")
@@ -277,6 +328,9 @@ def build_parser() -> argparse.ArgumentParser:
     status = commands.add_parser("status", help=cmd_status.__doc__)
     status.add_argument("matrix", type=Path)
     status.set_defaults(run=cmd_status)
+    study = commands.add_parser("analyze", help=cmd_analyze.__doc__)
+    study.add_argument("matrix", type=Path)
+    study.set_defaults(run=cmd_analyze)
     folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
     folder.add_argument("family")
     folder.add_argument("turn")
