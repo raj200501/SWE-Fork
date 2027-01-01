@@ -4,53 +4,81 @@ local function latex(blocks)
   return (text:gsub('%s+$', ''):gsub('\n+', ' '))
 end
 
+-- Letters in a cell as printed. A citation is raw LaTeX at this point and prints about 20 of them.
+local function letters(cell)
+  local count = utf8.len(pandoc.utils.stringify(cell.contents))
+  cell.contents:walk({ RawInline = function(raw) if raw.text:match('^\\cite') then count = count + 20 end end })
+  return count
+end
+
 local function longest(rows, column)
   local most = 0
-  for _, row in ipairs(rows) do
-    most = math.max(most, #pandoc.utils.stringify(row.cells[column].contents))
-  end
+  for _, row in ipairs(rows) do most = math.max(most, letters(row.cells[column])) end
   return most
 end
 
-function Table(tbl)
-  local head, body = tbl.head.rows, tbl.bodies[1].body
-  local all = {}
-  for _, row in ipairs(head) do all[#all + 1] = row end
-  for _, row in ipairs(body) do all[#all + 1] = row end
-  -- Long left-aligned text columns wrap and share the width; the others take what they need.
-  -- If a table would be wider than the page, all its left-aligned columns and long heads wrap.
-  local widest = 0
-  for i in ipairs(tbl.colspecs) do widest = widest + longest(all, i) + 2 end
-  local crowded = widest > 115
-  local wrap, total, fixed = {}, 0, 0
-  for i, spec in ipairs(tbl.colspecs) do
-    local size = longest(all, i)
-    if spec[1] == 'AlignLeft' and (size > 30 or crowded) then
-      wrap[i] = math.sqrt(size)
-      total = total + wrap[i]
+-- Breaks a heading into lines of at most `width` letters, if no word is longer.
+local function lines_of(text, width)
+  local lines, now = {}, nil
+  for word in text:gmatch('%S+') do
+    if now and utf8.len(now) + 1 + utf8.len(word) > width then
+      lines[#lines + 1] = now
+      now = word
     else
-      fixed = fixed + size + 2
+      now = now and now .. ' ' .. word or word
     end
   end
-  local free = math.max(0.3, 1 - fixed * 0.0098 - 0.02 * #tbl.colspecs)
-  local letters = { AlignLeft = 'l', AlignRight = 'r', AlignCenter = 'c', AlignDefault = 'l' }
+  lines[#lines + 1] = now
+  return lines
+end
+
+function Table(tbl)
+  local head, body = tbl.head.rows[1], tbl.bodies[1].body
+  local size, widest = {}, 0
+  for i in ipairs(tbl.colspecs) do
+    size[i] = math.max(longest(body, i), letters(head.cells[i]))
+    widest = widest + size[i] + 2
+  end
+  -- Long text columns wrap and share the width; the others take what they need. If a table
+  -- would be wider than the page, all its text columns and the headings of all others wrap.
+  local crowded = widest > 115
+  local wrap, total, fixed, titles = {}, 0, 0, {}
+  for i, column in ipairs(tbl.colspecs) do
+    titles[i] = latex(head.cells[i].contents)
+    if column[1] == 'AlignLeft' and (size[i] > 30 or crowded) then
+      wrap[i] = math.sqrt(size[i])
+      total = total + wrap[i]
+    else
+      if crowded then
+        size[i] = math.max(longest(body, i), 9)
+        local lines = lines_of(pandoc.utils.stringify(head.cells[i].contents), size[i])
+        for n, line in ipairs(lines) do
+          size[i] = math.max(size[i], utf8.len(line))
+          lines[n] = latex({ pandoc.Plain({ pandoc.Str(line) }) })
+        end
+        titles[i] = '\\shortstack[r]{' .. table.concat(lines, '\\\\') .. '}'
+      end
+      fixed = fixed + size[i] + 2
+    end
+  end
+  local free = math.max(0.3, 1 - fixed * (crowded and 0.0088 or 0.0098) - 0.02 * #tbl.colspecs)
+  local align = { AlignLeft = 'l', AlignRight = 'r', AlignCenter = 'c', AlignDefault = 'l' }
   local spec = ''
   for i, column in ipairs(tbl.colspecs) do
     spec = spec .. (wrap[i] and string.format('>{\\raggedright\\arraybackslash}p{%.3f\\linewidth}', free * wrap[i] / total)
-                    or letters[column[1]])
-  end
-  local function line(row)
-    local cells = {}
-    for i, cell in ipairs(row.cells) do cells[i] = latex(cell.contents) end
-    return table.concat(cells, ' & ') .. ' \\\\'
+                    or align[column[1]])
   end
   local out = { '\\begin{table}[tb]', crowded and '\\centering\\footnotesize' or '\\centering\\small' }
   if #tbl.caption.long > 0 then out[#out + 1] = '\\caption{' .. latex(tbl.caption.long) .. '}' end
   out[#out + 1] = '\\begin{tabular}{@{}' .. spec .. '@{}}'
   out[#out + 1] = '\\toprule'
-  for _, row in ipairs(head) do out[#out + 1] = line(row) end
+  out[#out + 1] = table.concat(titles, ' & ') .. ' \\\\'
   out[#out + 1] = '\\midrule'
-  for _, row in ipairs(body) do out[#out + 1] = line(row) end
+  for _, row in ipairs(body) do
+    local cells = {}
+    for i, cell in ipairs(row.cells) do cells[i] = latex(cell.contents) end
+    out[#out + 1] = table.concat(cells, ' & ') .. ' \\\\'
+  end
   out[#out + 1] = '\\bottomrule'
   out[#out + 1] = '\\end{tabular}'
   out[#out + 1] = '\\end{table}'

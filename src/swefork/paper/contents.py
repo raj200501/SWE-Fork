@@ -20,7 +20,7 @@ from swefork.util.jsonio import read_json, write_json
 
 ANALYSIS = "results/analysis"
 LIVE, SUITE, CONTROLS, SCALING = (f"{ANALYSIS}/{name}.json" for name in ("pilot-v1", "suite", "controls", "scaling"))
-AGENTLOGS, DATACLAW = (f"results/traces/{name}.json" for name in ("agentlogs", "dataclaw"))
+AGENTLOGS, DATACLAW, AUDIT = (f"results/traces/{name}.json" for name in ("agentlogs", "dataclaw", "audit"))
 RELATED = "paper/related_work.json"  # What other papers say, with the pages.
 NOTHING = "\u2013"
 
@@ -75,6 +75,9 @@ GATES = {
     "correction": "a follow-up corrects the agent", "standing_rule": "a follow-up states a standing rule",
     "work_after_rule": "new work after the rule",
     "exception_or_revision_after_rule": "an exception or revision after it"}
+# What one later message of a person can do, as the detectors of the trace study name it.
+SIGNS = {"correction": "corrects the agent", "standing_rule": "states a standing rule",
+         "scoped_exception": "makes an exception", "revision": "changes an earlier wish"}
 TURNS_FOR_EFFORT = 20  # Below this, a point in the effort figure would mostly show chance.
 
 DRAWN_FROM = {"graders": CONTROLS, "capabilities": LIVE, "forks": LIVE, "funnel": AGENTLOGS, "effort": LIVE,
@@ -99,7 +102,7 @@ def _related(root: Path) -> Table:
                                *(Claim(RELATED, f"works/{key}/{at}", form) for at, form in columns.items())]
                               for key, work in read_json(root / RELATED)["works"].items()]
     rows.append(["SWE-Fork", Claim(SUITE, "families", "int"), "handcrafted by AI agents", "script, sees no grades",
-                 "yes", "reminder, order, diagnosis", "yes, also in one scope", "listed and counted"])
+                 "yes", "reminder, diagnosis; order", "yes, also in one scope", "counted apart"])
     return Table(["Work", "Tasks", "Origin", "User", "Forks midway", "One user variable at a time",
                   "Grades changed rules", "Unstated rules"], "lrllllll", rows)
 
@@ -241,6 +244,23 @@ def _funnel(root: Path) -> Table:
     return Table(["Needed", "Rejected here first", "Left", "Fail it in any case", "Fail nothing else"], "lrrrr", rows)
 
 
+def _prevalence(root: Path) -> Table:
+    """How often people do what the tasks imitate. The detectors are only patterns, so their audit stands next to it."""
+    prevalence = "prevalence_in_english_conversations_with_followups"
+    rows: list[list[Cell]] = [[
+        f"{title}: {sign}",
+        Claim(source, f"{at}/share_of_conversations_with/{key}/share", "percent"),
+        Claim(source, f"{at}/share_of_messages_with/{key}/share", "percent"),
+        Claim(AUDIT, f"detectors/{corpus}/{key}/precision", "of"),
+        Claim(AUDIT, f"detectors/{corpus}/{key}/miss_rate", "of"),
+        Claim(AUDIT, f"detectors/{corpus}/{key}/corrected_share", "percent_ci")]
+        for corpus, title, source, at in (("agentlogs", "AgentLogs", AGENTLOGS, f"text_sample/{prevalence}"),
+                                          ("dataclaw", "DataClaw", DATACLAW, prevalence))
+        for key, sign in SIGNS.items()]
+    return Table(["A later message …", "Marked conversations", "Marked messages", "Right among marked",
+                  "Missed among unmarked", "Estimated share of messages"], "lrrrrr", rows)
+
+
 def _scaling(root: Path) -> Table:
     report = read_json(root / SCALING)
     model = next(iter(report["measured"]["models"]))
@@ -259,7 +279,8 @@ def _scaling(root: Path) -> Table:
 TABLES: dict[str, Callable[[Path], Table]] = {
     "related": _related, "suite": _suite, "policies": _policies, "graders": _graders,
     "capabilities": _capabilities, "turns": _turns, "failures": _failures, "forks": _forks,
-    "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "scaling": _scaling}
+    "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "prevalence": _prevalence,
+    "scaling": _scaling}
 
 
 # Figures -----------------------------------------------------------------------------------
