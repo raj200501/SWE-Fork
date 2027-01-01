@@ -2,7 +2,8 @@
 from __future__ import annotations
 
 import statistics
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
+from operator import itemgetter
 from pathlib import Path
 from typing import Any
 
@@ -19,12 +20,12 @@ class OutdatedReport(ValueError):
     """A report does not belong to the family as it is now."""
 
 
-def _report(folder: Path, family: Family, digest_key: str) -> dict[str, Any]:
+def _report(folder: Path, family: Family, digest: Callable[[dict[str, Any]], str]) -> dict[str, Any]:
     path = folder / f"{family.slug}.json"
     if not path.exists():
         raise OutdatedReport(f"{path} is missing")
     report = read_json(path)
-    if report[digest_key] != family.digest:
+    if digest(report) != family.digest:
         raise OutdatedReport(f"{path} was written for another version of the family")
     return report
 
@@ -37,7 +38,7 @@ def describe_suite(families: Sequence[Family], results: Path) -> dict[str, Any]:
     """Size of every family, and whether it passed all gates in isolated containers."""
     rows: dict[str, dict[str, Any]] = {}
     for family in families:
-        report = _report(results / "validation", family, "digest")
+        report = _report(results / "validation", family, itemgetter("digest"))
         facts = report["facts"]
         words = [len(text.split()) for text in family.parts.values()]
         rows[family.slug] = {
@@ -61,7 +62,8 @@ def _share(rows: Iterable[bool]) -> dict[str, Any]:
 
 def summarize_controls(families: Sequence[Family], results: Path) -> dict[str, Any]:
     """Were all scripted agents graded as they must be, and how would simpler graders have judged them?"""
-    rows = [row for family in families for row in _report(results / "controls", family, "family_digest")["rows"]]
+    rows = [row for family in families
+            for row in _report(results / "controls", family, itemgetter("family_digest"))["rows"]]
     names = list(dict.fromkeys(row["policy"] for row in rows))
     mine = {name: [row for row in rows if row["policy"] == name] for name in names}
     right = [row for row in rows if row["policy"] in CORRECT]
@@ -79,3 +81,15 @@ def summarize_controls(families: Sequence[Family], results: Path) -> dict[str, A
             "correct_rejected": _share(not row["graders"][grader] for row in right),
             "flawed_accepted": _share(row["graders"][grader] for row in wrong)} for grader in GRADERS},
         "flawed_but_approved_by_user": _share(row["user_approved"] for row in wrong)}
+
+
+def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[str, Any]:
+    """How an agent that knew only the messages did, at first and after unfair checks were repaired."""
+    reports = [_report(results / "blind", family, lambda report: report["now"]["digest"]) for family in families]
+    summary: dict[str, Any] = {"families": len(families)}
+    for when in ("first", "now"):
+        turns = [[row["failed"] for row in report[when]["turns"].values()] for report in reports]
+        summary[when] = {"families_all_right": _share(not any(failed) for failed in turns),
+                         "turns_all_right": _share(not failed for family in turns for failed in family),
+                         "checks_failed": sum(len(failed) for family in turns for failed in family)}
+    return summary

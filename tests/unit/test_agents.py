@@ -58,6 +58,26 @@ def test_short_history_shows_messages_and_closing_words_and_the_latest_turn_in_f
     assert as_the_user_saw_it(latest) == latest, "a request to finish is not a new turn"
 
 
+def test_short_history_keeps_a_message_that_follows_a_request_to_finish():
+    """If the last allowed reply had no tool call, both are in one item. The message may state the rule."""
+    both = {"role": "user", "parts": [{"text": NUDGE}, {"text": "two: the rule"}]}
+    history = [user("one"), model({"text": "All done."}), both, model(CALL), result("read_file"), user("three")]
+    assert as_the_user_saw_it(history) == [user("one"), model({"text": "All done."}), both, user("three")]
+
+
+def test_short_history_keeps_what_the_user_answered():
+    def ask(kind: str) -> dict:
+        return {kind: {"name": "ask_user", kind.removeprefix("function").lower(): {}}}
+
+    look = {"functionResponse": {"name": "read_file", "response": {}}}
+    history = [user("one"), model(THOUGHT, CALL, ask("functionCall")),
+               {"role": "user", "parts": [look, ask("functionResponse")]}, model(submit("Added it.")),
+               result("submit_stage"), user("two")]
+    assert as_the_user_saw_it(history) == [
+        user("one"), model(ask("functionCall")), {"role": "user", "parts": [ask("functionResponse")]},
+        model({"text": "Added it."}), user("two")]
+
+
 def test_only_gemma_gets_the_short_history():
     sent = {}
 

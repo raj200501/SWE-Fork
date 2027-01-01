@@ -11,7 +11,7 @@ from dataclasses import dataclass
 from swefork.families import Family
 from swefork.judges import Verdict, judge_all
 from swefork.ledger import Ledger
-from swefork.sandbox.tree import File, Link, Tree
+from swefork.sandbox.tree import Tree
 from swefork.sandbox.verifier import Observation, observe
 from swefork.trajectory import path_to
 
@@ -42,15 +42,6 @@ def grade(family: Family, ledger: Ledger, verdicts: Mapping[str, Verdict]) -> Gr
 
 def observe_hidden(family: Family, workspace: Tree) -> dict[str, Observation]:
     return observe(workspace, family.probes_source, family.probe_names)
-
-
-def observe_user(family: Family, workspace: Tree) -> dict[str, Observation]:
-    """The user tries the program with the sample data as they know it, whatever the agent changed there."""
-    known = family.sample_data
-    in_the_way = {folder for folder in (path.split("/")[0] for path in known)
-                  if isinstance(workspace.get(folder), File | Link)}
-    return observe(workspace.overlay(known, delete=[*known, *in_the_way]), family.user_probes_source,
-                   sorted({u.check.probe for u in family.user_checks}))
 
 
 def verdicts_for(family: Family, observations: Mapping[str, Observation]) -> dict[str, Verdict]:

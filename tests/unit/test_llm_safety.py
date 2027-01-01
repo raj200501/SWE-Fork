@@ -320,6 +320,18 @@ def test_ledger_simulates_list_price_bills_zero_and_cannot_be_rewritten(tmp_path
             client.ledger._db.execute(statement)
 
 
+def test_the_summary_of_all_calls_shows_limits_and_whether_they_are_free(tmp_path):
+    gemma = "gemma-4-31b-it"
+    refusal = quota_body("GenerateContentInputTokensPerModelPerMinute-FreeTier", "16000", "1s")
+    client = make(FakeServer((429, refusal), (200, ok(gemma)), (200, ok())), tmp_path)
+    call(client, gemma)
+    call(client)
+    summary = client.ledger.summary()
+    assert summary["total"]["requests"] == 3 and summary["total"]["billed_usd"] == 0
+    assert summary["limits_quoted_by_the_service"] == {gemma: {"input_tokens_a_minute": 16000}}
+    assert summary["quota_messages_that_name_the_free_tier"] == {"hits": 1, "n": 1}
+
+
 def test_model_turn_is_returned_unchanged_so_signatures_survive(tmp_path):
     reply = call(make(FakeServer((200, ok())), tmp_path))
     assert reply.content == {"role": "model", "parts": [{"text": "hello", "thoughtSignature": "sig=="}]}
@@ -381,7 +393,7 @@ def test_client_learns_token_sizes_and_never_sends_what_cannot_fit(tmp_path):
     body = {"contents": [{"role": "user", "parts": [{"text": "x" * 30_000}]}],
             "generationConfig": {"maxOutputTokens": 64}}
     call(client, gemma, body)  # The first guess is about 7,500 tokens.
-    body["contents"].append({"role": "user", "parts": [{"text": "x" * 3_000}]})  # Now known to be about 16,500 tokens.
+    body["contents"].append({"role": "user", "parts": [{"text": "x" * 15_000}]})  # Now about 22,500 tokens.
     with pytest.raises(PromptTooLarge):
         call(client, gemma, body)
     assert len(server.urls) == 1
@@ -401,8 +413,8 @@ def test_token_sizes_are_learned_per_conversation(tmp_path):
     call(client, gemma, talk("dense", 40_000))  # 0.3 tokens per byte.
     call(client, gemma, talk("light", 40_000))  # 0.2 tokens per byte.
     with pytest.raises(PromptTooLarge):
-        call(client, gemma, talk("dense", 60_000))
-    call(client, gemma, talk("light", 60_000))
+        call(client, gemma, talk("dense", 80_000))
+    call(client, gemma, talk("light", 80_000))
     call(client, gemma, talk("never seen", int(limit / 0.2 * 1.2)))  # Only a guess, so the server may decide.
     assert len(server.urls) == 4
 

@@ -149,10 +149,10 @@ class GeminiClient:
 
     def _size(self, spec: ModelSpec, conversation: str, payload: bytes) -> int:
         """About how many input tokens this is. Refuses what the free tier can never accept."""
-        ratio = self._tokens_per_byte.get((spec.id, conversation))
-        estimate = int(len(payload) * (ratio or self._tokens_per_byte.get((spec.id, ""), 0.25)))
-        # Without a reply in this conversation the estimate is rough. In doubt, the server decides.
-        if estimate > spec.tpm * (0.97 if ratio else 1.4):
+        ratio = self._tokens_per_byte.get((spec.id, conversation)) or self._tokens_per_byte.get((spec.id, ""), 0.25)
+        estimate = int(len(payload) * ratio)
+        # The estimate is rough, and episodes of the same family begin alike. In doubt, the server decides.
+        if estimate > spec.tpm * 1.4:
             raise PromptTooLarge(f"about {estimate} input tokens, but only {spec.tpm} a minute are free")
         return estimate
 
@@ -167,7 +167,8 @@ class GeminiClient:
         if max_transient_retries is None:
             max_transient_retries = 0 if require_allowed(model_id).scarce else self.max_transient_retries
         retries = max_transient_retries
-        payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        # "replace", because the name of a file can contain half a character.
+        payload = json.dumps(body, ensure_ascii=False).encode("utf-8", "replace")
         # All turns of an episode begin with the same message, so a new turn can use what the last one learned.
         conversation = hashlib.sha256(json.dumps(body["contents"][0]).encode()).hexdigest()
         silent = too_large = 0

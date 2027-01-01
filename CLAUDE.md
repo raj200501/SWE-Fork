@@ -25,8 +25,8 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 - **No number in the paper by hand.** `paper/report.md` is the only source. A number is followed by its claim tag,
   `41.7%<!--name-->`, which `paper/claims.spec.json` connects to a result file. Tables between `begin table` and `end`
   are generated. `report.tex`, `report.pdf` and `claims.json` come from `swefork paper`.
-- **A started experiment is frozen.** Its file must be committed first. Changing a family changes its digest, and the
-  runner then refuses to continue.
+- **A started experiment is frozen.** Its file, its families and the code must be committed first. Start it with
+  `scripts/collect.sh <matrix>`, which works in a checkout of its own under `var/checkouts`.
 - **Hidden material stays on the host.** Nothing from `hidden/` may enter an agent's container, and from `reference/`
   only turns that a script has already played for it ("past": "reference"). Expected values may not enter any container.
 - If you change how a turn is played or what is said, raise `PROTOCOL` in `src/swefork/engine.py`.

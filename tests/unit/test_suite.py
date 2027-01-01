@@ -5,7 +5,7 @@ from pathlib import Path
 
 import pytest
 
-from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_controls
+from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_blind_solves, summarize_controls
 from swefork.families import load_families
 from swefork.grading import GRADERS
 from swefork.paper import contents
@@ -74,3 +74,19 @@ def test_reports_of_another_version_are_refused(results, kind, key, summary):
     path.unlink()
     with pytest.raises(OutdatedReport, match="missing"):
         summary([FAMILY], results)
+
+
+def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
+    def graded(digest: str, *failed: str) -> dict:
+        return {"digest": digest, "turns": {"t1": {"checks": 5, "failed": []},
+                                            "t2": {"checks": 9, "failed": [*failed]}}}
+
+    report = {"family": FAMILY.slug, "first": graded("an older version", "a.unfair", "b"), "now": graded(FAMILY.digest)}
+    write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report)
+    summary = summarize_blind_solves([FAMILY], tmp_path)
+    assert summary["first"]["families_all_right"]["hits"] == 0 and summary["now"]["families_all_right"]["hits"] == 1
+    assert summary["first"]["turns_all_right"] == {"hits": 1, "n": 2, "rate": 0.5}
+    assert summary["first"]["checks_failed"] == 2
+    write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"now": report["first"]})
+    with pytest.raises(OutdatedReport, match="another version"):
+        summarize_blind_solves([FAMILY], tmp_path)

@@ -240,14 +240,15 @@ def _reason_not_to_run(path: Path, families: list[str], log: Path, code: str, ac
 def cmd_run(args: argparse.Namespace) -> int:
     """Collect a frozen experiment. Can be stopped with Ctrl-C and started again at any time.
 
-    Exit status: 0 finished, out of time or asked to stop; 1 halted by the guard; 2 not allowed to
-    start; 4 turns are left that a new start may still bring in.
+    Exit status: 0 finished, out of time or asked to stop; 2 not allowed to start; 3 halted by the
+    guard; 4 a later start may still bring in the rest.
     """
     import signal
 
     from swefork.agents import GeminiAgent
     from swefork.families import load_families
     from swefork.llm.costs import CostLedger
+    from swefork.llm.errors import GuardViolation
     from swefork.llm.gemini import GeminiClient
     from swefork.llm.guard import FreeTierGuard
     from swefork.runner.collect import Collector
@@ -264,10 +265,14 @@ def cmd_run(args: argparse.Namespace) -> int:
         print(reason, file=sys.stderr)
         return 2
     guard = FreeTierGuard(VAR / "HALT.json")
-    guard.key()  # Fail before any work if the free tier is not confirmed.
+    try:
+        guard.key()  # Before any work: is the free tier confirmed, and has nothing been halted?
+    except GuardViolation as error:
+        print(error, file=sys.stderr)
+        return 3
     if not self_test():
         print("the sandbox does not work; run scripts/bootstrap.sh", file=sys.stderr)
-        return 2
+        return 4
     remove_leftovers()
     calls = CostLedger(VAR / "calls.sqlite3", mirror={matrix.name: folder / "calls.jsonl"})
     client = GeminiClient(guard, calls)
@@ -288,7 +293,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     left = collector.queue.unfinished()
     if fatal:
         print(f"halted: {fatal}")
-        return 1
+        return 3
     why = "finished" if not left else "asked to stop" if asked else "out of time" if utc_now() >= matrix.stop_at else ""
     print(f"{why or 'stopped early'}, {left} turns left")
     return 0 if why else 4
@@ -322,11 +327,24 @@ def cmd_status(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_ledger(args: argparse.Namespace) -> int:
+    """Sum up every model call this project has made from this machine, and store it in results/ledger.json."""
+    from swefork.llm.costs import CostLedger
+    from swefork.util.jsonio import write_json
+
+    summary = CostLedger(VAR / "calls.sqlite3").summary()
+    write_json(ROOT / "results" / "ledger.json", summary)
+    total = summary["total"]
+    print(f"{total['requests']} requests since {summary['first']}, list price ${total['list_price_usd']:.2f}, "
+          f"billed ${total['billed_usd']:.2f}")
+    return 0
+
+
 def cmd_analyze(args: argparse.Namespace) -> int:
     """Compute every number in results/analysis again from stored files. Works offline and at any time."""
     from swefork.analysis.analyze import analyze
     from swefork.analysis.scaling import report as scaling
-    from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_controls
+    from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_blind_solves, summarize_controls
     from swefork.families import load_families
     from swefork.runner.matrix import Matrix
     from swefork.util.jsonio import read_json, write_json
@@ -334,14 +352,16 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     results = ROOT / "results"
     if not args.matrix:
         suite = load_families(FAMILIES, split="main")
-        try:
-            for name, describe in (("suite", describe_suite), ("controls", summarize_controls)):
+        for name, describe, command in (
+                ("suite", describe_suite, "swefork validate --all --isolated --write"),
+                ("controls", summarize_controls, "swefork controls --all --write"),
+                ("blind", summarize_blind_solves, "scripts/blind_solve.py grade")):
+            try:
                 write_json(results / "analysis" / f"{name}.json", describe(suite, results))
                 print(f"{name}: {len(suite)} families")
-        except OutdatedReport as problem:
-            print(f"{problem}; run: swefork validate --all --isolated --write && swefork controls --all --write",
-                  file=sys.stderr)
-            return 1
+            except OutdatedReport as problem:
+                print(f"{problem}; run: {command}", file=sys.stderr)
+                return 1
     for path in args.matrix or sorted((ROOT / "configs" / "experiments").glob("pilot-v[0-9].json")):
         matrix = Matrix.load(path.resolve())
         if not (_live_folder(matrix.name) / "calls.jsonl").exists():
@@ -480,6 +500,8 @@ def build_parser() -> argparse.ArgumentParser:
     status = commands.add_parser("status", help=cmd_status.__doc__)
     status.add_argument("matrix", type=Path)
     status.set_defaults(run=cmd_status)
+    commands.add_parser("ledger", help=cmd_ledger.__doc__).set_defaults(run=cmd_ledger)
+
     study = commands.add_parser("analyze", help=cmd_analyze.__doc__)
     study.add_argument("matrix", type=Path, nargs="*", help="only these experiments (default: everything reported)")
     study.set_defaults(run=cmd_analyze)

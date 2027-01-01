@@ -11,6 +11,11 @@ name=$(basename "$matrix" .json)
 checkout=var/checkouts/$name
 
 if [ ! -d "$checkout" ]; then
+  if ! git diff --quiet HEAD -- src fixtures configs; then
+    echo "These changes are not committed, so the checkout would not have them:" >&2
+    git diff --stat HEAD -- src fixtures configs >&2
+    exit 2
+  fi
   git worktree add --detach "$checkout" HEAD || exit 2
   mkdir -p "results/live/$name" "$checkout/results/live"
   rm -rf "${checkout:?}/results/live/$name"
@@ -22,8 +27,8 @@ while true; do
   PYTHONPATH="$checkout/src" .venv/bin/python -m swefork.cli run "$checkout/$matrix" "${@:2}"
   code=$?
   case $code in
-    0 | 1 | 2 | 130) exit $code ;;  # Done, halted by the guard, not allowed to start, or Ctrl-C.
-    4) pause=1800 ;;                # Some turns could not be played. Something may need time or repair.
+    0 | 2 | 3 | 130) exit $code ;;  # Done, not allowed to start, halted by the guard, or Ctrl-C.
+    4) pause=1800 ;;                # Turns are left, or the sandbox fails. Something may need time or repair.
     *) pause=60 ;;
   esac
   echo "$(date -u +%FT%TZ) ended with status $code, next start in $pause seconds"

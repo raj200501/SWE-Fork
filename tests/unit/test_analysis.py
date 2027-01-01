@@ -287,7 +287,7 @@ def test_what_was_never_said_is_counted_apart():
 def test_a_rule_nobody_stated_in_this_conversation_is_no_fault_of_the_agent(collection):
     matrix, folder = collection
     lite = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["by_model"][LITE]
-    assert "t4.new_chat" in lite["taxonomy"] and "t4.new_chat" not in lite["progress"]
+    assert "t4.new_chat" not in lite["taxonomy"] and "t4.new_chat" not in lite["progress"]
     told = 2 * (len(matrix.stages[0].nodes) - 1)
     assert lite["approvals"]["wrong_among_approved"]["n"] == told
     graders = analysis.simpler_graders([a for a in load_attempts(folder, {FAMILY.slug: FAMILY}) if a.model == LITE])

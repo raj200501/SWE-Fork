@@ -123,6 +123,24 @@ class CostLedger:
                 "FROM api_calls GROUP BY model ORDER BY model").fetchall()
         return [dict(row) for row in rows]
 
+    def summary(self) -> dict[str, Any]:
+        """All calls of this project from this machine: the list price of what was free, and every quota message."""
+        calls: list[dict[str, Any]] = self.rows()
+        messages = [(call["model"], call["quota_ids"], call["quota_limit"]) for call in calls if call["quota_ids"]]
+        limits: dict[str, dict[str, int]] = {}
+        for model, quota, limit in messages:
+            if limit is not None:
+                what = "input_tokens" if "Tokens" in quota else "requests"
+                limits.setdefault(model, {})[f"{what}_a_{'day' if 'PerDay' in quota else 'minute'}"] = limit
+        models = {row.pop("model"): row for row in self.totals()}
+        return {"first": calls[0]["at"] if calls else None, "last": calls[-1]["at"] if calls else None,
+                "models": models,
+                "total": {key: sum(row[key] for row in models.values())
+                          for key in ("requests", "succeeded", "list_price_usd", "billed_usd")},
+                "quota_messages_that_name_the_free_tier": {
+                    "hits": sum("FreeTier" in quota for _, quota, _ in messages), "n": len(messages)},
+                "limits_quoted_by_the_service": limits}
+
     def rows(self) -> list[dict[str, Any]]:
         with self._lock:
             return [dict(r) for r in self._db.execute("SELECT * FROM api_calls ORDER BY id").fetchall()]

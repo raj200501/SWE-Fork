@@ -6,14 +6,14 @@ controls run through exactly the same tools, user and grading as live models.
 from __future__ import annotations
 
 import itertools
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
 from swefork.llm.gemini import AttemptBudget, GeminiClient, Reply
 from swefork.llm.guard import MAX_OUTPUT_TOKENS
 from swefork.sandbox.tree import File, Tree
-from swefork.tools import DECLARATIONS, SUBMIT
+from swefork.tools import ASK, DECLARATIONS, SUBMIT
 from swefork.trajectory import NODES
 
 SYSTEM_PROMPT = """\
@@ -58,17 +58,26 @@ def _closing_words(items: list[dict[str, Any]]) -> str:
     return "".join(part.get("text", "") for part in last if not part.get("thought"))
 
 
+def _questions(items: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    """What the agent asked the user, and the answers."""
+    for item in items:
+        asked = [part for part in item["parts"]
+                 if (part.get("functionCall") or part.get("functionResponse") or {}).get("name") == ASK]
+        if asked:
+            yield {**item, "parts": asked}
+
+
 def as_the_user_saw_it(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    """Earlier messages with the agent's closing words, but without its tool use.
+    """Earlier messages with the agent's questions and closing words, but without the rest of its tool use.
 
     Everything since the latest message of the user stays complete. The free tier accepts only
     16,000 input tokens a minute for Gemma, and with all tool calls an episode is longer than that.
     """
     starts = [i for i, item in enumerate(contents)
-              if item["role"] == "user" and "text" in item["parts"][0] and item["parts"][0]["text"] != NUDGE]
+              if item["role"] == "user" and any(part.get("text", NUDGE) != NUDGE for part in item["parts"])]
     short: list[dict[str, Any]] = []
     for start, end in itertools.pairwise(starts):
-        short.append(contents[start])
+        short += [contents[start], *_questions(contents[start + 1:end])]
         if words := _closing_words(contents[start + 1:end]).strip():
             short.append({"role": "model", "parts": [{"text": words}]})
     return short + contents[starts[-1]:]
@@ -97,7 +106,7 @@ class GeminiAgent:
     def describe(self) -> dict[str, Any]:
         return {"kind": "gemini", "model": self.model, "thinking": self.thinking or "model default",
                 "system_prompt": self.system_prompt, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "history": "earlier messages without tool use" if self.short_history else "complete"}
+                "history": "earlier turns without tool use, except questions" if self.short_history else "complete"}
 
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
         config: dict[str, Any] = {"maxOutputTokens": MAX_OUTPUT_TOKENS}

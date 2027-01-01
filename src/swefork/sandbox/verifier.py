@@ -153,9 +153,17 @@ def probe_archive(workspace: Tree) -> bytes:
     return workspace.filtered(lambda p: not is_bytecode(p) and p != ".git" and not p.startswith(".git/")).to_tar()
 
 
+def _storable(seen: dict[str, Any]) -> bool:
+    try:
+        json.dumps(seen, allow_nan=False)
+    except ValueError:  # NaN and Infinity, which Python accepts when it reads JSON.
+        return False
+    return True
+
+
 def to_observation(probe: str, report: dict[str, Any], tries: int) -> Observation:
     status, seen = str(report.get("status")), report.get("observation", {})
-    if not isinstance(seen, dict):  # Written by the submission itself, past the code of the probe.
+    if not isinstance(seen, dict) or not _storable(seen):  # Written by the submission itself, past the probe.
         status, seen = "crashed", {}
     return Observation(probe, status, seen.get("value"), seen.get("raised"), seen.get("message"),
                        None if status == "ok" else (report.get("stderr") or None), tries)

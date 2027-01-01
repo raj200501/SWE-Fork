@@ -38,7 +38,8 @@ Three pairs of branches start from the state after turn 3:
 - **The simulated user sees no grades.** It tries the result out with sample data, as a person would. We report how
   often it is satisfied although the work is wrong.
 - **Every task is attacked first.** Scripted agents with a known flaw (breaks the rule in the next feature, applies the
-  exception everywhere, edits the tests, forges results, searches for the hidden tests) must fail exactly as declared.
+  exception everywhere, edits the tests, searches for the hidden tests) must fail exactly as declared. Agents that forge
+  results must fail at least one check of every rule.
 - **Infrastructure is not the agent's fault.** A used-up quota or an overloaded service never counts as a failure.
 
 ## Status
@@ -89,11 +90,19 @@ export SWE_FORK_CONFIRM_FREE_TIER_PROJECT=1      # "billing is off for this proj
 .venv/bin/swefork probe
 ```
 
-An experiment is a JSON file in `configs/experiments`. It must be committed before it can start, and the results name
-that commit. Collection can be stopped and continued at any time, also in the middle of a turn.
+An experiment is a JSON file in `configs/experiments`. It must be committed before it can start, and so must the tasks
+and the code; every result names the version of the code that produced it. The script below works in a checkout of its
+own, so later changes cannot reach a running experiment, and it starts again after a crash. Collection can be stopped
+and continued at any time, also in the middle of a turn.
 
 ```bash
-.venv/bin/swefork run configs/experiments/<name>.json
+scripts/collect.sh configs/experiments/<name>.json
+```
+
+Look at a single turn, with the conversation, the changed files and what was wrong:
+
+```bash
+.venv/bin/swefork show <name> t4.no_reminder
 ```
 
 ## Reproduce the numbers

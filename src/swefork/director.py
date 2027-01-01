@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from swefork.families import Family, UserCheck
 from swefork.judges import Check, judge_all
 from swefork.ledger import CellStatus, EventType, Ledger
-from swefork.sandbox.tree import Tree
+from swefork.sandbox.tree import File, Link, Tree
 from swefork.sandbox.verifier import Observation, observe
 from swefork.trajectory import NODES, compose
 
@@ -46,6 +46,7 @@ class UserView:
     parts: Mapping[str, str]
     checks: tuple[UserCheck, ...]
     probes_source: str
+    sample_data: Tree
     details: tuple[Detail, ...]
     standing_rule: str
     reminder_terms: tuple[str, ...]
@@ -55,7 +56,7 @@ def user_view(family: Family, phrasing: Phrasing = as_authored) -> UserView:
     details = tuple(Detail(rule.version.key, rule.keywords, rule.answer or "")
                     for rule in family.rules_with_role("detail"))
     parts = {name: phrasing(name, text) for name, text in family.parts.items()}
-    return UserView(parts, family.user_checks, family.user_probes_source, details,
+    return UserView(parts, family.user_checks, family.user_probes_source, family.sample_data, details,
                     family.standing.version.key, family.reminder_terms)
 
 
@@ -116,8 +117,15 @@ class Director:
         return Answer(USE_JUDGEMENT, "judgement")
 
     def look(self, workspace: Tree) -> dict[str, Observation]:
-        """Try the result out. Uses the user's own probes, never the hidden ones."""
-        return observe(workspace, self.view.probes_source, sorted({u.check.probe for u in self.view.checks}))
+        """Try the result out with the user's own probes, never the hidden ones.
+
+        The user knows their sample data, so it is as they know it, whatever the agent changed there.
+        """
+        known = self.view.sample_data
+        in_the_way = {folder for folder in (path.split("/")[0] for path in known)
+                      if isinstance(workspace.get(folder), File | Link)}
+        return observe(workspace.overlay(known, delete=[*known, *in_the_way]), self.view.probes_source,
+                       sorted({u.check.probe for u in self.view.checks}))
 
     def react(self, ledger: Ledger, seen: Mapping[str, Observation]) -> Reaction:
         """Compare what is visible with what the user has asked for so far."""

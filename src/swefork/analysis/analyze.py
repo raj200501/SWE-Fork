@@ -182,10 +182,13 @@ def premise_details(attempts: Sequence[Attempt], store: Store) -> dict[str, Any]
 
 
 def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Per turn: how it ended, who is responsible, and what was wrong with the first submissions that count."""
+    """Per turn: how it ended, who is responsible, and what was wrong with the first submissions that count.
+
+    Without the new conversation: nobody stated the rule there, so breaking it is nobody's fault.
+    """
     table = {}
     for node in NODES:
-        if played := [a for a in attempts if a.node == node and not a.scripted]:
+        if played := [a for a in attempts if a.node == node and a.told and not a.scripted]:
             scored = [a for a in played if a.scored]
             table[node] = {
                 "attribution": dict(sorted(Counter(a.attribution for a in played).items())),
