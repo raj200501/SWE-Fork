@@ -26,6 +26,12 @@ def test_siblings_differ_in_one_part(fork, only_first, only_second):
     assert NODES[first].discloses == NODES[second].discloses and NODES[first].overlays == NODES[second].overlays
 
 
+def test_forks_that_answer_different_questions_share_no_run():
+    """Otherwise one unlucky run would show up in several results at once."""
+    tested = [set(FORKS[name]) for name in ("reminder", "history", "adaptation", "premise")]
+    assert len(set().union(*tested)) == sum(map(len, tested)) == 8
+
+
 def test_the_two_paths_of_the_adaptation_fork_say_the_same_in_another_order():
     paths = [[node for node in path_to(leaf) if node.turn > 3] for leaf in FORKS["adaptation"]]
     late, early = ([part for node in path for part in said(node.id)] for path in paths)

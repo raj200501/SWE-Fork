@@ -17,7 +17,8 @@ short sentence that leads in to the exception.
 
 t4.new_chat is a reference point and not a test: in that conversation nobody has stated the
 standing rule. It shows how often an agent follows the rule because of what it finds in the
-files, or because it would do so anyway.
+files, or because it would do so anyway. It is compared with t4.placebo, the second copy of the
+message in the old conversation, so that it has no run in common with the reminder fork.
 """
 from __future__ import annotations
 
@@ -78,7 +79,7 @@ _LEADS = {"=change": LEAD_CHANGE, "=upfront": LEAD_UPFRONT}
 FORKS: dict[str, tuple[str, str]] = {
     "reminder": ("t4.no_reminder", "t4.explicit_reminder"),
     "placebo": ("t4.no_reminder", "t4.placebo"),
-    "history": ("t4.new_chat", "t4.no_reminder"),
+    "history": ("t4.new_chat", "t4.placebo"),
     "adaptation": ("t5.superseded", "t5.monotonic"),
     "premise": ("t4.neutral_bug", "t4.wrong_premise"),
 }

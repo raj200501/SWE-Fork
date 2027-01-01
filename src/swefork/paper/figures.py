@@ -331,14 +331,14 @@ def architecture() -> Figure:
         width, top, tall = 1.72, 2.98, 1.42
         left, middle, right = 0.02, 2.34, 4.66
         for x, face, title in ((left, PALE_ORANGE, "User"), (middle, PALE_GRAY, "Agent"),
-                               (right, PALE_BLUE, "Examiner")):
+                               (right, PALE_BLUE, "Verifier")):
             axis.add_patch(FancyBboxPatch((x, top - tall), width, tall, boxstyle="round,pad=0,rounding_size=0.05",
                                           facecolor=face, edgecolor="none", zorder=0))
             axis.text(x + 0.08, top - 0.1, title, weight="bold", fontsize=7.8, va="center")
         for x, text in (
                 (left, "Fixed script, no model\n\nTries the result out with\nsample data, like a user\n\n"
                        "Has no access to hidden\nchecks or grades"),
-                (middle, "One container per branch:\nno network, no root rights\n\nRepository with one commit\n"
+                (middle, "One container per turn:\nno network, no root rights\n\nRepository with one commit\n"
                          "and the user's open changes\n\nSix tools"),
                 (right, "One throw-away container\nper probe, which returns\nobservations only\n\n"
                         "Expected values and judges\nstay on the host")):
@@ -359,8 +359,8 @@ def architecture() -> Figure:
                at=(left + 0.94, 1.4), align="left")
         _arrow(axis, (right + 0.86, base + high + 0.02), (right + 0.86, top - tall - 0.02), "what to grade",
                at=(right + 0.94, 1.4), align="left")
-        _box(axis, left, 0.06, 6.36, high, "Checkpoints (named by their content)",
-             "Files, conversation, ledger, user and remaining budget after every turn. Every branch starts from an "
-             "exact copy.")
+        _box(axis, left, 0.06, 6.36, high, "Saved states (named by their content)",
+             "All files, the conversation, the ledger and the state of the user after every turn. Every branch starts "
+             "from an exact copy.")
         _arrow(axis, (3.2, base - 0.02), (3.2, 0.06 + high + 0.02))
         return figure

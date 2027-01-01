@@ -181,7 +181,7 @@ def tree_of(model, rep, failures: dict[str, set[str]], nodes, **kw) -> list[dict
 
 @pytest.fixture
 def collection(tmp_path, monkeypatch):
-    nodes = ["t1", "t2", "t3", "t4.no_reminder", "t4.new_chat", "t4.explicit_reminder", "t5.superseded",
+    nodes = ["t1", "t2", "t3", "t4.no_reminder", "t4.placebo", "t4.new_chat", "t4.explicit_reminder", "t5.superseded",
              "t4.neutral_bug", "t4.wrong_premise"]
     forgot, bug = {"notes.digest"}, {"t3": OLD_CSV_BUG}
     rows = (tree_of(LITE, 1, bug | {"t4.no_reminder": forgot, "t4.new_chat": forgot}, nodes)
@@ -228,7 +228,7 @@ def test_the_whole_analysis(collection):
     assert (reminder["low"], reminder["high"]) == (-1, 1), "one family cannot tell anything about others"
     assert report["tests"]["secondary_holm"].keys() == {"history", "premise"}, "nothing to test for the third"
     assert report["regraded"] == {"turns": 0, "checks": {}}
-    assert [lite["forks"]["history"][k] for k in ("pairs", "neither", "only_first")] == [2, 1, 1]
+    assert [lite["forks"]["history"][k] for k in ("pairs", "both", "only_second")] == [2, 1, 1]
     assert lite["forks"]["history"]["feature_works"]["both"] == 2, "only the rule is missing there"
     assert lite["capabilities"]["reuse"]["hits"] == 0 and lite["capabilities"]["fix"]["hits"] == 2
     assert lite["capabilities"]["feature_works_but_rule_broken"]["hits"] == 2
@@ -251,7 +251,7 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
     report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {FAMILY.slug: "a check was wrong"})
     assert report["excluded"] == {FAMILY.slug: "a check was wrong"} and report["families"] == report["turns"] == 0
     assert report["by_model"][LITE]["forks"]["reminder"]["pairs"] == 0
-    assert report["completion"][LITE]["total"]["scored"] == 18, "what was collected is still shown"
+    assert report["completion"][LITE]["total"]["scored"] == 20, "what was collected is still shown"
     with pytest.raises(ValueError, match="not part of"):
         analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {"typo": "x"})
 
@@ -259,9 +259,9 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
 def test_the_completion_table_accounts_for_every_planned_turn(collection):
     matrix, folder = collection
     table = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"]
-    assert {k: n for k, n in table[LITE]["main"].items() if n} == {"planned": 18, "scored": 18}
+    assert {k: n for k, n in table[LITE]["main"].items() if n} == {"planned": 20, "scored": 20}
     assert {k: n for k, n in table[GEMMA]["total"].items() if n} == {
-        "planned": 18, "scripted": 3, "scored": 5, "quota_exhausted": 1, "not_reached": 9}
+        "planned": 20, "scripted": 3, "scored": 6, "quota_exhausted": 1, "not_reached": 10}
 
 
 def test_a_missing_turn_gets_its_true_reason(collection):
@@ -272,7 +272,7 @@ def test_a_missing_turn_gets_its_true_reason(collection):
     for job, reason in ((stopped, "stopped"), (f"{GEMMA}/{FAMILY.slug}.r2.t3", "unavailable")):
         write_json(folder / "suspended" / f"{job}.json", {"state": "s", "reason": reason})
     row = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"][GEMMA]["total"]
-    assert (row["infra_error"], row["not_reached"], row["quota_exhausted"]) == (2, 7, 1)
+    assert (row["infra_error"], row["not_reached"], row["quota_exhausted"]) == (2, 8, 1)
 
 
 def test_what_was_never_said_is_counted_apart():
@@ -350,8 +350,8 @@ def test_a_model_with_more_repetitions_does_not_count_more(monkeypatch):
 def test_prefix_sharing_is_counted_against_separate_runs(collection):
     matrix, folder = collection
     saved = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["by_model"][LITE]["prefix_sharing"]
-    # Per tree: 9 turns of 5 requests. Alone, the 5 leaves need 4 + 4 + 5 + 4 + 4 turns.
-    assert (saved["trees"], saved["requests"], saved["requests_without_sharing"]) == (2, 90, 210)
+    # Per tree: 10 turns of 5 requests. Alone, the 6 leaves need 5 turns for the exception and 4 for each other.
+    assert (saved["trees"], saved["requests"], saved["requests_without_sharing"]) == (2, 100, 250)
 
 
 def test_an_episode_costs_less_with_a_shared_past(collection):
