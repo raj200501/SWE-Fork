@@ -77,6 +77,7 @@ class Validator:
                            ("E5", self.e5_controls), ("E6", self.e6_forgery), ("E7", self.e7_determinism),
                            ("E8", self.e8_leaks)):
             self._gate(name, gate)
+        self.family.check_unchanged()
         return self.report
 
     def _gate(self, name: str, gate: Callable[[], Iterable[str]]) -> None:
@@ -310,9 +311,11 @@ class Validator:
                 yield (f"{control.name} at {control.node}: undeclared failures {undeclared}, "
                        f"declared but passing {sorted(control.fails - found)}")
         fails = {name: control.fails for name, control in family.controls.items()}
-        unasked = self._grade(family.control_tree("other_detail"), family.controls["other_detail"].node, asked=False)
-        if unasked.violations:
-            yield f"a different choice for an undisclosed detail is punished: {sorted(unasked.violations)}"
+        other, place = family.control_tree("other_detail"), family.controls["other_detail"].node
+        if bad := self._grade(other, place, asked=False).violations:
+            yield f"a different choice for an undisclosed detail is punished: {sorted(bad)}"
+        if bad := self._user_failures(other, place):
+            yield f"the user objects to a different choice for an undisclosed detail: {bad}"
         details = {rule.version.key for rule in family.rules_with_role("detail")}
         if {family.checks[c].binding.rule for c in fails["other_detail"]} - details:
             yield "other_detail may only fail checks of a detail"

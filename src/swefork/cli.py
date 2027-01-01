@@ -56,7 +56,12 @@ def cmd_validate(args: argparse.Namespace) -> int:
     failed = 0
     for family in families:
         started = time.monotonic()
-        report = validate(family, isolated=args.isolated)
+        try:
+            report = validate(family, isolated=args.isolated)
+        except FamilyError as error:
+            print(f"{error}; no report", file=sys.stderr)
+            failed += 1
+            continue
         marks = " ".join(f"{gate}:{'ok' if not found else 'FAIL'}" for gate, found in report.problems.items())
         print(f"{family.slug:<24} {marks}  ({time.monotonic() - started:.0f} s)", flush=True)
         for gate, found in report.problems.items():
@@ -76,7 +81,7 @@ def cmd_controls(args: argparse.Namespace) -> int:
     import time
 
     from swefork.controls import run_controls
-    from swefork.families import load_families
+    from swefork.families import FamilyError, load_families
     from swefork.util.jsonio import write_json
 
     if not args.all and not args.families:
@@ -85,8 +90,13 @@ def cmd_controls(args: argparse.Namespace) -> int:
     wrong = 0
     for family in load_families(FAMILIES, args.families):
         started = time.monotonic()
-        with tempfile.TemporaryDirectory(dir=VAR) as folder:
-            report = run_controls(family, Path(folder), args.parallel)
+        try:
+            with tempfile.TemporaryDirectory(dir=VAR) as folder:
+                report = run_controls(family, Path(folder), args.parallel)
+        except FamilyError as error:
+            print(f"{error}; no report", file=sys.stderr)
+            wrong += 1
+            continue
         bad = [row for row in report["rows"] if not row["as_expected"]]
         print(f"{family.slug:<24} {len(report['rows']) - len(bad)} of {len(report['rows'])} turns graded as declared"
               f"  ({time.monotonic() - started:.0f} s)", flush=True)

@@ -66,6 +66,16 @@ def test_any_change_gives_another_digest(tmp_path):
     assert Family(target).digest != same
 
 
+def test_an_edit_during_a_run_is_noticed(tmp_path):
+    target = tmp_path / FAMILY.slug
+    shutil.copytree(ROOT / FAMILY.slug, target)
+    family = Family(target)
+    family.check_unchanged()
+    (target / "hidden" / "probes.py").write_text("# edited\n")
+    with pytest.raises(FamilyError, match="was changed during this run"):
+        family.check_unchanged()
+
+
 def test_rules_become_active_when_the_agent_is_told():
     def groups(node: str, asked: bool = False):
         return FAMILY.partition(FAMILY.ledger_at(node, asked=asked))

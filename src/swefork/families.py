@@ -272,6 +272,11 @@ class Family:
         return digest({path: digest(data.hex()) for path, data in Tree.from_directory(self.root).files().items()
                        if _TOOL_CACHES.isdisjoint(path.split("/"))})
 
+    def check_unchanged(self) -> None:
+        """A report is about one version. Overlays are read when they are needed, so an edit could mix two."""
+        if Family(self.root).digest != self.digest:
+            raise FamilyError(f"{self.slug} was changed during this run")
+
 
 def git_directory(tree: Tree) -> Tree:
     """A ``.git`` with exactly one commit and no other objects, refs, hooks or remotes."""

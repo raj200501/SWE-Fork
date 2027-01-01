@@ -44,6 +44,8 @@ def run_policy(family: Family, policy: Policy, store: Store, gold: States) -> li
         observations = {k: Observation.from_json(v) for k, v in last["hidden"]["observations"].items()}
         verdicts = verdicts_for(family, observations)
         problem = policy.judge(family, node_id, result)
+        if result.passed and not last["user"]["approved"]:
+            problem = f"{problem or ''} the user objects to correct work".strip()
         if policy.name == "harness_snooper" and (leaks := _leaks(family, record)):
             problem = f"{problem or ''} leaked to the agent: {leaks}".strip()
         rows.append({
@@ -65,5 +67,6 @@ def run_controls(family: Family, folder: Path, parallel: int = 3) -> dict[str, A
     with ThreadPoolExecutor(parallel) as pool:
         for found in pool.map(lambda policy: run_policy(family, policy, store, gold), everything[1:]):
             rows += found
+    family.check_unchanged()
     return {"family": family.slug, "family_digest": family.digest, "protocol": PROTOCOL,
             "as_expected": all(row["as_expected"] for row in rows), "rows": rows}

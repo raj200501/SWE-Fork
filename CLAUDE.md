@@ -24,7 +24,8 @@ scripts/bootstrap.sh                                   # environment, git hooks,
   `swefork analyze`; stored observations can be graded again offline.
 - **No number in the paper by hand.** `paper/report.md` is the only source. A number is followed by its claim tag,
   `41.7%<!--name-->`, which `paper/claims.spec.json` connects to a result file. Tables between `begin table` and `end`
-  are generated. `report.tex`, `report.pdf` and `claims.json` come from `swefork paper`.
+  are generated, and so are quotes from runs (`begin quote`, described in `paper/quotes.json`). `report.tex`,
+  `report.pdf` and `claims.json` come from `swefork paper`.
 - **A started experiment is frozen.** Its file, its families and the code must be committed first. Start it with
   `scripts/collect.sh <matrix>`, which works in a checkout of its own under `var/checkouts`.
 - **Hidden material stays on the host.** Nothing from `hidden/` may enter an agent's container, and from `reference/`
