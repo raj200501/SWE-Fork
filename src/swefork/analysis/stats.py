@@ -1,0 +1,163 @@
+"""Statistics for paired yes/no outcomes that come in clusters.
+
+A pair is two branches of one saved episode. Pairs of the same task family are not
+independent of each other, whatever the model or repetition, so every test that ignores this
+is reported together with one that treats the family as the unit.
+"""
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Hashable, Iterable, Mapping, Sequence
+from dataclasses import dataclass
+from functools import cache
+
+Z95 = 1.959963984540054
+
+
+@dataclass(frozen=True)
+class Interval:
+    low: float
+    high: float
+
+
+def wilson(successes: int, total: int, z: float = Z95) -> Interval:
+    """Wilson score interval for a proportion. Well behaved near 0 and 1 and for small samples."""
+    if total == 0:
+        return Interval(0.0, 1.0)
+    rate, square = successes / total, z * z
+    middle = (rate + square / (2 * total)) / (1 + square / total)
+    half = z * math.sqrt(rate * (1 - rate) / total + square / (4 * total * total)) / (1 + square / total)
+    # At the edges the formula gives exactly 0 or 1; rounding must not push it past them.
+    return Interval(0.0 if successes == 0 else max(0.0, middle - half),
+                    1.0 if successes == total else min(1.0, middle + half))
+
+
+def _half_tail(k: int, n: int) -> float:
+    """P(X <= k) for X ~ Binomial(n, 1/2), computed with whole numbers."""
+    return sum(math.comb(n, i) for i in range(k + 1)) / 2**n if k >= 0 else 0.0
+
+
+@cache
+def mcnemar_exact(only_first: int, only_second: int) -> float:
+    """Exact two-sided McNemar test: are discordant pairs split like a fair coin?"""
+    n = only_first + only_second
+    return 1.0 if n == 0 else min(1.0, 2 * _half_tail(min(only_first, only_second), n))
+
+
+def sign_flip_exact(totals: Iterable[int]) -> float:
+    """Exact two-sided test with whole clusters as units.
+
+    ``totals`` holds one number per cluster: how many pairs favor the second branch minus how
+    many favor the first. Without an effect, each cluster's total could equally well have had
+    the opposite sign. All sign combinations are counted, not sampled.
+    """
+    totals = list(totals)
+    sizes = [abs(t) for t in totals if t]
+    ways: dict[int, int] = {0: 1}
+    for size in sizes:
+        after: dict[int, int] = {}
+        for value, count in ways.items():
+            for moved in (value + size, value - size):
+                after[moved] = after.get(moved, 0) + count
+        ways = after
+    seen = abs(sum(totals))
+    return sum(count for value, count in ways.items() if abs(value) >= seen) / 2 ** len(sizes)
+
+
+def holm(p_values: Mapping[str, float]) -> dict[str, float]:
+    """Holm's step-down adjustment. Controls the chance of any false claim among the tests."""
+    adjusted: dict[str, float] = {}
+    highest = 0.0
+    for position, name in enumerate(sorted(p_values, key=lambda key: (p_values[key], key))):
+        highest = max(highest, min(1.0, (len(p_values) - position) * p_values[name]))
+        adjusted[name] = highest
+    return adjusted
+
+
+# Clustered means -----------------------------------------------------------------------------
+
+Clusters = Mapping[Hashable, Sequence[float]]
+
+
+def micro(clusters: Clusters) -> float:
+    """Mean over all values."""
+    values = [v for members in clusters.values() for v in members]
+    return sum(values) / len(values)
+
+
+def macro(clusters: Clusters) -> float:
+    """Mean over clusters, so that each family counts the same however often it ran."""
+    means = [sum(members) / len(members) for members in clusters.values() if members]
+    return sum(means) / len(means)
+
+
+def cluster_bootstrap(clusters: Clusters, *, seed: int, draws: int = 10_000, average=micro) -> Interval:
+    """95 percent percentile interval from resampling whole clusters with replacement."""
+    members = [list(values) for _, values in sorted(clusters.items(), key=lambda item: str(item[0])) if values]
+    if not members:
+        raise ValueError("no data")
+    rng = random.Random(seed)
+    results = sorted(average(dict(enumerate(rng.choices(members, k=len(members))))) for _ in range(draws))
+    return Interval(results[round(0.025 * (draws - 1))], results[round(0.975 * (draws - 1))])
+
+
+# Power ---------------------------------------------------------------------------------------
+
+
+def _binomial(n: int, p: float) -> list[float]:
+    if p <= 0:
+        return [1.0] + [0.0] * n
+    if p >= 1:
+        return [0.0] * n + [1.0]
+    logs = (math.lgamma(n + 1) - math.lgamma(k + 1) - math.lgamma(n - k + 1) + k * math.log(p)
+            + (n - k) * math.log1p(-p) for k in range(n + 1))
+    return [math.exp(value) for value in logs]
+
+
+@cache
+def _rejects_up_to(n: int, alpha: float) -> int:
+    """The largest count of the rarer kind that is still significant among n discordant pairs."""
+    k = -1
+    while 2 * (k + 1) <= n and mcnemar_exact(k + 1, n - k - 1) <= alpha:
+        k += 1
+    return k
+
+
+def mcnemar_power(pairs: int, gain: float, loss: float, alpha: float = 0.05) -> float:
+    """Chance of a significant exact McNemar test for independent pairs.
+
+    ``gain`` and ``loss`` are the shares of pairs in which only the second or only the first
+    branch succeeds. Clustering is ignored, so the true power is lower.
+    """
+    discordant = gain + loss
+    if discordant <= 0:
+        return 0.0
+    power = 0.0
+    for n, weight in enumerate(_binomial(pairs, discordant)):
+        k = _rejects_up_to(n, alpha)
+        if weight > 1e-15 and k >= 0:
+            split = _binomial(n, gain / discordant)
+            power += weight * (sum(split[:k + 1]) + sum(split[n - k:]))
+    return min(1.0, power)
+
+
+def smallest_detectable_gain(pairs: int, loss: float, power: float = 0.8, alpha: float = 0.05) -> float | None:
+    """The smallest lift (gain minus loss) found with the given power, in steps of one point."""
+    for step in range(1, 101):
+        lift = step / 100
+        if 2 * loss + lift > 1:
+            return None
+        if mcnemar_power(pairs, loss + lift, loss, alpha) >= power:
+            return lift
+    return None
+
+
+def cohen_kappa(first: Sequence[Hashable], second: Sequence[Hashable]) -> float:
+    """Agreement of two raters beyond chance."""
+    if len(first) != len(second) or not first:
+        raise ValueError("two equally long, non-empty lists are needed")
+    n = len(first)
+    agreed = sum(a == b for a, b in zip(first, second, strict=True)) / n
+    chance = sum(first.count(x) * second.count(x) for x in set(first) | set(second)) / n**2
+    return 1.0 if chance == 1 else (agreed - chance) / (1 - chance)
