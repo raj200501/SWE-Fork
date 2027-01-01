@@ -42,19 +42,36 @@ class Agent(Protocol):
         """The next model turn for this conversation."""
 
 
+def without_old_reasoning(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Drop the reasoning that came before the latest user message.
+
+    Gemma's model card: "Thoughts from previous model turns must not be added before the next
+    user turn begins", except within a chain of tool calls.
+    """
+    latest = max((i for i, item in enumerate(contents)
+                  if item["role"] == "user" and any("text" in part for part in item["parts"])), default=0)
+    return [item if i > latest or item["role"] == "user" else
+            {**item, "parts": [part for part in item["parts"] if not part.get("thought")]}
+            for i, item in enumerate(contents)]
+
+
 class GeminiAgent:
     def __init__(self, client: GeminiClient, model: str, thinking: str | None = None, *,
                  purpose: str = "live") -> None:
         self.client, self.model, self.thinking, self.purpose = client, model, thinking, purpose
+        self.drops_reasoning = model.startswith("gemma")
 
     def describe(self) -> dict[str, Any]:
         return {"kind": "gemini", "model": self.model, "thinking": self.thinking or "model default",
-                "system_prompt": SYSTEM_PROMPT, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS}
+                "system_prompt": SYSTEM_PROMPT, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS,
+                "history": "without reasoning of earlier turns" if self.drops_reasoning else "complete"}
 
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
         config: dict[str, Any] = {"maxOutputTokens": MAX_OUTPUT_TOKENS}
         if self.thinking:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking}
+        if self.drops_reasoning:
+            contents = without_old_reasoning(contents)
         body = {"systemInstruction": {"parts": [{"text": SYSTEM_PROMPT}]}, "contents": contents,
                 "tools": [{"functionDeclarations": DECLARATIONS}], "generationConfig": config}
         return self.client.generate(self.model, body, purpose=self.purpose, budget=budget, run_key=run_key)

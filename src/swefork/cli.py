@@ -123,7 +123,7 @@ def cmd_smoke(args: argparse.Namespace) -> int:
         return 2
     folder = VAR / "smoke" / args.label / args.model
     engine = TurnEngine(family, GeminiAgent(_client(), args.model, args.thinking, purpose="smoke"), Store(folder))
-    for node_id in args.turns or [node for node in NODES]:
+    for node_id in args.turns or list(NODES):
         out = folder / f"{node_id}.json"
         if out.exists():
             continue
