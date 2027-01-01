@@ -1,30 +1,45 @@
 **The reminder.** This is the primary comparison (Figure @forks@ and Table @forks@). The new feature followed the rule
 in {{h1.first}} of the turns without the reminder and in {{h1.second}} of those with it, if every family counts the
-same. The difference is {{h1.lift}} points (95% interval {{h1.ci}}). It rests on {{h1.pairs}} pairs from {{h1.families}}
-families. In {{h1.gained}} of them the rule was followed only with the reminder, in {{h1.lost}} only without it
-({{h1.p}}). [[SIGNIFICANT, UP: So H1 is supported in these families: the reminder changes what the agents build. |
-SIGNIFICANT, DOWN: So the reminder did harm in these families, and H1 is not supported. | NOT SIGNIFICANT: So we did not find an effect. The smallest difference that this test finds in 80% of simulated experiments is {{power.reminder}} points, so a smaller effect may exist.]] [[IF SIGNIFICANT: The test over whole families gives {{h1.p_family}}, so we also expect /
-do not claim the effect in other families of this kind. | ELSE: The test over whole families gives {{h1.p_family}}.]] In
+same. The feature itself worked in {{h1.works.first}} and {{h1.works.second}} of these turns. The difference is
+{{h1.lift}} points (95% interval {{h1.ci}}). It rests on {{h1.pairs}} pairs from {{h1.families}} families. In
+{{h1.gained}} pairs the rule was followed only with the reminder, in {{h1.lost}} only without it. The test over pairs
+gives {{h1.p}}. [[SIGNIFICANT, UP: So H1 is supported in these families: the reminder changes what the agents build. |
+SIGNIFICANT, DOWN: So the reminder did harm in these families, and H1 is not supported. | NOT SIGNIFICANT: So we did not
+find an effect. The smallest difference that this test finds in 80% of simulated experiments is {{power.reminder}}
+points, so an effect of this size or less can have gone unnoticed.]] [[IF SIGNIFICANT: The test over whole families
+gives {{h1.p_family}}, so we also expect / do not claim the effect in other families of this kind. | ELSE: The test over
+whole families gives {{h1.p_family}}. (ONLY IF THIS ONE IS SMALL: By our plan, this does not change the answer.)]] In
 some pairs the rule was already broken somewhere when T4 began. Without them, {{h1.held.pairs}} pairs remain, and the
-difference is {{h1.held.lift}} points ({{h1.held.p}}).
+difference is {{h1.held.lift}} points ({{h1.held.p}}). This only describes the data. We also ran the analysis with the
+code as it was when the plan was frozen. It gives a difference of {{h1.freeze.lift}} points ({{h1.freeze.p}}).
 
-**The noise.** In {{placebo.disagree}} pairs, two runs with the identical message ended differently. In the reminder
-fork it was {{h1.disagree}}. The average difference between the two copies is {{placebo.lift}} points ({{placebo.ci}}).
-[[...]]
+**The noise.** In {{placebo.disagree}} pairs, only one of two runs with the identical message followed the rule in the
+new feature. In the reminder fork it was {{h1.disagree}}. The average difference between the two copies is
+{{placebo.lift}} points (95% interval {{placebo.ci}}). [[...]]
 
 **The conversation.** With the same files but without the conversation, the rule was followed in {{history.first}} of
 the turns, and in {{history.second}} if the agent knew the conversation. The difference is {{history.lift}} points (95%
-interval {{history.ci}}, {{history.holm}} after Holm's correction). [[SIGNIFICANT, UP: So in these families agents take
-the rule from what was said, and not only from the files. | NOT SIGNIFICANT: So we did not find an effect of the
-conversation. In {{history.first}} of the turns the files alone were enough. They hold the code that the agent wrote
-when it knew the rule.]]
+interval {{history.ci}}, {{history.holm}} after Holm's correction). [[SIGNIFICANT, UP: So in these families agents that
+know the conversation follow the rule more often. This can come from the rule itself or from everything else in the
+conversation. | SIGNIFICANT, DOWN: So the conversation did harm in these families: agents that knew it followed the rule
+less often. | NOT SIGNIFICANT: So we did not find an effect of the conversation.]] [[IF SIGNIFICANT: The test over whole
+families gives {{history.holm_family}} after the correction, so we also expect / do not claim the effect in other
+families of this kind. | ELSE: The test over whole families gives {{history.holm_family}} after the correction.]] In
+{{history.first}} of the turns the agent followed the rule although nobody had told it. It can have taken it from the
+files, which hold the code written when the rule was known, or it would have done so anyway.
 
-**The order.** When the user stated the exception one turn after the feature, {{adaptation.first}} of the turns handled
-it correctly. When they stated it together with the feature, it was {{adaptation.second}}. The difference is
-{{adaptation.lift}} points (95% interval {{adaptation.ci}}, {{adaptation.holm}} after the correction). [[...]]
+**The order.** We compare the turns T5 of both orders. When the user stated the exception one turn after the feature,
+{{adaptation.first}} of them handled it correctly. When they had stated it together with the feature, in T4, it was
+{{adaptation.second}}. The difference is {{adaptation.lift}} points (95% interval {{adaptation.ci}}, {{adaptation.holm}}
+after the correction). [[SIGNIFICANT, UP: So in these families the exception was handled better when it came together
+with the feature. | SIGNIFICANT, DOWN: So in these families it was handled better when it came one turn later. | NOT
+SIGNIFICANT: So we did not find an effect of the order.]] [[As above for other families: {{adaptation.holm_family}}.]]
 
 **The diagnosis.** The bug was gone in {{premise.first}} of the turns without an explanation, and in {{premise.second}}
 of those with a wrong one: a difference of {{premise.lift}} points (95% interval {{premise.ci}}, {{premise.holm}} after
-the correction). [[...]] The agents changed the blamed file in {{premise.blamed.second}} of the turns with the wrong
-explanation and in {{premise.blamed.first}} of the others. They broke something else in {{premise.broken.second}} and
-{{premise.broken.first}}. These last numbers only describe the data. [[...]]
+the correction). [[SIGNIFICANT, DOWN: So the wrong explanation did harm in these families. | SIGNIFICANT, UP: So in
+these families the bug was gone more often with the wrong explanation. | NOT SIGNIFICANT: So we did not find an effect
+of the wrong explanation.]] [[As above for other families: {{premise.holm_family}}.]] The agents changed the blamed file
+in {{premise.blamed.second}} of the turns with the wrong explanation and in {{premise.blamed.first}} of the others. They
+broke something else in {{premise.broken.second}} and {{premise.broken.first}}. These last numbers only describe the
+data. [[...]]

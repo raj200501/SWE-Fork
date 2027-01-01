@@ -3,10 +3,12 @@ scored turns, and the five others {{collected.small}}. [[How far: every main mod
 every family, the Gemma models have … | what is missing.]] [[The service always answered with the version that we had
 asked for, and no version changed during this time.]]
 
-**The second look.** {{look.checks}} checks had rejected at least one submission, and each was judged once more on one
-of them (Section 6). In {{look.wrong}} cases the judges found that the work was wrong, [[in {{look.unfair}} that the
-check was unfair, in {{look.misleading}} that a message was misleading, and in {{look.unsure}} they were unsure]]. The
-simulated user had objected to work without a failed check in {{look.objections}} cases [[...]]. Of {{look.accepted}}
-submissions in which no check had failed, {{look.right}} were right for the judges as well. {{look.other}} had another
-fault that our checks do not look for, and {{look.broken}} broke the rule. [[So no family is left out. | So
-{{look.left_out}} families are left out: …. All numbers below are without them. With all families, …]]
+**The second look.** The judges looked at {{look.checks}} cases in which a check had rejected a submission. Every check
+that had rejected one is among them at least once (Section 6). In {{look.wrong}} cases they found that the work was
+wrong, [[in {{look.unfair}} that the check was unfair, in {{look.misleading}} that a message was misleading, and in
+{{look.unsure}} they were unsure]]. The judges also looked at {{look.objections}} objections of the simulated user to
+work without a failed check [[...]]. Of {{look.accepted}} submissions in which no check had failed, {{look.right}} were
+right for the judges as well. {{look.other}} had another fault that our checks do not look for, and {{look.broken}}
+broke the rule. [[So no family is left out. | So {{look.left_out}} families are left out: …. All numbers below are
+without them, except in Table @completion@ and Table @service@, which count everything that was played. With all
+families, …]]

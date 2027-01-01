@@ -1,1 +1,1 @@
-Table @turns@ follows all faults through the episode. [[...]]
+Table @turns@ shows for each turn how often everything was right. [[...]]

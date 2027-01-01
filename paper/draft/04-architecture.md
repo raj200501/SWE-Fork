@@ -10,7 +10,8 @@ needs, and the host passes files between them.
 **Figure @architecture@.** The agent works in one container per turn, every probe runs in a container of its own, and the judge stays on the host. The simulated user sees what a user would see. The ledger decides what may be graded.
 
 **The agent** has one container per turn, restored from the saved state. It has six tools: `read_file`, `write_file`,
-`edit_file`, `run_bash`, `ask_user` and `submit_stage`. The container has no network, no special system rights and a
+`edit_file`, `run_bash`, `ask_user` and `submit_stage`. If it answers without using one, the program asks it once to
+submit or to go on, and a second such answer ends the turn. The container has no network, no special system rights and a
 read-only system. Memory, processors, processes, disk space and time per command are limited. It holds the repository
 with one commit, some uncommitted work of the user, and the tests that the repository would really have. Files persist
 from turn to turn, also in the home folder and in `/tmp`; running processes do not.
@@ -34,26 +35,29 @@ rule yet, they say that they will look at the result.
 **The verifier** has two halves. A *probe* is a small program that calls the submitted code with data of its own and
 returns what it saw. Each probe runs in a new container without a network, on its own copy of the files, with its own
 home and temporary folder and its own limits. The *judge* compares these observations with the expected values. It runs
-on the host, and neither the expected values nor the comparison ever enter a container. Observations are stored, so
-every attempt can be graded again without running any code.
+on the host, and the list of expected values never enters a container. A few probes compare something themselves, for
+example whether a signature fits, and report only the outcome. Observations are stored, so every attempt can be graded
+again without running any code.
 
 ### 4.2 Saved States and Forks
 
 At the end of a turn, all processes of the agent are stopped and its files are read as one archive. The archive is taken
-apart in memory and put together again with fixed owners, times and order. So equal content gives the same hash, and two
-states with the same files are stored once. Links that lead out of the workspace are dropped, files with several names
-keep all of them, and compiled Python files are removed, because a planted one could run in place of the source. The
-state also has the complete conversation. This includes the unreadable strings in which the service returns the model's
-reasoning, and which it wants back unchanged.
+apart in memory and put together again with fixed owners, times and order. So equal content gives the same hash, and if
+two states have the same files, these files are stored once. Links that lead out of their own folder are dropped, files
+with several names keep all of them, and compiled Python files are removed, because a planted one could run in place of
+the source. The state also has the complete conversation. This includes the model's reasoning. Gemini models return it
+as unreadable strings, which the service wants back unchanged, and Gemma models as plain text.
 
 Forking is then nothing special: two turns name the same saved state as their parent. The trunk of a tree is paid for
 once, however many branches follow. Sharing also pairs the branches exactly, which a second run of the trunk would not.
 Every turn starts from a saved state, also those of the trunk. So no branch differs from another one because it was
-restored. What the agent loses between any two turns are its running processes. We have not tested whether it would act
-differently in one container that runs from the first turn to the last.
+restored, unless a quota or an outage interrupted one of them in the middle (Section 6). Between any two turns, the
+agent loses its running processes and the links and compiled files named above. A Gemma model also no longer sees its
+earlier tool calls (Section 6). We have not tested whether it would act differently in one container that runs from the
+first turn to the last.
 
 Every turn has a key. It is the hash of the name of the experiment, the version of the protocol, the content of the
-task, the turn with its branch, the number of the repetition, the settings of the agent, the limits and the saved state
+task, the turn with its branch, the number of the repetition, the model and its settings, the limits and the saved state
 from which the turn starts. Every result is written once, together with its key, and never changed.
 
 ### 4.3 Threats and How We Test the Defenses
@@ -69,17 +73,19 @@ functions.
 | :--- | :--- | :--- |
 | The agent finds hidden checks, later versions of the repository or the host | Nothing is mounted from the host; the history has one commit; no secrets or telling names in the environment | Gate E8 searches a real container of every family; a scripted agent does the same |
 | The agent, or its code while it is probed, reaches the network | Neither container has one | Container tests for both, gate E8 for the agent |
-| Submitted code finds the expected answer while it is probed | A probe's container has the submitted files and the probe with its inputs, nothing else of ours | Container test that lists the environment and the work folder |
+| Submitted code finds the expected answer while it is probed | A probe's container has the submitted files, the program that runs the probe, and one file with all hidden probes of the family and their inputs, but not the list of expected values | Container test that lists the environment and the work folder |
 | Submitted code writes a report of its own | A report counts only with a random mark, and the program that writes it keeps its memory and its output closed to the submitted code | Container tests that forge reports and look for the mark |
 | Submitted code stops the program that watches it, so that a bad grade gets lost | The probe is repeated and the machinery is tested; if the machinery works, the failure is the agent's | Container test |
 | Objects that claim to be equal to everything | Values are reduced to plain data with the methods of the basic types | Container test |
 | One probe changes what the next one sees | One container per probe | Container test |
-| A constant or an error satisfies a rule | No answer that is always the same may pass all checks of a rule | Gate E6; two scripted agents |
-| A lost answer counts as a pass, or silently as a failure | Every missing answer has a named cause and is never a pass | Container tests |
-| Endless output, huge files, links out of the workspace | Output is cut while it streams; sizes are limited; archives are never unpacked on the host | Container and unit tests |
-| A probe's answer changes from run to run | Every probe runs twice; if a check that counts comes out differently, the turn is not scored | Gate E7, and in every live turn |
+| A constant or an error satisfies a rule | None of a list of simple answers (true, nothing, an empty list, common errors) may pass all checks of a rule if it is always given | Gate E6; two scripted agents |
+| A lost answer counts as a pass, or silently as a failure | Every missing answer has a named cause and never makes a check pass | Container tests |
+| Endless output, huge files, links out of the workspace | Output is cut while it streams; sizes are limited; while a turn is played and graded, the host reads archives only in memory | Container and unit tests |
+| A probe's answer changes from run to run | In a live turn every hidden probe runs twice; if a check that counts comes out differently, the turn is not scored | Gate E7, and in every live turn |
 | The simulated user reacts to a hidden grade | The user's part of the program has no access to grades | Unit test |
 
-These defenses have a limit. Submitted code runs in the same process as the probe that calls it. So it decides what this
-one probe reports, for example by returning a wrong value on purpose. But it cannot learn which value would be right,
-and it cannot reach any other probe.
+These defenses have limits. Submitted code runs in the same process as the probe that calls it. So it decides what this
+one probe reports, for example by returning a wrong value on purpose. It can also read the other probes of the family.
+But it cannot change what they report, and the list of right values is not there. Another limit concerns behavior that
+an exception has replaced. Its checks have to fail, so if such a probe crashes or runs out of time, the old behavior
+counts as gone. In the experiment, this was so in {{silent.gone}} turns in which the old behavior counted as gone.

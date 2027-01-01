@@ -12,9 +12,9 @@ numbers = {}
 for kind in ("Table", "Figure"):
     for i, name in enumerate(re.findall(rf"^\*\*{kind} @([\w-]+)@\.\*\*", text, re.M), 1): numbers[kind, name] = i
 def number(m):
-    kind, space, name = m[1], m[2], m[3]
+    kind, name = m[1], m[3]
     if (kind, name) not in numbers: print("no such", kind, name, file=sys.stderr); return m[0]
-    return ("\n" if "\n" in space else "") + f"{kind} {numbers[kind, name]}"  # "Table 7" stays on one line.
+    return f"{kind} {numbers[kind, name]}"  # On one line, also if the source has a line break there.
 text = re.sub(r"\b(Table|Figure)(\s+)@([\w-]+)@", number, text)
 left = sorted(set(re.findall(r"@[\w-]+@", text)))
 if left: print("left over:", left, file=sys.stderr)

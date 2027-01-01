@@ -18,7 +18,7 @@ CAPABILITIES
 
 **Figure @capabilities@.** The four capabilities, by model, with 95% intervals. Models in gray are exploratory and continue the reference past (Section 6).
 
-**Table @capabilities@.** The four capabilities, by model. Only first submissions count. A dash means that the model did not play this turn itself. The last column is about the same turns as Reuse: all checks of the new feature itself pass, and the standing rule is broken in it. The small addition that the same message asks for does not count here. This is no ranking. The models have different pasts and do not all see the same part of them, and we do not test differences between models. † marks exploratory models.
+**Table @capabilities@.** The four capabilities, by model. Only first submissions count, and every scored turn counts the same. In Table @forks@ every family counts the same and only pairs count, so the shares there can differ. A dash means that the model did not play this turn itself. The last column is about the same turns as Reuse: all checks of the new feature itself pass, and the standing rule is broken in it. The small addition that the same message asks for does not count here. This is no ranking. The models have different pasts and do not all see the same part of them, and we do not test differences between models. † marks exploratory models.
 
 <!-- begin table capabilities -->
 <!-- end -->
@@ -36,9 +36,9 @@ FORKS
 
 ![Difference between the two branches of each fork](figures/forks.png)
 
-**Figure @forks@.** Difference between the two branches of each fork, in percentage points, with the 95% intervals of the test over families. A value above zero means that the branch named first in the heading did better.
+**Figure @forks@.** Difference between the two branches of each fork, in percentage points, with the 95% intervals of the test over families. Each heading names the second branch, minus the first. A value above zero means that the second branch did better. The numbers on the right count pairs. The exploratory models are only in Table @forks@.
 
-**Table @forks@.** Every comparison of two branches with the same past. Each heading names the second branch, minus the first. "First" and "Second" are the mean shares in these branches, with equal weight for every family, and "Lift" is the difference. "Gained / lost" counts pairs in which only the second or only the first branch succeeded. The first p-value speaks about these families, the second one and the interval about other families of this kind. So an interval can include zero although the first p-value is small. If no family differs, lift and interval are zero, which is not certainty. The p-values are not corrected for the number of comparisons. Only the reminder, for all main models together, is the primary test. The secondary tests are judged by the corrected values in the text. All other rows only describe the data, and among so many some p-values are small by chance. † marks exploratory models.
+**Table @forks@.** Every comparison of two branches with the same past. Each heading names the second branch, minus the first. "First" and "Second" are the mean shares in these branches, with equal weight for every family, and "Lift" is the difference. "Gained / lost" counts pairs in which only the second or only the first branch succeeded. The first p-value speaks about these families, the second one and the interval about other families of this kind. So an interval can include zero although the first p-value is small. If all families show the same difference, the interval has no width, which is not certainty. With five families or fewer it goes from −100 to +100 points, because then the test over families can reject nothing. The p-values are not corrected for the number of comparisons. Only the reminder, for all main models together, is the primary test. The secondary tests are judged by the corrected values in the text. All other rows only describe the data, and among so many some p-values are small by chance. † marks exploratory models.
 
 <!-- begin table forks -->
 <!-- end -->
@@ -49,7 +49,7 @@ APPROVALS
 
 GRADERS
 
-**Table @graders@.** Simpler graders compared with ours, on scripted agents, where the truth is known, and on the live turns.
+**Table @graders@.** Simpler graders compared with ours, on scripted agents, where the truth is known, and on the live turns of all nine models, without the new conversation.
 
 <!-- begin table graders -->
 <!-- end -->
@@ -58,7 +58,7 @@ GRADERS
 
 FAILURES
 
-**Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways. The new conversation is left out, because nobody has stated the rule there.
+**Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways, and a fault that stays in the files counts again in every later turn. "Existing code" includes the unfinished work of the user. "Broke what worked" compares with the end of the turn before, so it is always zero in T1. The new conversation is left out, because nobody has stated the rule there.
 
 <!-- begin table failures -->
 <!-- end -->
@@ -69,7 +69,7 @@ EFFORT
 
 ![Share of T4 turns without a new error against effort](figures/effort.png)
 
-**Figure @effort@.** Share of T4 turns in which nothing is wrong except what was already wrong before, against the requests, the seconds of model time and the list price of such a turn (medians). Models in gray continue the reference past and cannot be compared with the others. Models with fewer than 20 such turns are not shown. Gemma has no list price, so it is missing on the right.
+**Figure @effort@.** Share of T4 turns without the reminder in which nothing is wrong except what was already wrong before, against the requests, the seconds of model time and the list price of such a turn (medians). Models in gray continue the reference past and cannot be compared with the others. Models with fewer than 20 such turns are not shown. Gemma has no list price, so it is missing on the right.
 
 **Table @effort@.** Median effort for one turn, by model. List prices are what the same tokens would cost in the paid tier. Gemma has no paid tier. The main models played all turns, and the exploratory ones (†) only T4, so the two groups cannot be compared.
 
@@ -78,7 +78,7 @@ EFFORT
 
 SERVICE
 
-**Table @service@.** Requests to the service, by model, during the whole experiment. † marks exploratory models.
+**Table @service@.** Requests to the service, by model, during the whole experiment. *Billed* is not measured: answers do not say what is billed, and a project on the free tier gets no bill (Section 6). Gemma has no list price. † marks exploratory models.
 
 <!-- begin table service -->
 <!-- end -->

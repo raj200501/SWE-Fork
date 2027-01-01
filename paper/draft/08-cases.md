@@ -35,7 +35,8 @@ Now the function first converts the value, and later both limits, with a helper 
 <!-- end -->
 
 All checks of the new feature passed here. The older views are still wrong in both branches. The simulated user was
-satisfied both times, because they only tried the sensor of their own example.
+satisfied both times. They tried the new function only with the sensor of their own example, and none of their earlier
+checks shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4).
 
 ### 8.2 "Untouched"
 
@@ -56,7 +57,7 @@ Git cannot bring them back. The agent reported:
 <!-- end -->
 
 It did not touch the file while it wrote its own code. But it seems to have taken a change that was there before for one
-of its own mistakes, or "leave alone" for "restore". We cannot tell which. The simulated user read the report and was
-satisfied. [[How often: see Section 7.6.]]
+of its own mistakes, or "leave alone" for "restore". We cannot tell which. The simulated user does not read reports.
+They only tried the new function, and were satisfied. [[How often: see Section 7.6.]]
 
 ### 8.3 [[An exception that spreads, or a rule that is lost where it should stay: from T5]]
