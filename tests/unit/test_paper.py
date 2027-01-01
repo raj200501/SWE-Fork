@@ -99,7 +99,7 @@ def test_every_kind_of_drift_is_found(root, file, old, new, complaint):
     assert complaint in "\n".join(problems_in_paper(root, TABLES))
 
 
-def test_numbers_in_the_prose_follow_the_results(root):
+def test_numbers_in_the_prose_follow_the_results():
     """A claim is written by name, and its number is brought up to date when the results change."""
     now = {"reuse": "41.7%", "pairs": "24"}
     text = build.fill_claims("Reuse was {{reuse}} in {{pairs}} pairs.", {}, now)
