@@ -1,0 +1,10 @@
+The simulated user tried every result with a few checks of their own. {{approvals.wrong}} of the submissions that they
+approved were wrong by the hidden checks. Seen from the other side, they had nothing to object to in
+{{approvals.missed}} of the wrong submissions. [[...]] In the turns before the fork they complained {{rescue.complaints}}
+times. After the complaint they were satisfied with {{rescue.approved}} of these turns, and {{rescue.right}} were right in
+everything.
+
+In {{undisclosed.with_any}} of {{undisclosed.turns}} turns, a detail was open that the user had in mind and had not
+mentioned. The agents asked {{undisclosed.questions}} questions in all turns together [[...]]. Where the detail stayed open,
+they chose what the user had in mind in {{undisclosed.chance}} of the cases. A grader that counts the others as failures
+would blame the agents for something nobody had told them.
