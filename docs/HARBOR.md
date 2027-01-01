@@ -50,9 +50,9 @@ None of the results we report come from Harbor. Results from the two are not com
 | New conversation | One branch starts turn 4 without the conversation so far | Not exported, because a task is one conversation |
 | User | Answers questions and complains once if something visible is wrong | Only the fixed messages. The sentence in T2 that describes the symptom is left out, because it is not true for every agent |
 | Undisclosed details | Count only after the agent asked and was told | Never count |
-| Expected values | Never enter a container | Are in the verifier container, readable only by root. Submitted code runs there as another user |
+| List of expected values | Never enters a container | Are in the verifier container, readable only by root. Submitted code runs there as another user |
 | Probes | One container each | One process each, one after another, in one container |
 | Keep | Compares with the turn before | Not available, because a step does not see earlier grades. `reward` of T3 still includes every rule in force |
 | Adapt | Leaves out what was already broken at the end of T3 | Counts it, because a step does not see earlier grades |
 | Network | None | None but the hosts you allow. An agent that runs inside the container needs its model API |
-| Repetition of unstable grades | Failing probes run twice | No |
+| Repetition of probes | Every hidden probe runs twice on the work of a live model, to find grades that are not stable | No |

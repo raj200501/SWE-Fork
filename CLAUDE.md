@@ -32,7 +32,8 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 - **A started experiment is frozen.** Its file, its families and the code must be committed first. Start it with
   `scripts/collect.sh <matrix>`, which works in a checkout of its own under `var/checkouts`.
 - **Hidden material stays on the host.** Nothing from `hidden/` may enter an agent's container, and from `reference/`
-  only turns that a script has already played for it ("past": "reference"). Expected values may not enter any container.
+  only turns that a script has already played for it ("past": "reference"). `checks.json` with the expected
+  values may not enter any container, and a probe should report what it saw instead of judging it.
 - If you change how a turn is played or what is said, raise `PROTOCOL` in `src/swefork/engine.py`.
 
 ## Design in one paragraph

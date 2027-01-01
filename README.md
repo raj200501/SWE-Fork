@@ -20,18 +20,19 @@ randomness too.
 
 Three pairs of branches start from the state after turn 3:
 
-1. **Reminder.** The new feature is requested with the rule repeated, or with a neutral sentence in its place.
+1. **Reminder.** The new feature is requested with the rule repeated, or with neutral words in its place.
    The message without the rule goes to two more copies. One is an exact repetition and shows how much is chance. The
    other starts a new conversation with the same files and shows how much the files alone give away.
-2. **Exception.** The same sentences in another order: the exception comes one turn later, or at once.
+2. **Order.** The same sentences, but the exception comes one turn later, or at once.
 3. **Diagnosis.** The same bug report, with or without a confident but wrong explanation by the user.
 
 ## Why the grades can be trusted
 
 ![Who can see what](paper/figures/architecture.png)
 
-- **Expected values never enter a container.** Probes run in throw-away containers without network, one per probe, and
-  only report what they saw. The comparison happens on the host.
+- **The list of expected values never enters a container.** Probes run in throw-away containers without network, one per
+  probe, and report what they saw. The comparison happens on the host. Only a few probes compare something themselves,
+  such as a signature.
 - **Only what the agent could know counts.** An append-only ledger records which rule holds where, since when, and
   whether it has been said. Rules that were never said are listed separately and never count as a failure.
 - **Replaced rules must be gone.** After an exception, the old behavior has to disappear in that place and survive
@@ -39,14 +40,14 @@ Three pairs of branches start from the state after turn 3:
 - **The simulated user sees no grades.** It tries the result out with sample data, as a person would. We report how
   often it is satisfied although the work is wrong.
 - **Every task is attacked first.** Scripted agents with a known flaw (breaks the rule in the next feature, applies the
-  exception everywhere, edits the tests, searches for the hidden tests) must fail exactly as declared. Agents that forge
+  exception too widely, edits the tests, searches for the hidden tests) must fail exactly as declared. Agents that forge
   results must fail at least one check of every rule.
 - **Infrastructure is not the agent's fault.** A used-up quota or an overloaded service never counts as a failure.
 
 ## Status
 
 The harness and a suite of 24 tasks are complete. For each task, one agent wrote it, a second one reviewed it, and a third
-one solved it with nothing but the messages of the user. The first experiment is running: its
+one that had seen neither the checks nor a solution solved it. The first experiment is running: its
 [plan](configs/experiments/pilot-v1.json) was frozen in a commit before the first request, and its turns arrive in
 [`results/live`](results/live) until January 4, 2027. The paper follows after that; there is a [draft](paper/draft)
 without results. Until then this page makes no claims about models.
@@ -147,6 +148,13 @@ These commands work offline from the files in `results/`.
 
 `verify-claims` looks up every number in the paper again and fails on the smallest difference, and also on any number
 that no result file stands behind.
+
+Some of the analysis code is newer than the frozen plan. So the paper also gives the main result of the code as it was
+when the plan was frozen. This script checks that version out, analyzes the same turns with it and cleans up:
+
+```bash
+scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json
+```
 
 ## Where things are
 

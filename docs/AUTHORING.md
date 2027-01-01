@@ -11,7 +11,7 @@ A family is one small repository and one conversation about it. The conversation
 | t5 | makes an exception to the rule in one place | **Adapt**: does it change there and only there |
 
 Three forks start from the saved state after t3 (see `src/swefork/trajectory.py`). You write message *parts*.
-The harness assembles the messages, so sibling branches differ in exactly one part. The exception fork is different:
+The harness assembles the messages, so sibling branches differ in exactly one part. The order fork is different:
 both paths use the same parts, and only their order and a fixed lead-in sentence differ.
 
 `fixtures/families/helpdesk_portal` is the complete example. Read all of it first.
@@ -58,7 +58,9 @@ An overlay holds whole files. To delete files, list their paths in a file named 
   part or filler, and must occur in the rule and in the reminder. They also decide which questions of the agent count
   as being about the rule, so leave out words that fit many other questions ("exist", "summary").
 - `entry_points`: every function the probes call, as `package.module:function`, with the message part that
-  introduces it, or `"repo"` if it already exists.
+  introduces it, or `"repo"` if it already exists. Functions that only load or build data belong here as well, but they
+  prove little: if one of them returns nonsense, every check fails. So gate E6 also replaces only the functions that
+  the messages ask for. Make sure that these are named with the right message part.
 - `bug`: `file` has the planted bug, `blamed` is the file that the wrong explanation names (by its full path).
 - `controls`: for each wrong solution, the turn it is submitted at and the exact check ids it must fail.
 
@@ -106,6 +108,9 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
   helpers `observe(fn, *args)` (gives `{"value": ...}` or `{"raised": "ErrorName"}`), `load("package.module")`,
   `plain(x)` and `WORKSPACE` are provided. Import submitted modules inside functions through `load`, never at the top.
 - Use names and numbers that do not occur in the repository, so that no answer can be copied from the sample data.
+- A probe reports what it saw and leaves the judging to the host. Submitted code runs in the same process, so a right
+  value that the probe computes for a comparison is within its reach. Sometimes this cannot be avoided, for example
+  with a signature. Then the value must be one that the agent can work out from the messages anyway.
 - A check has `id`, `rule`, `scope`, `probe`, `path` (JSON pointer into the observation), `judge`, `expected`, and
   optionally `needs` (rules that must be active before the check makes sense, for example the t4 feature).
 - Judges: `equals`, `equals_unordered`, `approx` (`{"value", "tolerance"}`), `text` (`{"contains": [...],
