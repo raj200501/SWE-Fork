@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from swefork.families import Family
 from swefork.judges import Verdict, judge_all
-from swefork.ledger import CellStatus, Ledger
+from swefork.ledger import Ledger
 from swefork.sandbox.tree import Tree
 from swefork.sandbox.verifier import Observation, observe
 from swefork.trajectory import path_to
@@ -95,9 +95,3 @@ def passes_under(grader: str, family: Family, ledger: Ledger, node: str, verdict
     if grader == "ledger_scoped":
         return grade(family, ledger, verdicts).passed
     return all(verdicts[check].passed for check in GRADERS[grader](family, ledger, node))
-
-
-def first_disclosed(ledger: Ledger, rule: str) -> str | None:
-    turns = [cell.disclosed_turn for (key, _), cell in ledger.cells.items()
-             if key == rule and cell.status is not CellStatus.PLANNED]
-    return turns[0] if turns else None

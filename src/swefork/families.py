@@ -138,7 +138,9 @@ class Family:
         for control in self.controls.values():
             if control.node not in NODES or not control.fails or control.fails - set(self.checks):
                 problems.append(f"control {control.name}: unknown node or checks, or nothing declared to fail")
-        if not set(self.exception.version.scopes) <= set(self.transfer_scopes) <= set(self.standing.version.scopes):
+        inner, outer = ({scope for rule in self.rules_with_role(role) for scope in rule.version.scopes}
+                        for role in ("exception", "standing"))
+        if not inner <= set(self.transfer_scopes) <= outer:
             problems.append("exception scopes, transfer_scopes and standing scopes must be nested in this order")
         for name in OVERLAYS:
             if not (self.root / "reference" / name).is_dir():
