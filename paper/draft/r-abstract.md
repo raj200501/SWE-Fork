@@ -7,7 +7,8 @@ agent applies a correction everywhere (Fix), keeps what worked (Keep), carries t
 limits an exception to its place (Adapt). The list of expected values never enters a container, and an agent is graded
 only on what the repository did before and on rules that it was told and that are still in force. Scripted agents with
 known behavior were graded as expected in {{controls.as_declared}} turns. A grader that runs the final tests after every
-turn would have rejected {{controls.final_only.rejected}} of their correct turns.
+turn would have rejected {{controls.final_only.rejected}} of their correct turns, because it demands features that
+nobody has asked for yet.
 
 In an experiment that was planned before its first request, four free models played {{h1.pairs}} pairs of branches with
 and without a reminder of the rule. With the reminder, the new feature followed the rule in {{h1.second}} of the turns,

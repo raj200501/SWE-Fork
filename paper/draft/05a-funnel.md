@@ -57,8 +57,8 @@ exceptions), but readers of the same kind can share a mistake. The patterns are 
 that. Its intervals are wide. The upper limits for rules, exceptions and changes of mind say little, because one missed
 message stands for many others. The funnel counts marks as they are, without this correction. The readers also looked
 for later work that falls under the rule, because only then is there something to reuse. Among the conversations in
-which the last of the three readers, judging alone, confirmed the rule, they found it in {{audit.reuse_agentlogs}} in
-AgentLogs and in {{audit.reuse_dataclaw}} in DataClaw.
+which the last of the three readers, judging alone, confirmed the rule, such later work was found in
+{{audit.reuse_agentlogs}} in AgentLogs and in {{audit.reuse_dataclaw}} in DataClaw.
 
 We draw two conclusions. The situation of T4 is real: people state lasting rules, and later work can fall under them.
 Whether they then make an exception to such a rule, as in T5, we did not check. And conversations with the whole pattern

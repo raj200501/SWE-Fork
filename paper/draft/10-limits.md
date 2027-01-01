@@ -6,8 +6,8 @@
 agent does with a clear rule in a small repository. They do not show how often this situation occurs at work, or what
 happens in a repository with a million lines. The feature of T4 was chosen so that a direct way to build it breaks the
 rule, and only one turn lies between the rule and this feature. So our shares describe how agents deal with this one
-kind of case. At work, much more can lie in between. We did not build them from real conversations. Section 5.1 says how
-rarely we found all parts of such a task there.
+kind of case. At work, much more can lie in between. Section 5.1 says how rarely we found all parts of such a task in
+real conversations.
 
 **AI agents wrote this.** Coding agents wrote the harness, the task families and this text under the direction of one
 person, and other agents reviewed them. We did what we could to make that checkable: gates that run code, a solve of

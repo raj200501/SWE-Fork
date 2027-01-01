@@ -29,19 +29,19 @@ with the same tests at the end. Most of these requests only add something. There
 **Forks.** [SWE-Shift](#ref-swe_shift) restores the saved state of a coding agent twice and gives one copy an update.
 Each copy is graded under the conditions in which it ends. In one of its controls, the same change happens in both runs,
 and only in one of them the agent is told that something has changed. [Replace or Append?](#ref-replace_or_append) forks
-coding conversations to find out how a harness should store an instruction that has been replaced. In
-{{rw.replace.pairs}} pairs it also varies how the user words the update, which comes close to our reminder fork. One of
-its variants even repeats the current instruction before every step. But there is no second copy with the same message
-that would show what chance does. In [OPRD](#ref-oprd), the reminder comes from the harness, the program around the
-model, and not from the user. In whole runs from the start, such reminders raised the share of solved tasks a little.
-Where the same saved state was continued, only the next action was judged. [Continuation
-Audits](#ref-continuation_audits) continues recorded coding sessions with and without one explicit rule. There the rule
-stands in a file, no code is run, and another model played the past. In {{rw.cave.tasks}} tasks of [CAVE](#ref-cave), an
-agent builds something itself and is then blamed for it although it is correct. Depending on the model,
-{{rw.cave.same_low}} to {{rw.cave.same_high}} of the runs broke it in the same session, and {{rw.cave.new_low}} to
-{{rw.cave.new_high}} in a new one. For each of the three models it was less in the new one. In [Handoff
-Debt](#ref-handoff_debt), a second agent takes over the same files with or without a record of the earlier work, and the
-record mainly saved steps. We also continue the same files in a new conversation, to see what the old one adds.
+coding conversations to find out how a harness, the program around the model, should store an instruction that has been
+replaced. In {{rw.replace.pairs}} pairs it also varies how the user words the update, which comes close to our reminder
+fork. One of its variants even repeats the current instruction before every step. But there is no second copy with the
+same message that would show what chance does. In [OPRD](#ref-oprd), the reminder comes from the harness and not from
+the user. In whole runs from the start, such reminders raised the share of solved tasks a little. Where the same saved
+state was continued, only the next action was judged. [Continuation Audits](#ref-continuation_audits) continues recorded
+coding sessions with and without one explicit rule. There the rule stands in a file, no code is run, and another model
+played the past. In {{rw.cave.tasks}} tasks of [CAVE](#ref-cave), an agent builds something itself and is then blamed
+for it although it is correct. Depending on the model, {{rw.cave.same_low}} to {{rw.cave.same_high}} of the runs broke
+it in the same session, and {{rw.cave.new_low}} to {{rw.cave.new_high}} in a new one. For each of the three models it
+was less in the new one. In [Handoff Debt](#ref-handoff_debt), a second agent takes over the same files with or without
+a record of the earlier work, and the record mainly saved steps. We also continue the same files in a new conversation,
+to see what the old one adds.
 
 Outside of coding, [DIVERT](#ref-divert) and [InterventionBench](#ref-interventionbench) change the user's message after
 the fork, [Recovery or Repetition?](#ref-recovery_or_repetition) repeats a rule after it, and [Cleaning an Agent's
@@ -86,12 +86,12 @@ verdicts on finished code after a complaint without evidence.
 as we do. [PersonaCodeBench](#ref-personacodebench) records which requirements the user did not disclose and does not
 blame the agent for them. But its main result counts such a run as not passed. Before version {{rw.harbor.fixed}} of the
 [Harbor](#ref-harbor_packages) framework, tasks with several steps could leave the tests of one step readable in the
-next one, if the tests ran in the agent's own container. In the first evaluation of EvoCode-Bench, agents [read or ran
-them](#ref-evodev_card) in {{rw.evocode.leaked}} of {{rw.evocode.tasks}} tasks. Its authors reported this themselves and
-ran everything again. [Researchers in Berkeley](#ref-rdi_benchmarks_cont) got almost full scores on several benchmarks
-without solving the tasks. [SplitBench](#ref-splitbench) and [MirrorCode](#ref-mirrorcode) already keep expected values
-out of the reach of the agent, and [others](#ref-signed_rl_environments) test their graders with solutions that cheat.
-We combine these measures.
+next one, if the tests ran in the agent's own container. In the first evaluation of EvoCode-Bench (now EvoDev-Bench),
+agents [read or ran them](#ref-evodev_card) in {{rw.evocode.leaked}} of {{rw.evocode.tasks}} tasks. Its authors reported
+this themselves and ran everything again. [Researchers in Berkeley](#ref-rdi_benchmarks_cont) got almost full scores on
+several benchmarks without solving the tasks. [SplitBench](#ref-splitbench) and [MirrorCode](#ref-mirrorcode) already
+keep expected values out of the reach of the agent, and [others](#ref-signed_rl_environments) test their graders with
+solutions that cheat. We combine these measures.
 
 **What is different here.** We found no earlier coding study that continues the saved repository of a model's own
 episode, changes one sentence of the user's message, and repeats the identical message as a control. This statement is

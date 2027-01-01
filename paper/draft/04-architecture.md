@@ -21,9 +21,9 @@ noise and one source of cost, and no model on the user's side can drift from the
 requirement. After each submission the user tries the result with a few checks of their own, on the sample data that
 came with the repository. In T1 to T3 they complain at most once per turn, in prepared words, about what they can see.
 In T2 and T3 such a complaint can be about the standing rule, and then the agent has heard of it once more before the
-fork. After the fork the user never complains, so nothing repairs a mistake that we want to measure. The user's part of
-the program never receives a hidden check or a grade. When the user is satisfied and a hidden check still fails, we
-record the difference.
+fork. After the fork the user still tries every result, but an objection is only recorded and not said, so nothing
+repairs a mistake that we want to measure. The user's part of the program never receives a hidden check or a grade. When
+the user is satisfied and a hidden check still fails, we record the difference.
 
 The agent may ask questions. The user answers by keyword. Each task has one *detail* that the user would only mention if
 asked, such as the order of two entries that are otherwise equal. If the agent asks for it, the answer is logged as a
@@ -67,7 +67,7 @@ defense has a test that attacks it. Two attacks are also part of the scripted ag
 the complete system: one agent searches its container for hidden material, and others forge the results of public
 functions.
 
-**Table @threats@.** Threats to a correct grade, the defense, and the test that attacks it. The gates E6 to E8 are automatic checks that every task family has to pass (Section 5.3).
+**Table @threats@.** Threats to a correct grade, the defense, and the test that attacks it. The container tests are in `tests/docker`, the unit tests in `tests/unit`. The gates E6 to E8 are automatic checks that every task family has to pass (Section 5.3).
 
 | Threat | Defense | Tested by |
 | :--- | :--- | :--- |

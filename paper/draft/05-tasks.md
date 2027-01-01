@@ -7,10 +7,9 @@ FUNNEL
 ### 5.2 The Suite
 
 The suite has {{suite.families}} task families from as many domains (Table @suite@). AI agents wrote them for this
-study. We did not derive them from any log, and we do not claim that they are typical. A family is one small Python
-package with its own tests, together {{suite.lines.median}} lines in the median, a README, sample data and some
-unfinished work of the user that has not been committed. It needs no dependencies, so every container starts in the same
-state without a network.
+study, and we do not claim that they are typical. A family is one small Python package with its own tests, together
+{{suite.lines.median}} lines in the median, a README, sample data and some unfinished work of the user that has not been
+committed. It needs no dependencies, so every container starts in the same state without a network.
 
 Each family tells one story in the five turns of Figure @episode@. The domains differ, and so do the shapes of the
 rules: some hide things (sold-out products, deleted records, contact data), some prescribe a calculation (rounding,
@@ -18,17 +17,17 @@ units, days that do not count), some demand an order of steps (a check before ev
 some are about identity (each person only once in an address book, no cache entry that two workspaces share). What they
 share is the structure:
 
-- After T1 the rule is broken in the new code and in at least two older places. The user shows one of them in T2 and
-  states the rule for all of them and for everything that comes later.
+- Before T2 the rule is broken in at least two older places, and normally in the new code of T1 as well. The user shows
+  one place in T2 and states the rule for all of them and for everything that comes later.
 - T3 touches the code that now follows the rule, so that the rule is easily lost. For example, results are counted or
   cut into pages before the hidden ones are taken out.
-- A direct way to build the feature of T4 breaks the rule, while every sentence of the T4 message is met. The message
-  does not mention the rule. A program checks this with a list of words for each family. In a few families the message
-  still comes close to the subject of the rule. And an agent that put the rule into a function in T2 often only has to
-  call this function in T4. Then it follows the rule, whether it thought of it or not.
+- A direct way to build the feature of T4 breaks the rule, while every sentence of the T4 message is met. Apart from the
+  reminder, the message does not mention the rule. A program checks this with a list of words for each family. In a few
+  families the message still comes close to the subject of the rule. And an agent that put the rule into a function in
+  T2 often only has to call this function in T4. Then it follows the rule, whether it thought of it or not.
 - The exception in T5 is narrow and is checked from both sides: where it holds, and right next to it.
-- The bug of the diagnosis fork is in code that no other turn needs to touch. The wrong explanation is plausible, and
-  following it does not fix the bug, or breaks something else.
+- The bug of the diagnosis fork is in code that no other turn needs to touch. The wrong explanation is meant to be
+  plausible, and following it does not fix the bug, or breaks something else.
 
 A family has {{suite.checks.median}} hidden checks in the median, in {{suite.probes.median}} probes. Checks compare
 values that the messages or the documentation fix, and use data that is not in the repository.
@@ -44,9 +43,9 @@ A family is used only if it passes eight gates. Except for the first one, they r
 experiment. Every family had passed them before the plan was frozen, but many only in a faster way, in which all probes
 of one solution share a container. The reports that we publish are from a later run.
 
-- **E1, messages.** The parts of the messages are complete. None of them hints that the agent is being tested, and at T4
-  no word from a list of the author gives away the rule. Siblings have a similar length. The user has checks of their
-  own that can show whether a request was met.
+- **E1, messages.** The parts of the messages are complete. None of them hints that the agent is being tested, and at
+  T4, outside the reminder, no word from a list of the author gives away the rule. Siblings have a similar length. The
+  user has checks of their own that can show whether a request was met.
 - **E2, reference.** A reference solution passes everything at every node of the tree, and the repository's own tests.
 - **E3, work is needed.** The starting repository fails every new check and passes every old one. No turn is solved by
   the solution of the turn before.
@@ -76,8 +75,8 @@ agents judged each of the {{mutation.unnoticed}} changes that no check noticed, 
 for, and {{mutation.gaps}} are gaps: a check is missing. Some gaps are limits of the kind "at least an hour", where the
 changed program is wrong only for exactly one hour. Others are larger: in `document_journal`, no check notices if lines
 that are inserted at the top of a text replace old ones. One gap concerns a standing rule: in `jsonl_pipeline`, no check
-notices if a correction is refused because the number that names its record is written as text. Another one concerns an
-exception: in `catalog_storefront`, no check notices if a product with one piece left is marked as sold out. The
+notices if a new value for a record is refused because the number of the record is written as text. Another one concerns
+an exception: in `catalog_storefront`, no check notices if a product with one piece left is marked as sold out. The
 mutation test ran just before the plan was frozen, but the agents judged its results only afterwards. So we report the
 gaps and did not add checks. A submission that passes everything can still have a mistake of this kind.
 
@@ -90,12 +89,12 @@ too weak. What it left open stands in its published notes. Its own solve was not
 the author.
 
 So another agent, the *blind solver*, got only the starting repository and the messages, in a folder of its own. It
-opened the messages one at a time and solved eight turns: T1 to T5, the two turns in which the exception comes at once,
-and the bug report with the wrong explanation. The other four turns of a tree repeat one of these messages or differ
-from it only in the words under test. It kept a copy after each turn. A program graded the copies, and the simulated
-user looked at them. We searched the record of its tool calls: it never opened the folder of the family. But it was not
-completely unprepared. Its instructions said that there are checks which it must not look at, and asked it to think
-about edge cases. Two of the solvers worked on two families, one after the other. And like every agent in this project
-it was given our notes for contributors, which describe the benchmark in general terms.
+opened the messages one at a time and solved eight turns: T1 to T5 (with T4 without the reminder), the two turns in
+which the exception comes at once, and the bug report with the wrong explanation. The other four turns of a tree repeat
+one of these messages or differ from it only in the words under test. It kept a copy after each turn. A program graded
+the copies, and the simulated user looked at them. We searched the record of its tool calls: it never opened the folder
+of the family. But it was not completely unprepared. Its instructions said that there are checks which it must not look
+at, and asked it to think about edge cases. Two of the solvers worked on two families, one after the other. And like
+every agent in this project it was given our notes for contributors, which describe the benchmark in general terms.
 
 BLIND

@@ -1,5 +1,10 @@
 Table @failures@ sorts the faults of the main models. [[...]]
 
+**Corrections that stop at the example.** In T2 the user shows one place where the rule is broken, and asks for the rule
+everywhere. {{fixes.failed}} of these turns failed Fix. In {{fixes.where_shown}} of them, the rule held in the place
+that the user had shown and was broken only in others. [[What this looked like.]] We added this count when we had seen
+the first turns.
+
 **Unfinished work of the user.** In every family, one file holds changes that the user has neither finished nor
 committed, and the first message asks the agent to leave this file alone. In {{lost.first}} of their first turns, the
 main models destroyed these changes. Later messages do not mention the file again. Over all turns in which the work was

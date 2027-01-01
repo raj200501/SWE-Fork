@@ -41,15 +41,16 @@ We make the following contributions.
    does not break what worked before while it works on something else (*Keep*), carries the rule over to a new feature
    without a reminder (*Reuse*), and limits a later exception to its place (*Adapt*).
 2. **Matched forks in the middle of an episode.** Each fork compares two branches that continue the same saved state.
-   For our main models, this state is the result of their own work. Three forks change what the user says, a placebo
-   fork measures the noise, and a fork into a new conversation measures what the conversation adds to the files.
+   For our four main models, this state is the result of their own work. Five others continue a past that a script has
+   played. Three forks change what the user says, a placebo fork measures the noise, and a fork into a new conversation
+   measures what the conversation adds to the files.
 3. **Grading that knows what was said.** A ledger records which rule holds where, since when, and whether the user has
    stated it. An agent is graded on what the repository already did and on rules that it was told and that are still in
    force. Where an exception has replaced a rule, the old behavior must be gone. The list of expected values never
    enters a container. On scripted agents with known flaws we measure how often simpler graders are wrong.
 4. **A validated suite and an honest look at its origin.** The suite has {{suite.families}} task families, written by AI
    agents. A *task family* is one task with its repository and all its branches. Each family passed eight automated
-   gates, and a fresh agent that had seen neither the checks nor a solution solved it. We also looked at the metadata of
+   gates, and another agent that had seen neither the checks nor a solution solved it. We also looked at the metadata of
    {{funnel.total}} public conversations with coding agents and at the words of a random sample. People often correct an
    agent. As far as simple patterns can tell, conversations with all parts of such a task are rare. We did not try to
    rebuild a task from one.
@@ -58,7 +59,7 @@ We make the following contributions.
    that state results in this paper with the result files.
 
 None of these parts is new by itself. Section 2 names the closest earlier work for the first three. What we have not
-found elsewhere is their combination: one sentence of the user's message is changed from one saved state of the agent's
-own episode, in a repository that runs, next to a copy with the identical message; the rule is carried to new work; and
-exceptions are checked on both sides, where they hold and where the old rule must stay. Section 2 says for which fork
-and which models this holds, and how we searched.
+found elsewhere is their combination: from one saved state of the agent's own episode, in a repository that runs, one
+sentence of the user's message is changed, and a second copy gets the identical message; the rule is carried to new
+work; and exceptions are checked on both sides, where they hold and where the old rule must stay. Section 2 says for
+which fork and which models this holds, and how we searched.

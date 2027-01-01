@@ -13,8 +13,8 @@ of grading and the space for the results. *Assumed* are {{scale.authors}} agents
 hour for a person to review one family, and one machine for grading.
 
 - **Writing.** One family took its author {{scale.author_minutes}} minutes, its reviewer {{scale.reviewer_minutes}} and
-  its blind solver {{scale.solver_minutes}} on average. All agents shared one machine with four processors, and much of
-  the time went into checking wrong solutions in containers.
+  its blind solver {{scale.solver_minutes}} on average. All agents shared one machine with four processors, and the time
+  includes checking wrong solutions in containers.
 - **Real conversations are no shortcut.** Of {{funnel.total}} conversations, only about {{scale.candidates}} (95%
   interval {{scale.candidates_low}} to {{scale.candidates_high}}) meet the conditions on code and license and have, as
   far as the patterns of Section 5.1 can tell, a correction, a rule and later work. Many of the marks are wrong, and we

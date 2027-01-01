@@ -5,7 +5,7 @@ COLLECTED
 Table @completion@ shows what became of every planned turn. A turn that was cut and never finished is not a failure of
 the model, and is not counted as one.
 
-**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. † marks exploratory models, which continue such a past (Section 6).
+**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. † marks exploratory models, which continue such a past (Section 6).
 
 <!-- begin table completion -->
 <!-- end -->
@@ -36,7 +36,7 @@ FORKS
 
 ![Difference between the two branches of each fork](figures/forks.png)
 
-**Figure @forks@.** Difference between the two branches of each fork, in percentage points, with the 95% intervals of the test over families. Each heading names the second branch, minus the first. A value above zero means that the second branch did better. The numbers on the right count pairs. The exploratory models are only in Table @forks@.
+**Figure @forks@.** Difference between the two branches of each fork, in percentage points, with the 95% intervals of the test over families. Each heading names the second branch, minus the first. A value above zero means that the second branch did better. The numbers on the right count the pairs in which only the second branch succeeded (gained) or only the first (lost). The exploratory models are only in Table @forks@.
 
 **Table @forks@.** Every comparison of two branches with the same past. Each heading names the second branch, minus the first. "First" and "Second" are the mean shares in these branches, with equal weight for every family, and "Lift" is the difference. "Gained / lost" counts pairs in which only the second or only the first branch succeeded. The first p-value speaks about these families, the second one and the interval about other families of this kind. So an interval can include zero although the first p-value is small. If all families show the same difference, the interval has no width, which is not certainty. With five families or fewer it goes from −100 to +100 points, because then the test over families can reject nothing. The p-values are not corrected for the number of comparisons. Only the reminder, for all main models together, is the primary test. The secondary tests are judged by the corrected values in the text. All other rows only describe the data, and among so many some p-values are small by chance. † marks exploratory models.
 
@@ -69,7 +69,7 @@ EFFORT
 
 ![Share of T4 turns without a new error against effort](figures/effort.png)
 
-**Figure @effort@.** Share of T4 turns without the reminder in which nothing is wrong except what was already wrong before, against the requests, the seconds of model time and the list price of such a turn (medians). Models in gray continue the reference past and cannot be compared with the others. Models with fewer than 20 such turns are not shown. Gemma has no list price, so it is missing on the right.
+**Figure @effort@.** Share of T4 turns without the reminder in which nothing is wrong except what was already wrong before, against the requests, the seconds of model time and the list price of such a turn (medians). Models with fewer than 20 such turns are not shown, so the exploratory ones are missing. The horizontal axes are logarithmic. Gemma has no list price, so it is missing on the right.
 
 **Table @effort@.** Median effort for one turn, by model. List prices are what the same tokens would cost in the paid tier. Gemma has no paid tier. The main models played all turns, and the exploratory ones (†) only T4, so the two groups cannot be compared.
 

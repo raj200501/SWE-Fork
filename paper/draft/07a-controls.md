@@ -39,4 +39,4 @@ The live runs show how much the differences matter in practice (Section 7.5).
 
 ![Errors of simpler graders on scripted agents](figures/graders.png)
 
-**Figure @graders@.** How often each grader is wrong about the scripted agents. For correct work the figure shows the share rejected, for flawed work the share accepted.
+**Figure @graders@.** How often each grader is wrong about the scripted agents. For correct work the figure shows the share rejected, for flawed work the share accepted. A dash means zero.

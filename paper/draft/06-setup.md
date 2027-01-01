@@ -1,13 +1,14 @@
 ## 6. Experimental Setup
 
 **Models.** We could use only models with a free tier. Four of them allow enough requests for a systematic study: Gemini
-3.1 Flash-Lite, Gemini 3.5 Flash-Lite ({{limits.lite}} requests a day), Gemma 4 26B and Gemma 4 31B. They are our *main
-models*. Five others allow only {{limits.small}} requests a day each: Gemini 4 Hydrogen, Gemini Helium, Gemini 3.8
-Flash, Gemini 3.6 Flash and Gemini 3 Flash Preview. We ran them as well, but only to explore. All models run with their
-default settings, including their default amount of reasoning. Only the length of a single reply is limited more
-strictly than by default. All get the same short system prompt and the same tools, at most {{limits.requests}} replies
-for each message of the user, and they are told this number. A turn also ends at {{limits.tool_calls}} tool calls or
-{{limits.tokens}} tokens, sent and received together. The models are not told these two limits.
+3.1 Flash-Lite ({{limits.lite_31}} requests a day), Gemini 3.5 Flash-Lite ({{limits.lite}} requests a day), Gemma 4 26B
+and Gemma 4 31B. They are our *main models*. Five others allow only {{limits.small}} requests a day each: Gemini 4
+Hydrogen, Gemini Helium, Gemini 3.8 Flash, Gemini 3.6 Flash and Gemini 3 Flash Preview. We ran them as well, but only to
+explore. All models run with their default settings, including their default amount of reasoning. Only the length of a
+single reply is limited more strictly than by default. All get the same short system prompt and the same tools, at most
+{{limits.requests}} replies for each message of the user, and they are told this number. A turn also ends at
+{{limits.tool_calls}} tool calls or {{limits.tokens}} tokens, sent and received together. The models are not told these
+two limits.
 
 **What a model sees of the past.** The Gemini models get the whole conversation, with every tool call and its result.
 For Gemma this is not possible: the free tier accepts {{limits.gemma}} input tokens a minute, and a complete episode is
@@ -22,9 +23,8 @@ every model by itself.
 **Own or reference past.** The main models play all turns themselves. For the five others, a script plays T1 to T3
 correctly, and the model takes over at the fork. It sees a conversation with the tool calls and the results of a
 successful past. These models play only the two branches of the reminder fork, which needs fewer requests. The plan has
-both once for each family, but {{limits.small}} requests a day are enough for a few families only. But such a model has
-no result for Fix, Keep and Adapt, and its results at the fork say what it does with a tidy history and not with its
-own.
+both once for each family, but {{limits.small}} requests a day are enough for a few families only. Such a model has no
+result for Fix, Keep and Adapt, and its results at the fork say what it does with a tidy history and not with its own.
 
 **A frozen plan.** The experiment is one file with the models, the turns, their order, the limits, the hypothesis and
 the tests. It also says when a family is left out because of a defect, who decides this, what may still be changed after
@@ -37,19 +37,20 @@ that are not committed. Every result names the version of the plan and of the co
 refuses results of another plan. Collection stops at a fixed time, {{plan.stop}}. It ends earlier only if everything is
 done, if the guard described below stops it for good, or if the machine is lost. We looked at the results before that,
 to find defects and to prepare this paper. What we saw did not move the end, and every number about the models comes
-from one analysis of all turns, made after the end. After the start, we added three counts to this analysis: how often
-an agent destroys unfinished work of the user, how often the user is satisfied although a new fault has just been made,
-and why turns with the exception fail. They describe the data, and no verdict and no test depends on them. We also
-corrected how cases are picked for the second look at the checks, which is described below: a family with too few
-faultless submissions in one round now gets the rest in a later one, as the plan asks. And if a value is missing, the
-judges now see the error that came instead. No case had been judged before these changes. The tests are those of the
-plan.
+from one analysis of all turns, made after the end. After the start, we added five counts to this analysis: in how many
+failed corrections only the place that the user had shown is right, how often an agent destroys unfinished work of the
+user, how often the user is satisfied although a new fault has just been made, why turns with the exception fail, and
+how often replaced behavior counts as gone only because its probe gave no answer. They describe the data, and no verdict
+and no test depends on them. We also corrected how cases are picked for the second look at the checks, which is
+described below: a family with too few faultless submissions in one round now gets the rest in a later one, as the plan
+asks. And if a value is missing, the judges now see the error that came instead. No case had been judged before these
+changes. The tests are those of the plan.
 
 **Order.** Turns that matter more come first, so that a quota that ends early costs the less important ones. First come
 the trunk and both branches of the reminder fork in all families, for every model. For the five others, the script plays
 the trunk. Then the main models play both paths of the order fork, then the other branches, and then they repeat the
 whole tree, up to five times. Each model goes as far in this order as its quota and the time allow. The branches of one
-family run one after another in random order, so that a change of the service normally touches both sides of a fork. A
+family start close together, in random order, so that a change of the service normally touches both sides of a fork. A
 quota or an outage can still put hours or a day between them. In the first round there are two more exceptions. The
 second copy of the placebo is played in a later stage than the first copy, so it measures chance together with any
 change of the service in between. And in the order fork only the two turns T5 are close together. Later forks can lose

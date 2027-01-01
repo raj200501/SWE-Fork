@@ -8,10 +8,11 @@ SIGNIFICANT, DOWN: So the reminder did harm in these families, and H1 is not sup
 find an effect. The smallest difference that this test finds in 80% of simulated experiments is {{power.reminder}}
 points, so an effect of this size or less can have gone unnoticed.]] [[IF SIGNIFICANT: The test over whole families
 gives {{h1.p_family}}, so we also expect / do not claim the effect in other families of this kind. | ELSE: The test over
-whole families gives {{h1.p_family}}. (ONLY IF THIS ONE IS SMALL: By our plan, this does not change the answer.)]] In
-some pairs the rule was already broken somewhere when T4 began. Without them, {{h1.held.pairs}} pairs remain, and the
-difference is {{h1.held.lift}} points ({{h1.held.p}}). This only describes the data. We also ran the analysis with the
-code as it was when the plan was frozen. It gives a difference of {{h1.freeze.lift}} points ({{h1.freeze.p}}).
+whole families gives {{h1.p_family}}. (ONLY IF THIS ONE IS SMALL: By our plan, this does not change the answer.)]] Two
+more looks at the same pairs only describe the data. McNemar's exact test, which is the same test with equal weight for
+every pair, gives {{h1.mcnemar}}. And in some pairs the rule was already broken somewhere when T4 began. Without them,
+{{h1.held.pairs}} pairs remain, and the difference is {{h1.held.lift}} points ({{h1.held.p}}). We also ran the analysis
+with the code as it was when the plan was frozen. It gives a difference of {{h1.freeze.lift}} points ({{h1.freeze.p}}).
 
 **The noise.** In {{placebo.disagree}} pairs, only one of two runs with the identical message followed the rule in the
 new feature. In the reminder fork it was {{h1.disagree}}. The average difference between the two copies is
