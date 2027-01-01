@@ -1,0 +1,139 @@
+"""The key scanner must fail closed. Fake keys are assembled at run time so this file stays clean."""
+from __future__ import annotations
+
+import gzip
+import io
+import os
+import subprocess
+import sys
+import tarfile
+import zipfile
+from pathlib import Path
+
+import pytest
+
+ROOT = Path(__file__).resolve().parents[2]
+SCANNER = ROOT / "scripts" / "keyscan.py"
+FAKE = {
+    "google-api-key": "AI" + "za" + "Q" * 35,
+    "google-auth-key": "A" + "Q." + "Zx9_" * 12,
+    "huggingface-token": "h" + "f_" + "a1B2" * 9,
+    "github-token": "gh" + "p_" + "c3D4" * 10,
+    "anthropic-key": "sk-" + "ant-" + "e5F6" * 8,
+    "aws-access-key": "AK" + "IA" + "ABCD1234" * 2,
+    "private-key-block": "-----BEGIN " + "OPENSSH PRIVATE KEY-----",
+}
+
+
+def git(repo: Path, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess[str]:
+    base = {k: v for k, v in os.environ.items() if not k.startswith("GIT_")}
+    return subprocess.run(["git", "-c", "commit.gpgsign=false", *args], cwd=repo,
+                          env=base | (env or {}), text=True, capture_output=True, check=False)
+
+
+@pytest.fixture
+def repo(tmp_path: Path) -> Path:
+    work = tmp_path / "work"
+    work.mkdir()
+    git(work, "init", "-q", "-b", "main")
+    for name in ("scripts/keyscan.py", ".githooks/pre-commit", ".githooks/commit-msg", ".githooks/pre-push"):
+        target = work / name
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes((ROOT / name).read_bytes())
+        target.chmod(0o755)
+    git(work, "config", "user.name", "t")
+    git(work, "config", "user.email", "t@example.invalid")
+    git(work, "config", "core.hooksPath", ".githooks")
+    git(work, "add", "-A")
+    done = git(work, "commit", "-q", "-m", "base")
+    assert done.returncode == 0, done.stderr
+    return work
+
+
+def try_commit(repo: Path, message: str = "change", env: dict[str, str] | None = None):
+    git(repo, "add", "-A")
+    return git(repo, "commit", "-q", "-m", message, env=env)
+
+
+@pytest.mark.parametrize("rule", sorted(FAKE))
+def test_each_key_format_blocks_the_commit_without_echoing_it(repo: Path, rule: str) -> None:
+    (repo / "notes.txt").write_text(f"first line\nvalue = {FAKE[rule]}\n")
+    done = try_commit(repo)
+    assert done.returncode != 0
+    assert f"notes.txt:2: {rule}" in done.stderr
+    assert FAKE[rule] not in done.stdout + done.stderr
+
+
+def _tar_gz(payload: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+        info = tarfile.TarInfo("deep/inside.txt")
+        info.size = len(payload)
+        archive.addfile(info, io.BytesIO(payload))
+    return buffer.getvalue()
+
+
+def _zip(payload: bytes) -> bytes:
+    buffer = io.BytesIO()
+    with zipfile.ZipFile(buffer, "w", zipfile.ZIP_DEFLATED) as archive:
+        archive.writestr("inside.txt", payload)
+    return buffer.getvalue()
+
+
+@pytest.mark.parametrize("pack", [gzip.compress, _tar_gz, _zip], ids=["gzip", "tar.gz", "zip"])
+def test_compression_does_not_hide_a_key(repo: Path, pack) -> None:
+    (repo / "artifact.bin").write_bytes(pack(FAKE["google-auth-key"].encode() * 3))
+    assert try_commit(repo).returncode != 0
+
+
+def test_corrupt_archive_blocks_because_it_cannot_be_proven_clean(repo: Path) -> None:
+    whole = gzip.compress(bytes(range(256)) * 40)
+    (repo / "broken.gz").write_bytes(whole[: len(whole) // 2])
+    done = try_commit(repo)
+    assert done.returncode != 0 and "unreadable archive" in done.stderr
+
+
+def test_live_environment_value_is_blocked_even_in_an_unknown_format(repo: Path) -> None:
+    secret = "zz-totally-unknown-format-" + "7" * 20
+    (repo / "log.txt").write_text(f"url?k={secret}\n")
+    done = try_commit(repo, env={"GEMINI_API_KEY": secret})
+    assert done.returncode != 0 and secret not in done.stderr
+
+
+def test_commit_message_and_file_name_are_scanned(repo: Path) -> None:
+    (repo / "a.txt").write_text("fine\n")
+    assert try_commit(repo, message=f"oops {FAKE['google-api-key']}").returncode != 0
+    (repo / ".env").write_text("X=1\n")
+    assert "blocked file name" in try_commit(repo).stderr
+
+
+def test_pre_push_catches_a_commit_made_with_no_verify(repo: Path, tmp_path: Path) -> None:
+    remote = tmp_path / "remote.git"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    git(repo, "remote", "add", "origin", str(remote))
+    assert git(repo, "push", "-q", "origin", "main").returncode == 0
+    (repo / "leak.txt").write_text(FAKE["google-auth-key"])
+    git(repo, "add", "-A")
+    assert git(repo, "commit", "-q", "--no-verify", "-m", "bypass").returncode == 0
+    (repo / "leak.txt").unlink()  # A later deletion must not excuse the leaked blob.
+    git(repo, "add", "-A")
+    assert git(repo, "commit", "-q", "-m", "remove").returncode == 0
+    done = git(repo, "push", "origin", "main")
+    assert done.returncode != 0 and "leak.txt" in done.stderr
+
+
+def test_missing_scanner_blocks_the_commit(repo: Path) -> None:
+    (repo / "scripts" / "keyscan.py").unlink()
+    assert try_commit(repo).returncode != 0
+
+
+def test_clean_content_passes(repo: Path) -> None:
+    (repo / "ok.py").write_text("KEY = os.environ['GEMINI_API_KEY']  # AIza is only a prefix\n")
+    done = try_commit(repo)
+    assert done.returncode == 0, done.stderr
+
+
+def test_internal_error_exits_non_zero(tmp_path: Path) -> None:
+    done = subprocess.run([sys.executable, "-I", str(SCANNER), "--paths", str(tmp_path / "absent")],
+                          capture_output=True, text=True, check=False)
+    assert done.returncode == 2 and "BLOCKED" in done.stderr
