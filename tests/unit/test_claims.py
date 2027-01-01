@@ -1,0 +1,83 @@
+"""The claim checker must catch wrong, unknown and missing numbers. Otherwise it proves nothing."""
+from __future__ import annotations
+
+import json
+
+import pytest
+
+from swefork.paper.claims import FORMATS, Claim, ClaimError, load_spec, unbacked_numbers, wrong_claims
+
+
+@pytest.fixture
+def root(tmp_path):
+    row = {"hits": 10, "n": 24, "rate": 10 / 24, "low": 0.2447, "high": 0.6117}
+    (tmp_path / "r.json").write_text(json.dumps({
+        "a": {"reuse": row}, "list": [5, 6], "lift": {"lift": -0.0421, "low": -0.1, "high": 0.013}, "p": 0.00042}))
+    return tmp_path
+
+
+def test_lookup_and_formats(root):
+    def text(at: str, form: str) -> str:
+        return Claim("r.json", at, form).text(root)
+
+    assert text("a/reuse/rate", "percent") == "41.7%"
+    assert text("a/reuse", "percent_ci") == "41.7% [24.5, 61.2]"
+    assert text("a/reuse", "of") == "10 of 24"
+    assert text("list/1", "int") == "6" and text("list", "length") == "2"
+    assert text("lift", "points_ci") == "\u22124.2 [\u221210.0, +1.3]"
+    assert text("p", "p") == "p < 0.001"
+    assert FORMATS["points"](0.0004) == "0.0" and FORMATS["p"](0.0421) == "p = 0.042"
+    assert FORMATS["int"](12345) == "12,345" and FORMATS["usd"](3.456) == "$3.46"
+
+
+@pytest.mark.parametrize(("at", "form"), [("a/nothing", "percent"), ("list/7", "int"), ("a/reuse/rate", "int"),
+                                          ("a/reuse", "percent"), ("p", "no_such_format")])
+def test_bad_claims_are_errors(root, at, form):
+    with pytest.raises(ClaimError):
+        Claim("r.json", at, form).text(root)
+
+
+def test_claim_names_must_work_as_tags(tmp_path):
+    (tmp_path / "s.json").write_text(json.dumps({"two words": {"file": "r.json", "at": "p", "as": "p"}}))
+    with pytest.raises(ClaimError, match="not a valid claim name"):
+        load_spec(tmp_path / "s.json")
+
+
+CLAIMS = {"x": "41.7%", "n": "24", "d": "\u22124.2", "ci": "41.7% [24.5, 61.2]"}
+
+
+@pytest.mark.parametrize("text", [
+    "Reuse was 41.7%<!--x--> here.", "**41.7%<!--x-->**", "a lift of \u22124.2<!--d--> points",
+    "in 41.7% [24.5, 61.2]<!--ci--> of 24<!--n--> cases", "| 41.7%<!--x--> | 24<!--n--> |"])
+def test_correct_claims_pass(text):
+    assert wrong_claims(text, CLAIMS) == [] and unbacked_numbers(text, CLAIMS) == []
+
+
+@pytest.mark.parametrize(("text", "why"), [
+    ("Reuse was 41.8%<!--x-->.", "the text says"),
+    ("Reuse was 41.7%, as said<!--x-->.", "the text says"),
+    ("Reuse was 141.7%<!--x-->.", "longer number"),
+    ("Reuse was 1,24<!--n-->.", "longer number"),
+    ("Reuse was \u221224<!--n-->.", "longer number"),
+    ("Reuse was 41.7%<!--y-->.", "unknown claim")])
+def test_wrong_claims_are_found(text, why):
+    assert [why in problem for problem in wrong_claims(text, CLAIMS)] == [True]
+
+
+@pytest.mark.parametrize("text", [
+    "We ran 24 families.", "We ran twenty-four families.", "It was 41.7% of cases.", "Half of them failed.",
+    "| 41.7% |", "24<!--n--> families and 7 others", "twice as often", "a hundred runs"])
+def test_numbers_without_a_claim_are_found(text):
+    assert len(unbacked_numbers(text, CLAIMS)) >= 1
+
+
+@pytest.mark.parametrize("text", [
+    "## 3.2 Design", "as Figure 3 and Tables 2 and 4 show", "`max=20`", "```\n1 2 3\n```", "from T1 to T3, and H1",
+    "[paper](https://arxiv.org/abs/2606.30573) of 2026", '<img width="40">', "One rule in one place",
+    "Gemini 3.1 wrote"])
+def test_what_is_not_a_result_is_left_alone(text):
+    assert unbacked_numbers(text, CLAIMS, ["Gemini 3.1"]) == []
+
+
+def test_line_numbers_survive_the_filters():
+    assert unbacked_numbers("```\n1\n```\n24<!--n-->\nbad 7", CLAIMS)[0].startswith("line 5:")

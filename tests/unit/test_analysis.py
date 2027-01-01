@@ -42,7 +42,8 @@ def look(node: str, failing, how="submitted", approved=True, unstable=(), tree="
     result = grade(FAMILY, ledger, {c: Verdict(c, c not in failing, "ok") for c in FAMILY.checks})
     return {"how": how, "user": {"approved": approved}, "tree": tree, "hidden": {
         "observations": {"fake": {"probe": "fake", "status": "ok", "value": sorted(failing)}},
-        "unstable": list(unstable), "graded": result.graded, "stale": result.stale, "inaccessible": result.inaccessible}}
+        "unstable": list(unstable), "graded": result.graded, "stale": result.stale,
+        "inaccessible": result.inaccessible}}
 
 
 def turn(node: str, *looks: dict, model=LITE, rep=1, scripted=False, requests=5) -> dict:
