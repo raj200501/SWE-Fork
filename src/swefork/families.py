@@ -294,9 +294,11 @@ def git_directory(tree: Tree) -> Tree:
 
 
 def load_families(root: Path, only: Iterable[str] = (), split: str | None = None) -> list[Family]:
+    """Families in alphabetical order. Folders that are not asked for are not read at all."""
     wanted = set(only)
-    found = [Family(path.parent) for path in sorted(root.glob("*/family.json"))
-             if not wanted or path.parent.name in wanted]
-    if missing := wanted - {family.slug for family in found}:
+    folders = {path.parent.name: path.parent for path in sorted(root.glob("*/family.json"))}
+    if missing := wanted - set(folders):
         raise FamilyError(f"no such family: {sorted(missing)}")
-    return [family for family in found if split is None or family.split == split]
+    return [Family(folder) for slug, folder in folders.items()
+            if (not wanted or slug in wanted)
+            and (split is None or read_json(folder / "family.json").get("split") == split)]

@@ -147,6 +147,100 @@ def cmd_smoke(args: argparse.Namespace) -> int:
     return 0
 
 
+def _git(*args: str) -> str:
+    import subprocess
+
+    return subprocess.run(["git", "-C", str(ROOT), *args], check=True, capture_output=True, text=True).stdout.strip()
+
+
+def _live_folder(name: str) -> Path:
+    return ROOT / "results" / "live" / name
+
+
+def cmd_pin(args: argparse.Namespace) -> int:
+    """Write the content hash of every main family into an experiment file, before it is frozen."""
+    from swefork.families import load_families
+    from swefork.util.jsonio import read_json, write_json
+
+    row = read_json(args.matrix)
+    if (_live_folder(row["name"]) / "events.jsonl").exists():
+        print(f"{row['name']} has already started, so its families can no longer change", file=sys.stderr)
+        return 1
+    row["families"] = {family.slug: family.digest for family in load_families(FAMILIES, split=args.split)}
+    write_json(args.matrix, row)
+    print(f"{args.matrix}: {len(row['families'])} families")
+    return 0
+
+
+def cmd_run(args: argparse.Namespace) -> int:
+    """Collect a frozen experiment. Can be stopped with Ctrl-C and started again at any time."""
+    import signal
+
+    from swefork.agents import GeminiAgent
+    from swefork.families import load_families
+    from swefork.llm.costs import CostLedger
+    from swefork.llm.gemini import GeminiClient
+    from swefork.llm.guard import FreeTierGuard
+    from swefork.runner.collect import Collector
+    from swefork.runner.matrix import Matrix
+    from swefork.runner.queue import Queue
+    from swefork.sandbox.docker import remove_leftovers
+    from swefork.sandbox.verifier import self_test
+
+    path = args.matrix.resolve()
+    commit = _git("log", "-1", "--format=%H", "--", str(path))
+    if not commit or _git("status", "--porcelain", "--", str(path)):
+        print(f"{path.name} must be committed before collection starts", file=sys.stderr)
+        return 2
+    matrix = Matrix.load(path)
+    folder = _live_folder(matrix.name)
+    guard = FreeTierGuard(VAR / "HALT.json")
+    guard.key()  # Fail before any work if the free tier is not confirmed.
+    if not self_test():
+        print("the sandbox does not work; run scripts/bootstrap.sh", file=sys.stderr)
+        return 2
+    remove_leftovers()
+    calls = CostLedger(VAR / "calls.sqlite3", mirror={matrix.name: folder / "calls.jsonl"})
+    client = GeminiClient(guard, calls)
+    families = {family.slug: family for family in load_families(FAMILIES, matrix.families)}
+    collector = Collector(
+        matrix, families, lambda m: GeminiAgent(client, m, matrix.models[m].thinking, purpose=matrix.name),
+        folder, Queue(VAR / f"{matrix.name}.sqlite3"), calls, healthy=self_test)
+    for number in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(number, lambda *_: collector.stop.set())
+    fatal = collector.run(commit=commit)
+    print(f"stopped: {fatal or 'nothing left to do, out of time, or asked to stop'}")
+    return 1 if fatal else 0
+
+
+def cmd_status(args: argparse.Namespace) -> int:
+    """Show how far a collection is, per model and stage."""
+    from collections import Counter
+
+    from swefork.llm.costs import CostLedger
+    from swefork.runner.matrix import Matrix
+    from swefork.runner.queue import Queue
+    from swefork.util.clock import quota_day, utc_now
+
+    matrix = Matrix.load(args.matrix.resolve())
+    queue, calls = Queue(VAR / f"{matrix.name}.sqlite3"), CostLedger(VAR / "calls.sqlite3")
+    rows = queue.rows()
+    for model in matrix.models:
+        held = queue.held(model)
+        used, cap = calls.requests_on(model, quota_day(utc_now())), calls.observed_daily_limit(model)
+        rest = f", resting: {held[1]}" if held else ""
+        print(f"{model}: {used} requests today (limit {cap or 'not seen yet'}){rest}")
+        for stage in matrix.stages:
+            counts = Counter(r["status"] for r in rows if r["model"] == model and r["stage"] == stage.name)
+            shown = [f"{k} {counts[k]}" for k in ("done", "running", "ready", "blocked", "dead") if counts[k]]
+            if shown:
+                print(f"    {stage.name:<14} " + "  ".join(shown))
+    for row in rows:
+        if row["status"] == "dead":
+            print(f"needs a look: {row['id']}: {row['error']}")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swefork", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -170,6 +264,16 @@ def build_parser() -> argparse.ArgumentParser:
     hand.add_argument("family")
     hand.add_argument("directory")
     hand.set_defaults(run=cmd_handout)
+    pin = commands.add_parser("pin", help=cmd_pin.__doc__)
+    pin.add_argument("matrix", type=Path)
+    pin.add_argument("--split", default="main", help="which families to include (default: main)")
+    pin.set_defaults(run=cmd_pin)
+    run = commands.add_parser("run", help=cmd_run.__doc__)
+    run.add_argument("matrix", type=Path)
+    run.set_defaults(run=cmd_run)
+    status = commands.add_parser("status", help=cmd_status.__doc__)
+    status.add_argument("matrix", type=Path)
+    status.set_defaults(run=cmd_status)
     folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
     folder.add_argument("family")
     folder.add_argument("turn")
