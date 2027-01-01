@@ -45,8 +45,11 @@ Three pairs of branches start from the state after turn 3:
 
 ## Status
 
-The harness, its tests and one development task are complete. The task suite and the first experiment are in progress;
-results will appear in [`results/`](results) and [`paper/`](paper). Until then this page makes no claims about models.
+The harness and a suite of 24 tasks are complete. For each task, one agent wrote it, a second one reviewed it, and a third
+one solved it with nothing but the messages of the user. The first experiment is running: its
+[plan](configs/experiments/pilot-v1.json) was frozen in a commit before the first request, and its turns arrive in
+[`results/live`](results/live) until January 4, 2027. The paper follows after that; there is a [draft](paper/draft)
+without results. Until then this page makes no claims about models.
 
 AI agents wrote all tasks for this purpose. None of them is a real production conversation, and we say so wherever they
 are used. A [study of public conversations](docs/TRACE_FUNNEL.md) shows how often such situations occur there.
@@ -116,6 +119,16 @@ families that the analysis has to leave out.
 .venv/bin/swefork second-look <name> hand-out /tmp/second-look
 ```
 
+## Run your own agent
+
+A model on your own machine, behind Ollama, llama.cpp, vLLM or another server with a chat-completions API:
+
+```bash
+CHAT_MODEL=<name> .venv/bin/swefork play my-model examples/chat_agent.py:agent helpdesk_portal
+```
+
+Every other agent needs a small Python class with two methods. [How to write one](docs/OWN_AGENT.md), and what you get.
+
 ## Reproduce the numbers
 
 These commands work offline from the files in `results/`.
@@ -149,6 +162,7 @@ that no result file stands behind.
 | `src/swefork/analysis/`, `paper/` | statistics, tables, figures and the claim checker |
 | `src/swefork/traces/` | the study of public conversations; [what it found](docs/TRACE_FUNNEL.md) |
 | `src/swefork/harbor/` | export of tasks to Harbor; [what is different there](docs/HARBOR.md) |
+| `src/swefork/play.py`, `examples/` | playing tasks with [an agent of your own](docs/OWN_AGENT.md) |
 | `fixtures/families/` | the tasks; [how to write one](docs/AUTHORING.md) |
 | `scripts/blind_solve.py` | has a family solved by somebody who sees only the messages |
 | `results/` | every attempt with its conversation, observations and grades |

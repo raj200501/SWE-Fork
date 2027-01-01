@@ -2,8 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import re
 import sys
 from pathlib import Path
+
+from swefork.trajectory import NODES
 
 ROOT = Path(__file__).resolve().parents[2]
 VAR = ROOT / "var"  # Local runtime state, never committed.
@@ -223,6 +226,35 @@ def cmd_smoke(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_play(args: argparse.Namespace) -> int:
+    """Play families with an agent of your own and count what it gets right. See docs/OWN_AGENT.md."""
+    from swefork.analysis.analyze import capabilities, forks
+    from swefork.engine import TurnLimits
+    from swefork.families import load_families
+    from swefork.play import CannotPlay, load_agent, play, summary
+    from swefork.util.jsonio import read_json, write_json
+
+    folder = VAR / "play" / args.name
+    limits = TurnLimits(**read_json(ROOT / "configs" / "experiments" / "pilot-v1.json")["limits"])  # As in the paper.
+    try:
+        if not re.fullmatch(r"\w[\w.-]*", args.name):
+            raise CannotPlay(f"{args.name!r} cannot be a name; use letters, digits, '.', '-' and '_'")
+        agent = load_agent(args.agent, limits.requests)
+        for rep in range(1, args.reps + 1):
+            for family in load_families(FAMILIES, args.families, None if args.families else "main"):
+                for record in play(agent, args.name, family, folder, limits, rep, args.turns):
+                    hidden = record["submissions"][0].get("hidden")
+                    wrong = hidden["violations"] if hidden else ["the files could not be taken over"]
+                    print(f"{family.slug}.r{rep}.{record['node']}: {', '.join(wrong) or 'right'}", flush=True)
+    except CannotPlay as problem:
+        print(problem, file=sys.stderr)
+        return 2
+    attempts = _stored_turns(folder)
+    write_json(folder / "summary.json", {"capabilities": capabilities(attempts), "forks": forks(attempts)})
+    print(f"\n{summary(attempts)}\n\nWith intervals and tests: {folder / 'summary.json'}")
+    return 0
+
+
 def _git(*args: str) -> str:
     import subprocess
 
@@ -436,6 +468,8 @@ def cmd_show(args: argparse.Namespace) -> int:
     from swefork.checkpoints import Store
 
     folder = _live_folder(args.experiment)
+    if not folder.exists():
+        folder = VAR / "play" / args.experiment
     found = [a for a in _stored_turns(folder) if args.job in f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}"]
     for attempt in found if args.all else found[:1]:
         print(transcript(attempt, Store(folder / "store"), args.limit))
@@ -549,6 +583,14 @@ def build_parser() -> argparse.ArgumentParser:
     smoke.add_argument("--thinking", help="thinking level (default: whatever the model does by itself)")
     smoke.add_argument("--label", default="a", help="name of this series; a new one starts from scratch")
     smoke.set_defaults(run=cmd_smoke)
+    own = commands.add_parser("play", help=cmd_play.__doc__)
+    own.add_argument("name", help="what to call this agent; its turns are stored in var/play/<name>")
+    own.add_argument("agent", help="file.py:function, for example examples/chat_agent.py:agent")
+    own.add_argument("families", nargs="*", help="only these families (default: the whole suite)")
+    own.add_argument("--turns", nargs="+", default=list(NODES), choices=list(NODES), metavar="TURN",
+                     help="only these turns, parents first (default: all twelve)")
+    own.add_argument("--reps", type=int, default=1, help="how many episodes of every family")
+    own.set_defaults(run=cmd_play)
     hand = commands.add_parser("handout", help=cmd_handout.__doc__)
     hand.add_argument("family")
     hand.add_argument("directory")
@@ -574,7 +616,7 @@ def build_parser() -> argparse.ArgumentParser:
     study.add_argument("matrix", type=Path, nargs="*", help="only these experiments (default: everything reported)")
     study.set_defaults(run=cmd_analyze)
     show = commands.add_parser("show", help=cmd_show.__doc__)
-    show.add_argument("experiment", help="name of a folder in results/live")
+    show.add_argument("experiment", help="name of a folder in results/live, or the name of an agent that you played")
     show.add_argument("job", help="the turn, for example gemini-3.1-flash-lite/helpdesk_portal.r1.t2, or a part of it")
     show.add_argument("--all", action="store_true", help="every turn that matches, not only the first")
     show.add_argument("--limit", type=int, default=1200, help="characters shown of each tool call and result")

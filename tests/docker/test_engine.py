@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 
+from swefork import cli
 from swefork.agents import ScriptedAgent
 from swefork.checkpoints import Store
 from swefork.director import USE_JUDGEMENT
@@ -15,6 +16,7 @@ from swefork.llm.errors import DailyQuotaExhausted, QuotaKind, QuotaVerdict
 from swefork.llm.gemini import Reply
 from swefork.policies import reference_player
 from swefork.sandbox.verifier import observe_trusted
+from swefork.util.jsonio import read_json
 
 pytestmark = pytest.mark.docker
 FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
@@ -151,3 +153,26 @@ def test_how_a_turn_ends_without_a_submission(past):
     how, agent = ends("I am done.", "Yes, done.")
     assert how == "text_only" and agent.seen[1][-1]["parts"][-1]["text"] == NUDGE
     assert ends("", "", "")[0] == "no_usable_reply:STOP"
+
+
+def test_an_agent_of_ones_own_plays_from_the_command_line(tmp_path, monkeypatch, capsys):
+    (tmp_path / "gold.py").write_text(f"""
+from pathlib import Path
+from swefork.families import load_families
+from swefork.policies import reference_player
+
+def agent(replies):
+    family, = load_families(Path({str(cli.FAMILIES)!r}), ["helpdesk_portal"])
+    player = reference_player(family)
+    player.describe = lambda: {{"kind": "my own", "model": "gold"}}
+    return player
+""")
+    monkeypatch.setattr(cli, "VAR", tmp_path)
+    command = ["play", "gold", f"{tmp_path / 'gold.py'}:agent", "helpdesk_portal", "--turns", "t1", "t2"]
+    assert cli.main(command) == 0
+    shown = capsys.readouterr().out
+    assert "helpdesk_portal.r1.t1: right" in shown and "helpdesk_portal.r1.t2: right" in shown
+    assert "fix         1 of 1" in shown and "reminder    0 pairs" in shown
+    assert cli.main(command) == 0 and "r1.t1: right" not in capsys.readouterr().out  # Nothing is played twice.
+    assert read_json(tmp_path / "play" / "gold" / "summary.json")["capabilities"]["fix"]["hits"] == 1
+    assert cli.main(["show", "gold", "r1.t2"]) == 0 and "submit_stage" in capsys.readouterr().out

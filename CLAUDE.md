@@ -6,10 +6,11 @@
 scripts/bootstrap.sh                                   # environment, git hooks, Docker images
 .venv/bin/pytest -n 3 tests/unit                       # seconds, no Docker
 .venv/bin/pytest tests/docker                          # minutes, real containers
-.venv/bin/ruff check src tests
+.venv/bin/ruff check src tests examples
 .venv/bin/swefork validate <family>                    # gates E1-E8; --isolated --write for reported runs
 .venv/bin/swefork controls <family>                    # scripted agents with known flaws
 .venv/bin/swefork mutation <family>                    # how many small changes of the reference the checks notice
+.venv/bin/swefork play <name> <file.py>:<function> <family>   # an agent of one's own, see docs/OWN_AGENT.md
 .venv/bin/swefork second-look <experiment> hand-out|collect <folder>   # were failed checks fair? judged blind
 .venv/bin/swefork analyze && .venv/bin/swefork figures && .venv/bin/swefork paper
 .venv/bin/swefork verify-claims                        # must print "0 problems"
@@ -20,7 +21,7 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 - **Nothing may ever cost money.** Live calls go through `FreeTierGuard` and the exact-id allowlist in
   `src/swefork/llm/models.py`. Do not add a model unless Google's price page says "Free of charge" for it. Do not
   loosen the guard, the hard block, or the stop after a quota message without a free-tier label or an answer from a
-  model that was not asked for.
+  model that was not asked for. `examples/` may only talk to this machine.
 - **Never write an API key anywhere.** The hooks in `.githooks` scan commits, messages and pushes. Do not skip them.
 - **Results are append-only.** Never edit or delete files in `results/live`. If a grade is wrong, fix the grader and run
   `swefork analyze`; stored observations can be graded again offline.
