@@ -219,8 +219,28 @@ def cmd_pin(args: argparse.Namespace) -> int:
     return 0
 
 
+def _reason_not_to_run(path: Path, families: list[str], log: Path, code: str, accept_new_code: bool) -> str | None:
+    """Whoever reads the results must be able to see the plan, the tasks and the code behind every turn."""
+    from swefork.util.jsonio import read_lines
+
+    if not _git("log", "-1", "--format=%H", "--", str(path)):
+        return f"{path.name} must be committed before collection starts"
+    needed = [str(path), str(ROOT / "src"), *(str(FAMILIES / slug) for slug in families)]
+    if changed := _git("status", "--porcelain", "--", *needed):
+        return f"commit these first, or use scripts/collect.sh, which works in a separate checkout:\n{changed}"
+    starts = [row["code"] for row in read_lines(log) if row["kind"] == "started" and row.get("code")]
+    if starts and starts[-1] != code and not accept_new_code:
+        return (f"the code is not the same as at the last start ({code[:12]}, before {starts[-1][:12]}). "
+                "If this is on purpose, add --accept-new-code; the change is then noted in events.jsonl")
+    return None
+
+
 def cmd_run(args: argparse.Namespace) -> int:
-    """Collect a frozen experiment. Can be stopped with Ctrl-C and started again at any time."""
+    """Collect a frozen experiment. Can be stopped with Ctrl-C and started again at any time.
+
+    Exit status: 0 finished, out of time or asked to stop; 1 halted by the guard; 2 not allowed to
+    start; 4 turns are left that a new start may still bring in.
+    """
     import signal
 
     from swefork.agents import GeminiAgent
@@ -233,14 +253,14 @@ def cmd_run(args: argparse.Namespace) -> int:
     from swefork.runner.queue import Queue
     from swefork.sandbox.docker import remove_leftovers
     from swefork.sandbox.verifier import self_test
+    from swefork.util.clock import utc_now
 
     path = args.matrix.resolve()
-    commit = _git("log", "-1", "--format=%H", "--", str(path))
-    if not commit or _git("status", "--porcelain", "--", str(path)):
-        print(f"{path.name} must be committed before collection starts", file=sys.stderr)
-        return 2
     matrix = Matrix.load(path)
-    folder = _live_folder(matrix.name)
+    folder, code = _live_folder(matrix.name), _git("rev-parse", "HEAD:src/swefork")
+    if reason := _reason_not_to_run(path, list(matrix.families), folder / "events.jsonl", code, args.accept_new_code):
+        print(reason, file=sys.stderr)
+        return 2
     guard = FreeTierGuard(VAR / "HALT.json")
     guard.key()  # Fail before any work if the free tier is not confirmed.
     if not self_test():
@@ -253,12 +273,23 @@ def cmd_run(args: argparse.Namespace) -> int:
     collector = Collector(
         matrix, families, lambda m: GeminiAgent(client, m, matrix.models[m].thinking, replies=matrix.limits.requests,
                                                 purpose=matrix.name),
-        folder, Queue(VAR / f"{matrix.name}.sqlite3"), calls, healthy=self_test, stop=client.stop)
+        folder, Queue(VAR / f"{matrix.name}.sqlite3"), calls, healthy=self_test, code=code, stop=client.stop)
+    asked = []
+
+    def stop(number: int, frame: object) -> None:
+        asked.append(number)
+        collector.stop.set()
+
     for number in (signal.SIGINT, signal.SIGTERM):
-        signal.signal(number, lambda *_: collector.stop.set())
-    fatal = collector.run(commit=commit)
-    print(f"stopped: {fatal or 'nothing left to do, out of time, or asked to stop'}")
-    return 1 if fatal else 0
+        signal.signal(number, stop)
+    fatal = collector.run(commit=_git("rev-parse", "HEAD"), code=code)
+    left = collector.queue.unfinished()
+    if fatal:
+        print(f"halted: {fatal}")
+        return 1
+    why = "finished" if not left else "asked to stop" if asked else "out of time" if utc_now() >= matrix.stop_at else ""
+    print(f"{why or 'stopped early'}, {left} turns left")
+    return 0 if why else 4
 
 
 def cmd_status(args: argparse.Namespace) -> int:
@@ -442,6 +473,7 @@ def build_parser() -> argparse.ArgumentParser:
     pin.set_defaults(run=cmd_pin)
     run = commands.add_parser("run", help=cmd_run.__doc__)
     run.add_argument("matrix", type=Path)
+    run.add_argument("--accept-new-code", action="store_true", help="continue although the harness was changed")
     run.set_defaults(run=cmd_run)
     status = commands.add_parser("status", help=cmd_status.__doc__)
     status.add_argument("matrix", type=Path)

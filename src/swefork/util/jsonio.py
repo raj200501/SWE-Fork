@@ -13,10 +13,14 @@ from pathlib import Path
 from typing import Any
 
 
+def _bytes(text: str) -> bytes:
+    """Half an emoji, which submitted code can return, has no UTF-8 form. As an escape it is valid JSON."""
+    return text.encode("utf-8", "backslashreplace")
+
+
 def canonical(value: Any) -> bytes:
     """Serialize to one byte string per value: sorted keys, no spaces, no NaN."""
-    return json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False,
-                      allow_nan=False).encode("utf-8")
+    return _bytes(json.dumps(value, sort_keys=True, separators=(",", ":"), ensure_ascii=False, allow_nan=False))
 
 
 def sha256_hex(data: bytes) -> str:
@@ -63,6 +67,12 @@ def append_line(path: Path | str, value: Any) -> None:
         stream.write(canonical(value) + b"\n")
 
 
+def read_lines(path: Path | str) -> list[Any]:
+    """The entries of a JSON Lines file, or nothing if there is no file yet."""
+    path = Path(path)
+    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+
+
 def write_json(path: Path | str, value: Any, *, exclusive: bool = False) -> None:
     text = json.dumps(value, sort_keys=True, indent=2, ensure_ascii=False, allow_nan=False) + "\n"
-    write_atomic(path, text.encode("utf-8"), exclusive=exclusive)
+    write_atomic(path, _bytes(text), exclusive=exclusive)

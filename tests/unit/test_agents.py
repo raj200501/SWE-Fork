@@ -1,7 +1,15 @@
 """What a model gets to see of its own past."""
 from __future__ import annotations
 
-from swefork.agents import NOT_BY_GEMINI, GeminiAgent, ScriptedAgent, Step, without_old_reasoning
+from swefork.agents import (
+    NOT_BY_GEMINI,
+    NUDGE,
+    GeminiAgent,
+    ScriptedAgent,
+    Step,
+    as_the_user_saw_it,
+    without_old_reasoning,
+)
 from swefork.sandbox.tree import File, Tree
 
 
@@ -29,6 +37,40 @@ def test_reasoning_is_kept_within_a_tool_chain_and_dropped_once_the_user_speaks_
     assert [THOUGHT in item["parts"] for item in seen if item["role"] == "model"] == [False, False, True]
     assert seen[1] == model(CALL)
     assert later[1] == model(THOUGHT, CALL), "the stored conversation must not change"
+
+
+def submit(summary: str) -> dict:
+    return {"functionCall": {"name": "submit_stage", "args": {"summary": summary}}}
+
+
+def test_short_history_shows_messages_and_closing_words_and_the_latest_turn_in_full():
+    latest = [user("three"), model(THOUGHT, CALL), result("read_file"), model({"text": "All done."}), user(NUDGE),
+              model(CALL), result("read_file")]
+    history = [user("one"), model(THOUGHT, CALL), result("read_file"), model({"text": "Ready."}, submit("Added it.")),
+               result("submit_stage"), user("please fix this"), model(THOUGHT, {"text": "It is fixed."}),
+               user("two"), model(CALL), result("read_file"), *latest]
+    before = repr(history)
+    assert as_the_user_saw_it(history) == [
+        user("one"), model({"text": "Added it."}), user("please fix this"), model({"text": "It is fixed."}),
+        user("two"),  # Cut off at the reply limit, so there are no closing words.
+        *latest]
+    assert repr(history) == before, "the stored conversation must not change"
+    assert as_the_user_saw_it(latest) == latest, "a request to finish is not a new turn"
+
+
+def test_only_gemma_gets_the_short_history():
+    sent = {}
+
+    class Client:
+        def generate(self, model, body, **_):
+            sent[model] = body["contents"]
+
+    history = [user("one"), model(THOUGHT, CALL), result("read_file"), model(submit("Added it.")),
+               result("submit_stage"), user("two")]
+    for name in ("gemma-4-31b-it", "gemini-3.1-flash-lite"):
+        GeminiAgent(Client(), name, replies=20).reply(history, Step("t2", 0, 0), None, "key")
+    assert sent == {"gemma-4-31b-it": [user("one"), model({"text": "Added it."}), user("two")],
+                    "gemini-3.1-flash-lite": history}
 
 
 def test_the_history_rule_is_part_of_the_run_key():

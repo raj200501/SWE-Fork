@@ -45,7 +45,7 @@ def conversation(contents: list[dict[str, Any]], limit: int) -> Iterator[str]:
     for place, item in enumerate(contents):
         for part in item["parts"]:
             if place == 0 and "functionResponse" in part:
-                continue  # Results of the turn before. They were sent together with the new message.
+                continue  # Results of the turn before. Until protocol 5 they were sent together with the message.
             if "functionCall" in part:
                 yield _call(part["functionCall"]["name"], part["functionCall"].get("args") or {}, limit)
             elif "functionResponse" in part:

@@ -1,7 +1,9 @@
 """Collection survives quota stops, crashes and broken infrastructure without changing any result."""
 from __future__ import annotations
 
+import itertools
 import json
+import sqlite3
 import threading
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
@@ -170,6 +172,15 @@ def start(tmp_path, monkeypatch):
     return make
 
 
+def use_up(collector: Collector, requests: int) -> None:
+    for _ in range(requests):
+        collector.calls.record(CallRecord("2027-01-02T20:00:00Z", "2027-01-02", MODEL, "x", 200, "ok", 1))
+
+
+def overload(progress: int = 0, reason: str = "unavailable") -> Suspended:
+    return Suspended("half-done", reason, RuntimeError("503"), progress)
+
+
 def events(collector: Collector) -> list[dict]:
     return [json.loads(line) for line in (collector.folder / "events.jsonl").read_text().splitlines()]
 
@@ -177,6 +188,7 @@ def events(collector: Collector) -> list[dict]:
 def test_a_quota_stop_keeps_progress_counts_no_failure_and_waits_for_the_reset(start):
     FakeEngine.script = {("a", "t1"): [Suspended("half-done", "quota", RuntimeError("daily"))]}
     collector = start()
+    use_up(collector, 490)
     assert collector.run() is None
     assert ("a", "t1", "half-done") in FakeEngine.seen
     rows = {row["id"]: row for row in collector.queue.rows()}
@@ -190,9 +202,6 @@ def test_a_quota_stop_keeps_progress_counts_no_failure_and_waits_for_the_reset(s
 
 @pytest.mark.parametrize(("model", "first"), [(MODEL, 5), ("gemini-3.8-flash", 15)])
 def test_an_overloaded_service_gets_longer_and_longer_rests(start, model, first):
-    def overload(progress: int) -> Suspended:
-        return Suspended("half-done", "unavailable", RuntimeError("503"), progress)
-
     FakeEngine.script = {("a", "t1"): [overload(0), overload(0), overload(4), overload(0)]}
     collector = start(models=[{"id": model}], families={"a": "da"})
     assert collector.run() is None
@@ -200,6 +209,35 @@ def test_an_overloaded_service_gets_longer_and_longer_rests(start, model, first)
     until = [datetime.fromisoformat(e["until"]) for e in events(collector) if e["kind"] == "rest"]
     rests = [(b - a) / timedelta(minutes=1) for a, b in zip(at, until, strict=True)]
     assert rests == [first, 2 * first, first, 2 * first], "progress ends a row of overloads"
+
+
+def test_a_turn_without_any_answer_lets_the_others_go_first(start):
+    collector = start()
+    first = collector.queue.rows()[0]["family"]
+    other = {"a": "b", "b": "a"}[first]
+    FakeEngine.script = {(first, "t1"): [overload() for _ in range(6)]}
+    assert collector.run() is None
+    assert [(family, node) for family, node, _ in FakeEngine.seen[:3]] == [(first, "t1"), (other, "t1"), (other, "t2")]
+    waits = [datetime.fromisoformat(e["at"]) for e in events(collector) if e["kind"] == "suspended"]
+    gaps = [(b - a) / timedelta(minutes=1) for a, b in itertools.pairwise(waits)]
+    assert all(gap >= least for gap, least in zip(gaps, (10, 30, 90, 270, 360), strict=True))
+    assert all(row["status"] == "done" for row in collector.queue.rows())
+
+
+def test_no_rest_for_a_model_that_still_answers_others(start):
+    collector = start()
+    collector.calls.record(CallRecord("2027-01-02T19:59:00Z", "2027-01-02", MODEL, "x", 200, "ok", 1))
+    FakeEngine.script = {(f, "t1"): [overload()] for f in "ab"}
+    assert collector.run() is None
+    assert not [e for e in events(collector) if e["kind"] == "rest"]
+
+
+def test_refused_access_costs_no_turn(start):
+    FakeEngine.script = {(f, "t1"): [overload(reason="refused") for _ in range(4)] for f in "ab"}
+    collector = start()
+    assert collector.run() is None
+    assert all(row["status"] == "done" and row["failures"] == 0 for row in collector.queue.rows())
+    assert {e["reason"] for e in events(collector) if e["kind"] == "rest"} == {"service refused"}
 
 
 def test_a_script_can_play_the_past_and_the_model_takes_over_at_the_fork(start):
@@ -258,6 +296,62 @@ def test_broken_infrastructure_is_retried_then_left_for_a_person(start):
     assert not (collector.folder / "attempts" / MODEL / "a.r1.t1.json").exists(), "an error is not a result"
 
 
+def test_a_new_start_gives_lost_turns_another_chance(start):
+    FakeEngine.script = {("a", "t1"): [OSError("docker is gone")] * 3}
+    collector = start()
+    assert collector.run() is None and collector.queue.unfinished() == 2
+    assert start().run() is None
+    assert all(row["status"] == "done" for row in collector.queue.rows())
+
+
+def test_a_result_the_queue_never_heard_of_is_not_played_again(start):
+    collector = start()
+    finish, broken = collector.queue.finish, [sqlite3.OperationalError("database is locked")]
+
+    def sometimes(claim, state):
+        if broken:
+            raise broken.pop()
+        finish(claim, state)
+
+    collector.queue.finish = sometimes
+    assert collector.run() is None
+    assert len(FakeEngine.seen) == len(set(FakeEngine.seen)) == 4
+    assert all(row["status"] == "done" for row in collector.queue.rows())
+
+
+def test_trouble_with_the_log_ends_no_worker(start):
+    collector = start()
+    log, broken = collector.log, [OSError("no space left on device")]
+
+    def sometimes(kind, **fields):
+        if kind == "finished" and broken:
+            raise broken.pop()
+        log(kind, **fields)
+
+    collector.log = sometimes
+    FakeEngine.script = {("a", "t1"): [OSError("x")]}
+    assert collector.run() is None
+    assert all(row["status"] == "done" for row in collector.queue.rows())
+
+
+def test_trouble_with_the_queue_ends_no_worker(start, capsys):
+    collector = start()
+    claim, broken = collector.queue.claim, [sqlite3.OperationalError("disk I/O error")]
+    collector.queue.claim = lambda *args: (_ for _ in ()).throw(broken.pop()) if broken else claim(*args)
+    assert collector.run() is None
+    assert "disk I/O error" in capsys.readouterr().err
+    assert all(row["status"] == "done" for row in collector.queue.rows())
+
+
+def test_no_key_reaches_the_event_log(start, monkeypatch):
+    monkeypatch.setenv("GEMINI_API_KEY", "not-a-real-key-0123456789")
+    FakeEngine.script = {("a", "t1"): [ValueError("Invalid header value b'not-a-real-key-0123456789'")]}
+    collector = start()
+    assert collector.run() is None
+    assert "not-a-real-key" not in (collector.folder / "events.jsonl").read_text()
+    assert "[REDACTED]" in next(e["error"] for e in events(collector) if e["kind"] == "infra_error")
+
+
 def test_repeated_trouble_opens_the_breaker_until_the_sandbox_works(start):
     FakeEngine.script = {(f, "t1"): [OSError("x")] * 2 for f in "ab"}
     checks = iter([False, False, True])
@@ -277,11 +371,9 @@ def test_a_sign_of_billing_stops_everything(start):
 
 def test_only_one_worker_goes_on_near_the_daily_limit(start):
     collector = start(models=[{"id": MODEL, "workers": 2}])
-    call = CallRecord("2027-01-02T20:00:00Z", "2027-01-02", MODEL, "x", 200, "ok", 1)
-    for _ in range(ALLOWLIST[MODEL].rpd - 41):
-        collector.calls.record(call)
+    use_up(collector, ALLOWLIST[MODEL].rpd - 41)
     assert collector._may_work(MODEL, 1)
-    collector.calls.record(call)
+    use_up(collector, 1)
     assert collector._may_work(MODEL, 0) and not collector._may_work(MODEL, 1)
 
 
@@ -290,6 +382,9 @@ def test_rest_after_a_daily_limit():
     assert quota_rest(NIGHT) == reset + timedelta(minutes=3)
     late = reset + timedelta(minutes=10)
     assert quota_rest(late) == late + timedelta(hours=1), "a reset can arrive late, so ask again soon"
+    much_later = reset + timedelta(hours=5)
+    assert quota_rest(much_later, 30, 500) == much_later + timedelta(hours=1), "nobody used 500 requests yet"
+    assert quota_rest(much_later, 480, 500) == reset + timedelta(days=1, minutes=3)
 
 
 def test_every_turn_of_the_tree_can_be_a_job():

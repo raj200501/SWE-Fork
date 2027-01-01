@@ -23,12 +23,19 @@ class Pacer:
         self._rpm, self._tpm = rpm, tpm
         self._clock, self._sleep = clock, sleep
         self._lock = threading.Lock()
+        self._line = threading.Lock()  # One waits at the front, or small prompts would always overtake a large one.
         self._next_start = 0.0
         self._recent: deque[tuple[float, int]] = deque()
 
     @property
     def rpm(self) -> float:
         return self._rpm
+
+    @property
+    def alone(self) -> bool:
+        """Was the latest request the only one within a minute?"""
+        with self._lock:
+            return len(self._recent) == 1
 
     def learn(self, *, rpm_limit: int | None = None, tpm_limit: int | None = None) -> None:
         """Adopt a limit reported by the server, keeping a 15 percent margin. Never speeds up."""
@@ -49,7 +56,7 @@ class Pacer:
         if self._tpm is not None and self._recent:
             used = sum(count for _, count in self._recent)
             if used + tokens > self._tpm:
-                return 60.0 - (now - self._recent[0][0])
+                return max(0.01, 60.0 - (now - self._recent[0][0]))  # Rounding must not leave a wait of almost nothing.
         self._recent.append((now, tokens))
         self._next_start = now + 60.0 / self._rpm
         return 0.0
@@ -57,13 +64,14 @@ class Pacer:
     def wait(self, estimated_tokens: int = 0) -> float:
         """Block until a request may start. Returns the seconds spent waiting."""
         waited = 0.0
-        while True:
-            with self._lock:
-                delay = self._reserve(estimated_tokens)
-            if delay <= 0:
-                return waited
-            self._sleep(delay)
-            waited += delay
+        with self._line:
+            while True:
+                with self._lock:
+                    delay = self._reserve(estimated_tokens)
+                if delay <= 0:
+                    return waited
+                self._sleep(delay)
+                waited += delay
 
 
 def backoff_delay(attempt: int, *, base: float = 4.0, cap: float = 120.0,

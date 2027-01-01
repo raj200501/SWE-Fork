@@ -6,8 +6,11 @@ and never depends on anything kept on the server.
 """
 from __future__ import annotations
 
+import hashlib
+import http.client
 import json
 import random
+import re
 import threading
 import time
 import urllib.error
@@ -18,6 +21,7 @@ from typing import Any
 
 from swefork.llm.costs import CallRecord, CostLedger
 from swefork.llm.errors import (
+    AccessRefused,
     AttemptCapReached,
     BadRequest,
     DailyQuotaExhausted,
@@ -26,6 +30,7 @@ from swefork.llm.errors import (
     PaidTierSuspected,
     PromptTooLarge,
     QuotaKind,
+    QuotaVerdict,
     ServiceUnavailable,
     UnexpectedModelServed,
     parse_429,
@@ -39,7 +44,10 @@ from swefork.util.redact import redact
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
 
-# (status, body text); status 0 means that the connection itself failed.
+# How the service words a 400 that is about the key or the place and not about the request.
+_ABOUT_ACCESS = re.compile(r"API_KEY_INVALID|API key|location|FAILED_PRECONDITION")
+
+# (status, body text); status 0 means that the connection failed or the answer broke off.
 Transport = Callable[[str, bytes | None, ApiKey, float], tuple[int, str]]
 
 
@@ -50,12 +58,22 @@ def http_transport(url: str, body: bytes | None, key: ApiKey, timeout: float) ->
     if body is not None:
         request.add_header("Content-Type", "application/json")
     try:
-        with urllib.request.urlopen(request, timeout=timeout) as response:
-            return response.status, response.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
-    except urllib.error.HTTPError as error:
-        return error.code, error.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
-    except (urllib.error.URLError, TimeoutError, ConnectionError, OSError) as error:
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                return response.status, response.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
+        except urllib.error.HTTPError as error:
+            return error.code, error.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
+    except (OSError, http.client.HTTPException) as error:
         return 0, f"{type(error).__name__}: {error}"
+
+
+def _parsed(text: str) -> dict[str, Any] | None:
+    """The reply, or None if it arrived damaged."""
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 @dataclass
@@ -102,7 +120,8 @@ class GeminiClient:
     stop: threading.Event = field(default_factory=threading.Event)  # Once set, no further request leaves.
     rng: random.Random = field(default_factory=random.Random)
     _pacers: dict[str, Pacer] = field(default_factory=dict)
-    _tokens_per_byte: dict[str, float] = field(default_factory=dict)  # Learned from every reply.
+    # Learned from every reply, per conversation: some are full of code, others mostly prose.
+    _tokens_per_byte: dict[tuple[str, str], float] = field(default_factory=dict)
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def pacer(self, spec: ModelSpec) -> Pacer:
@@ -128,6 +147,15 @@ class GeminiClient:
             if not token:
                 return models
 
+    def _size(self, spec: ModelSpec, conversation: str, payload: bytes) -> int:
+        """About how many input tokens this is. Refuses what the free tier can never accept."""
+        ratio = self._tokens_per_byte.get((spec.id, conversation))
+        estimate = int(len(payload) * (ratio or self._tokens_per_byte.get((spec.id, ""), 0.25)))
+        # Without a reply in this conversation the estimate is rough. In doubt, the server decides.
+        if estimate > spec.tpm * (0.97 if ratio else 1.4):
+            raise PromptTooLarge(f"about {estimate} input tokens, but only {spec.tpm} a minute are free")
+        return estimate
+
     def generate(self, model_id: str, body: dict[str, Any], *, purpose: str,
                  budget: AttemptBudget, run_key: str | None = None,
                  max_transient_retries: int | None = None) -> Reply:
@@ -140,29 +168,37 @@ class GeminiClient:
             max_transient_retries = 0 if require_allowed(model_id).scarce else self.max_transient_retries
         retries = max_transient_retries
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8")
+        # All turns of an episode begin with the same message, so a new turn can use what the last one learned.
+        conversation = hashlib.sha256(json.dumps(body["contents"][0]).encode()).hexdigest()
+        silent = too_large = 0
         for attempt in range(retries + 1):
             spec = self.guard.check_request(model_id, body)
             budget.require_room()
-            estimate = int(len(payload) * self._tokens_per_byte.get(spec.id, 0.25))
-            if estimate > spec.tpm * 0.97:
-                raise PromptTooLarge(f"about {estimate} input tokens, but only {spec.tpm} a minute are free")
-            self.pacer(spec).wait(estimate)
+            self.pacer(spec).wait(self._size(spec, conversation, payload))
             # The operator or the guard may have said stop while this thread was waiting for its slot.
             if self.stop.is_set():
                 raise Interrupted("stop requested")
             key = self.guard.key()
-            started = time.monotonic()
+            started = self.clock()
             status, text = self.transport(f"{BASE_URL}/models/{spec.id}:generateContent",
                                           payload, key, spec.patience)
-            latency = int((time.monotonic() - started) * 1000)
-            if status == 200:
-                reply = self._accept(spec, text, latency, purpose, run_key, budget)
+            latency = int((self.clock() - started) * 1000)
+            if status == 200 and (data := _parsed(text)) is not None:
+                reply = self._accept(spec, data, latency, purpose, run_key, budget)
                 if reply.usage["prompt"]:
-                    self._tokens_per_byte[spec.id] = reply.usage["prompt"] / len(payload)
+                    ratio = reply.usage["prompt"] / len(payload)
+                    self._tokens_per_byte |= {(spec.id, conversation): ratio, (spec.id, ""): ratio}
                 return reply
-            hint = self._reject(spec, status, text, latency, purpose, run_key)
+            verdict = self._reject(spec, status, text, latency, purpose, run_key)
+            # Nobody else used up this minute, and still it is too much: the prompt alone is over the limit.
+            too_large += verdict is not None and verdict.by_tokens and self.pacer(spec).alone
+            if too_large == 2:
+                raise PromptTooLarge(f"refused twice, because only {spec.tpm} input tokens a minute are free")
+            silent += status == 0 and latency >= 900 * spec.patience
+            if silent == 2:
+                raise ServiceUnavailable(f"{model_id}: no answer within {spec.patience:.0f} seconds, twice")
             if attempt < retries:
-                self.sleep(backoff_delay(attempt, server_hint=hint, rng=self.rng))
+                self.sleep(backoff_delay(attempt, server_hint=verdict and verdict.retry_after, rng=self.rng))
         raise ServiceUnavailable(f"{model_id}: failed {retries + 1} times (last status {status})")
 
     def _record(self, spec: ModelSpec, status: int, outcome: str, latency: int, purpose: str,
@@ -172,9 +208,8 @@ class GeminiClient:
                                       run_key=run_key, http_status=status, outcome=outcome,
                                       latency_ms=latency, **extra))
 
-    def _accept(self, spec: ModelSpec, text: str, latency: int, purpose: str,
+    def _accept(self, spec: ModelSpec, data: dict[str, Any], latency: int, purpose: str,
                 run_key: str | None, budget: AttemptBudget) -> Reply:
-        data = json.loads(text)
         usage = data.get("usageMetadata", {})
         prompt = int(usage.get("promptTokenCount", 0))
         cached = int(usage.get("cachedContentTokenCount", 0))
@@ -200,8 +235,8 @@ class GeminiClient:
                      {"prompt": prompt, "cached": cached, "output": output, "thoughts": thoughts}, latency)
 
     def _reject(self, spec: ModelSpec, status: int, text: str, latency: int, purpose: str,
-                run_key: str | None) -> float | None:
-        """Record a failed call. Returns a wait hint if a retry makes sense, otherwise raises."""
+                run_key: str | None) -> QuotaVerdict | None:
+        """Record a failed call. Returns if a retry makes sense, otherwise raises."""
         if status == 429:
             verdict = parse_429(text)
             self._record(spec, status, verdict.kind.value, latency, purpose, run_key,
@@ -214,14 +249,15 @@ class GeminiClient:
             if verdict.kind is QuotaKind.NO_FREE_QUOTA:
                 raise NoFreeQuota(spec.id, verdict)
             if verdict.kind is QuotaKind.PER_MINUTE:
-                by_tokens = any("token" in q.lower() for q in verdict.quota_ids)
-                self.pacer(spec).learn(**{"tpm_limit" if by_tokens else "rpm_limit": verdict.limit})
-            return verdict.retry_after
-        transient = status == 0 or status >= 500 or status == 408
+                self.pacer(spec).learn(**{"tpm_limit" if verdict.by_tokens else "rpm_limit": verdict.limit})
+            return verdict
+        transient = status in (0, 200, 408) or status >= 500  # 200 if the reply arrived damaged.
         self._record(spec, status, "transient" if transient else "rejected", latency, purpose, run_key)
-        if not transient:
-            raise BadRequest(status, redact(text)[:800])
-        return None
+        if transient:
+            return None
+        if status in (401, 403, 404) or (status == 400 and _ABOUT_ACCESS.search(text)):
+            raise AccessRefused(f"HTTP {status}: {redact(text)[:300]}")
+        raise BadRequest(status, redact(text)[:800])
 
 
 def allowed_and_listed(listed: list[dict[str, Any]]) -> list[str]:

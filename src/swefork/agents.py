@@ -5,6 +5,7 @@ controls run through exactly the same tools, user and grading as live models.
 """
 from __future__ import annotations
 
+import itertools
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -12,7 +13,7 @@ from typing import Any, Protocol
 from swefork.llm.gemini import AttemptBudget, GeminiClient, Reply
 from swefork.llm.guard import MAX_OUTPUT_TOKENS
 from swefork.sandbox.tree import File, Tree
-from swefork.tools import DECLARATIONS
+from swefork.tools import DECLARATIONS, SUBMIT
 from swefork.trajectory import NODES
 
 SYSTEM_PROMPT = """\
@@ -24,6 +25,8 @@ then looks at the result and may send another request.
 You have at most {replies} replies for each message of the user. After that the user looks at the workspace as it is. \
 One reply can contain several tool calls, so make calls that do not depend on each other together, for example to \
 read several files at once."""
+
+NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
 
 # Google's documented placeholder for function calls that Gemini did not write itself.
 NOT_BY_GEMINI = "skip_thought_signature_validator"
@@ -46,6 +49,31 @@ class Agent(Protocol):
         """The next model turn for this conversation."""
 
 
+def _closing_words(items: list[dict[str, Any]]) -> str:
+    """What the user read when the agent had finished: its summary, or its last reply without a tool call."""
+    last = next((item["parts"] for item in reversed(items) if item["role"] == "model"), [])
+    calls = [part["functionCall"] for part in last if "functionCall" in part]
+    if calls:
+        return next((str((c.get("args") or {}).get("summary") or "") for c in calls if c.get("name") == SUBMIT), "")
+    return "".join(part.get("text", "") for part in last if not part.get("thought"))
+
+
+def as_the_user_saw_it(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Earlier messages with the agent's closing words, but without its tool use.
+
+    Everything since the latest message of the user stays complete. The free tier accepts only
+    16,000 input tokens a minute for Gemma, and with all tool calls an episode is longer than that.
+    """
+    starts = [i for i, item in enumerate(contents)
+              if item["role"] == "user" and "text" in item["parts"][0] and item["parts"][0]["text"] != NUDGE]
+    short: list[dict[str, Any]] = []
+    for start, end in itertools.pairwise(starts):
+        short.append(contents[start])
+        if words := _closing_words(contents[start + 1:end]).strip():
+            short.append({"role": "model", "parts": [{"text": words}]})
+    return short + contents[starts[-1]:]
+
+
 def without_old_reasoning(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop the reasoning that came before the latest user message.
 
@@ -64,19 +92,19 @@ class GeminiAgent:
                  purpose: str = "live") -> None:
         self.client, self.model, self.thinking, self.purpose = client, model, thinking, purpose
         self.system_prompt = SYSTEM_PROMPT.format(replies=replies)
-        self.drops_reasoning = model.startswith("gemma")
+        self.short_history = model.startswith("gemma")
 
     def describe(self) -> dict[str, Any]:
         return {"kind": "gemini", "model": self.model, "thinking": self.thinking or "model default",
                 "system_prompt": self.system_prompt, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "history": "without reasoning of earlier turns" if self.drops_reasoning else "complete"}
+                "history": "earlier messages without tool use" if self.short_history else "complete"}
 
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
         config: dict[str, Any] = {"maxOutputTokens": MAX_OUTPUT_TOKENS}
         if self.thinking:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking}
-        if self.drops_reasoning:
-            contents = without_old_reasoning(contents)
+        if self.short_history:
+            contents = without_old_reasoning(as_the_user_saw_it(contents))
         body = {"systemInstruction": {"parts": [{"text": self.system_prompt}]}, "contents": contents,
                 "tools": [{"functionDeclarations": DECLARATIONS}], "generationConfig": config}
         return self.client.generate(self.model, body, purpose=self.purpose, budget=budget, run_key=run_key)

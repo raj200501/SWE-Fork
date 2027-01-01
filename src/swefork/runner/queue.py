@@ -120,9 +120,22 @@ class Queue:
                                  (resume_state, job_id))
         self._write(update)
 
-    def suspend(self, claim: Claim, resume_state: str) -> None:
-        """Put a turn back that stopped for a reason outside the agent. It keeps its progress."""
-        self._write(lambda: self._own(claim, "status = 'ready', owner = NULL, resume_state = ?", (resume_state,)))
+    def suspend(self, claim: Claim, resume_state: str, wait: float = 0.0) -> None:
+        """Put a turn back that stopped for a reason outside the agent. It keeps its progress.
+
+        ``wait`` seconds have to pass before it is its turn again, so that others can go first.
+        """
+        self._write(lambda: self._own(claim, "status = 'ready', owner = NULL, resume_state = ?, not_before = ?",
+                                      (resume_state, self._clock() + wait)))
+
+    def revive(self) -> int:
+        """Give turns that were given up another chance. Someone may have repaired what was broken."""
+        return self._write(lambda: self._db.execute(  # type: ignore[return-value]
+            "UPDATE jobs SET status = 'ready', failures = 0, not_before = 0 WHERE status = 'dead'").rowcount)
+
+    def unfinished(self) -> int:
+        with self._lock:
+            return int(self._db.execute("SELECT COUNT(*) FROM jobs WHERE status != 'done'").fetchone()[0])
 
     def fail(self, claim: Claim, error: str, *, retry_after: float, max_failures: int) -> str:
         """Record an infrastructure error. Returns the new status, 'ready' or 'dead'."""

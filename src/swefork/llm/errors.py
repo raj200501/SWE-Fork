@@ -29,6 +29,11 @@ class QuotaVerdict:
     retry_after: float | None = None
     message: str = ""
 
+    @property
+    def by_tokens(self) -> bool:
+        """Too many input tokens in this minute, not too many requests."""
+        return self.kind is QuotaKind.PER_MINUTE and any("token" in quota.lower() for quota in self.quota_ids)
+
 
 class GeminiError(RuntimeError):
     """Base class for every failure raised by the client."""
@@ -60,6 +65,10 @@ class NoFreeQuota(GeminiError):
 
 class ServiceUnavailable(GeminiError):
     """Transient errors continued past the retry budget."""
+
+
+class AccessRefused(ServiceUnavailable):
+    """The service refuses this key, place or model. Not the turn's fault, so it waits like in an outage."""
 
 
 class Interrupted(GeminiError):

@@ -72,7 +72,7 @@ class FreeTierGuard:
     def key(self) -> ApiKey:
         self.require_operator_confirmation()
         self.require_not_halted()
-        value = os.environ.get(KEY_VAR, "")
+        value = os.environ.get(KEY_VAR, "").strip()
         if not value:
             raise GuardViolation(f"{KEY_VAR} is not set")
         return ApiKey(value)

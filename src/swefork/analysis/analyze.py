@@ -25,7 +25,7 @@ from swefork.families import Family
 from swefork.llm.models import list_price_usd, require_allowed
 from swefork.runner.matrix import Job, Matrix
 from swefork.trajectory import FORKS, NODES, path_to
-from swefork.util.jsonio import read_json
+from swefork.util.jsonio import read_json, read_lines
 
 SEED = 20270101
 DRAWS = 10_000
@@ -291,7 +291,7 @@ STATUSES = ("planned", "scored", "scripted", "grader_defect", "simulator_defect"
 def completion(matrix: Matrix, folder: Path, attempts: Sequence[Attempt]) -> dict[str, Any]:
     """What was planned, what was scored, and why the rest is missing. Per model and stage, and in total."""
     done = {f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}": a for a in attempts}
-    events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
+    events = read_lines(folder / "events.jsonl")
     given_up = {row["job"] for row in events if row["kind"] == "infra_error" and row["job_status"] == "dead"}
     table: dict[str, dict[str, dict[str, int]]] = {}
     for job in matrix.jobs():
@@ -308,14 +308,14 @@ def _status(job: Job, done: Mapping[str, Attempt], given_up: Container[str], fol
         return "scripted" if a.scripted else "scored" if a.scored else a.attribution
     suspended = folder / "suspended" / f"{job.id}.json"
     reason = read_json(suspended)["reason"] if suspended.exists() else None
-    if job.id in given_up or reason == "unavailable":
+    if job.id in given_up or reason in ("unavailable", "refused"):
         return "infra_error"
     return "quota_exhausted" if reason == "quota" else "not_reached"
 
 
 def calls(folder: Path) -> dict[str, Any]:
     """The service as we met it: failed requests, waiting times and the list price of what was free."""
-    rows = [json.loads(line) for line in (folder / "calls.jsonl").read_text().splitlines()]
+    rows = read_lines(folder / "calls.jsonl")
     table: dict[str, Any] = {}
     for model in sorted({row["model"] for row in rows}):
         mine = [row for row in rows if row["model"] == model]

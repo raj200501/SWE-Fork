@@ -8,9 +8,11 @@ from __future__ import annotations
 import sqlite3
 import threading
 from dataclasses import asdict, dataclass
+from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from swefork.util.clock import iso
 from swefork.util.jsonio import append_line
 
 SCHEMA = """
@@ -95,6 +97,13 @@ class CostLedger:
                 "SELECT COUNT(*) AS n FROM api_calls WHERE model = ? AND quota_day = ? AND http_status NOT IN (0, 429)",
                 (model, quota_day)).fetchone()
         return int(row["n"])
+
+    def answered_since(self, model: str, moment: datetime) -> bool:
+        """Has the service answered any request for this model since then?"""
+        with self._lock:
+            row = self._db.execute("SELECT 1 FROM api_calls WHERE model = ? AND http_status = 200 AND at >= ? LIMIT 1",
+                                   (model, iso(moment))).fetchone()
+        return row is not None
 
     def observed_daily_limit(self, model: str) -> int | None:
         """The latest per-day limit the server reported for this model, if it ever did."""

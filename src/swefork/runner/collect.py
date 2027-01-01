@@ -4,14 +4,14 @@ What can go wrong decides what happens next:
 
 * daily quota used up: the turn is suspended with its progress, the model rests until the
   reset, and no failure is counted;
-* service overloaded: the same, with a short and growing rest;
+* service overloaded or access refused: the same, with a short and growing rest, and the turn
+  waits longer than the model, so that one request without an answer does not hold up the others;
 * our own infrastructure broke: the turn starts again from its parent, a few times at most,
   and repeated trouble opens a circuit breaker until the sandbox passes its self-test;
 * anything that suggests a bill or a different model: everything stops.
 """
 from __future__ import annotations
 
-import contextlib
 import os
 import threading
 import time
@@ -34,6 +34,7 @@ from swefork.runner.matrix import Job, Matrix, MatrixError, run_key
 from swefork.runner.queue import Claim, LeaseLost, Queue
 from swefork.util.clock import iso, next_quota_reset, quota_day, utc_now
 from swefork.util.jsonio import append_line, read_json, write_json
+from swefork.util.redact import redact
 
 LEASE = 600.0            # Seconds. Renewed every 30, so only a dead process lets one expire.
 MAX_FAILURES = 3         # Infrastructure errors per job before a person has to look.
@@ -41,14 +42,15 @@ BREAKER_AFTER = 3        # Infrastructure errors in a row before everything paus
 FATAL = (GuardViolation, PaidTierSuspected, UnexpectedModelServed, ModelNotAllowed)
 
 
-def quota_rest(now: datetime) -> datetime:
-    """When to ask again after a daily limit.
+def quota_rest(now: datetime, used: int = 0, limit: int | None = None) -> datetime:
+    """When to ask again after a daily limit: normally a few minutes after the next reset.
 
-    Normally a few minutes after the next reset. Resets have been seen to arrive late, so a
-    daily limit met shortly after one is checked again every hour.
+    But resets have been seen to arrive late. So if it is not plausible that this project has
+    ``used`` its ``limit`` since the last one, ask every hour. A refusal costs nothing.
     """
     coming = next_quota_reset(now)
-    if now - (coming - timedelta(days=1)) < timedelta(hours=2):
+    soon_after = now - (coming - timedelta(days=1)) < timedelta(hours=2)
+    if soon_after or (limit is not None and used < 0.8 * limit):
         return now + timedelta(hours=1)
     return coming + timedelta(minutes=3)
 
@@ -70,13 +72,13 @@ class _Stoppable:
 
 class Collector:
     def __init__(self, matrix: Matrix, families: dict[str, Family], agents: Callable[[str], Agent], folder: Path,
-                 queue: Queue, calls: CostLedger, *, healthy: Callable[[], bool],
+                 queue: Queue, calls: CostLedger, *, healthy: Callable[[], bool], code: str = "",
                  now: Callable[[], datetime] = utc_now, stop: threading.Event | None = None) -> None:
         for slug, expected in matrix.families.items():
             if families[slug].digest != expected:
                 raise MatrixError(f"{slug} has changed since the matrix was frozen")
         self.matrix, self.families, self.folder = matrix, families, folder
-        self.queue, self.calls, self.healthy, self.now = queue, calls, healthy, now
+        self.queue, self.calls, self.healthy, self.code, self.now = queue, calls, healthy, code, now
         self.store = Store(folder / "store")
         self.stop = stop or threading.Event()
         self.models = {model: _Stoppable(agents(model), self.stop) for model in matrix.models}
@@ -85,6 +87,7 @@ class Collector:
         self._active: dict[str, Claim] = {}
         self._trouble = 0                        # Infrastructure errors in a row.
         self._overloads: dict[str, int] = {}     # Overloads in a row, per model.
+        self._fruitless: dict[str, int] = {}     # Tries in a row without any answer, per turn.
         self._recover()
 
     # Files
@@ -114,6 +117,7 @@ class Collector:
                 self.queue.restore(job.id, end_state=record["state"])
             elif (path := self._suspended_path(job.id)).exists():
                 self.queue.restore(job.id, resume_state=read_json(path)["state"])
+        self.queue.revive()
 
     def _agent(self, job: Job) -> Agent:
         if self.matrix.models[job.model].plays(job.node):
@@ -125,8 +129,18 @@ class Collector:
 
     # One job
 
+    def _already_done(self, job: Job) -> bool:
+        """True if the result exists, but the queue never heard of it."""
+        path = self.record_path(job.id)
+        if not path.exists():
+            return False
+        self.queue.restore(job.id, end_state=read_json(path)["state"])
+        return True
+
     def _run(self, claim: Claim) -> None:
         job = claim.job
+        if self._already_done(job):
+            return
         key = self._key(job, claim.parent_state)
         engine = TurnEngine(self.families[job.family], self._agent(job), self.store, self.matrix.limits)
         try:
@@ -134,8 +148,8 @@ class Collector:
         except Suspended as stop:
             self._suspend(claim, stop)
             return
-        record |= {"experiment": self.matrix.name, "matrix_sha256": self.matrix.sha256, "model": job.model,
-                   "rep": job.rep, "stage": job.stage, "parent_job": job.parent}
+        record |= {"experiment": self.matrix.name, "matrix_sha256": self.matrix.sha256, "code": self.code,
+                   "model": job.model, "rep": job.rep, "stage": job.stage, "parent_job": job.parent}
         self.queue.renew(claim, LEASE)  # Raises if another worker has taken over.
         write_json(self.record_path(job.id), record, exclusive=True)
         self._suspended_path(job.id).unlink(missing_ok=True)
@@ -146,27 +160,38 @@ class Collector:
         with self._lock:
             self._trouble = 0
             self._overloads.pop(job.model, None)
+            self._fruitless.pop(job.id, None)
 
     def _suspend(self, claim: Claim, stop: Suspended) -> None:
-        job = claim.job
-        write_json(self._suspended_path(job.id), {"state": stop.state, "reason": stop.reason, "at": iso(self.now())})
-        self.queue.suspend(claim, stop.state)
-        self.log("suspended", job=job.id, status=stop.reason)
+        job, now = claim.job, self.now()
+        outage = stop.reason in ("unavailable", "refused")
+        with self._lock:
+            tries = self._fruitless[job.id] = self._fruitless.get(job.id, 0) + 1 if outage and not stop.progress else 0
+        write_json(self._suspended_path(job.id), {"state": stop.state, "reason": stop.reason, "at": iso(now)})
+        self.queue.suspend(claim, stop.state, wait=min(6 * 3600.0, 600.0 * 3 ** (tries - 1)) if tries else 0.0)
+        self.log("suspended", job=job.id, status=stop.reason, cause=redact(str(stop.cause))[:300])
         if stop.reason == "quota":
-            self._rest(job.model, quota_rest(self.now()), "daily quota used up")
-        elif stop.reason == "unavailable":
-            first = 15 if require_allowed(job.model).scarce else 5  # Minutes. It doubles each time in a row.
+            used = self.calls.requests_on(job.model, quota_day(now))
+            self._rest(job.model, quota_rest(now, used, self._daily_limit(job.model)), "daily quota used up")
+        elif outage:
+            scarce = require_allowed(job.model).scarce
+            if not scarce and self.calls.answered_since(job.model, now - timedelta(minutes=2)):
+                return  # Other turns still get answers, so it is enough if this one waits.
+            first = 15 if scarce else 5  # Minutes. It doubles each time in a row.
             with self._lock:
                 times = self._overloads[job.model] = 0 if stop.progress else self._overloads.get(job.model, -1) + 1
-            self._rest(job.model, self.now() + timedelta(minutes=min(60, first * 2**times)), "service overloaded")
+            self._rest(job.model, now + timedelta(minutes=min(60, first * 2**times)), f"service {stop.reason}")
 
     def _rest(self, model: str, until: datetime, reason: str) -> None:
         self.queue.hold(model, until.timestamp(), reason)
         self.log("rest", model=model, until=iso(until), reason=reason)
 
     def _infra_error(self, claim: Claim, error: Exception) -> None:
-        detail = "".join(traceback.format_exception_only(error)).strip()
-        status = self.queue.fail(claim, detail, retry_after=60.0, max_failures=MAX_FAILURES)
+        detail = redact("".join(traceback.format_exception_only(error)).strip())
+        try:
+            status = self.queue.fail(claim, detail, retry_after=60.0, max_failures=MAX_FAILURES)
+        except LeaseLost:
+            status = "already finished or taken over"
         with self._lock:
             self._trouble += 1
         self.log("infra_error", job=claim.job.id, error=detail[:500], job_status=status,
@@ -174,13 +199,16 @@ class Collector:
 
     # Workers
 
+    def _daily_limit(self, model: str) -> int | None:
+        return self.calls.observed_daily_limit(model) or require_allowed(model).rpd
+
     def _may_work(self, model: str, index: int) -> bool:
         if self.queue.held(model) is not None:
             return False
         if index == 0:
             return True
         # Near the daily limit only the first worker goes on, so that few turns are cut in the middle.
-        cap = self.calls.observed_daily_limit(model) or require_allowed(model).rpd
+        cap = self._daily_limit(model)
         if cap is None:
             return True
         return self.calls.requests_on(model, quota_day(self.now())) < cap - 20 * self.matrix.models[model].workers
@@ -201,42 +229,55 @@ class Collector:
     def work(self, model: str, index: int) -> None:
         owner = f"{os.getpid()}:{model}:{index}"
         while not self.stop.is_set() and self.now() < self.matrix.stop_at:
-            self._check_health()
-            if not self._may_work(model, index):
-                self.stop.wait(20)
-                continue
-            claim = self.queue.claim(model, owner, LEASE)
-            if claim is None:
-                if self.queue.runnable(model) == 0:
-                    return
-                self.stop.wait(3)
-                continue
-            with self._lock:
-                self._active[owner] = claim
             try:
-                self._run(claim)
-            except FATAL as error:
-                self.fatal = f"{type(error).__name__}: {error}"
-                self.log("halted", job=claim.job.id, error=self.fatal)
-                self.stop.set()
-            except NoFreeQuota as error:
-                self.queue.fail(claim, str(error), retry_after=0, max_failures=10**9)
-                self._rest(model, self.matrix.stop_at, "no free quota for this model")
-            except (LeaseLost, FileExistsError) as error:
-                self.log("discarded", job=claim.job.id, error=str(error))
-            except Exception as error:  # Anything unknown is our problem, never the agent's.
-                self._infra_error(claim, error)
-            finally:
-                with self._lock:
-                    self._active.pop(owner, None)
+                if not self._step(model, index, owner):
+                    return
+            except Exception:  # The bookkeeping itself failed, for example because the disk was full.
+                traceback.print_exc()
+                self.stop.wait(60)
+
+    def _step(self, model: str, index: int, owner: str) -> bool:
+        """Play one turn, or wait a moment. False if nothing is left for this model."""
+        self._check_health()
+        if not self._may_work(model, index):
+            self.stop.wait(20)
+            return True
+        claim = self.queue.claim(model, owner, LEASE)
+        if claim is None:
+            self.stop.wait(3)
+            return self.queue.runnable(model) > 0
+        with self._lock:
+            self._active[owner] = claim
+        try:
+            self._run(claim)
+        except FATAL as error:
+            self.stop.set()
+            self.fatal = f"{type(error).__name__}: {error}"
+            self.log("halted", job=claim.job.id, error=redact(self.fatal))
+        except NoFreeQuota as error:
+            self.queue.fail(claim, str(error), retry_after=0, max_failures=10**9)
+            self._rest(model, self.now() + timedelta(hours=6), "no free quota for this model")
+        except (LeaseLost, FileExistsError) as error:
+            self.log("discarded", job=claim.job.id, error=str(error))
+            self._already_done(claim.job)
+        except Exception as error:  # Anything unknown is our problem, never the agent's.
+            self._infra_error(claim, error)
+        finally:
+            with self._lock:
+                self._active.pop(owner, None)
+        return True
 
     def _keep_leases(self) -> None:
         while not self.stop.wait(30):
             with self._lock:
                 active = list(self._active.values())
             for claim in active:
-                with contextlib.suppress(LeaseLost):  # The worker finds out before it writes anything.
+                try:
                     self.queue.renew(claim, LEASE)
+                except LeaseLost:
+                    pass  # The worker finds out before it writes anything.
+                except Exception:
+                    traceback.print_exc()  # Ten more tries before the lease runs out.
 
     def run(self, **context: Any) -> str | None:
         """Work until nothing is left. Returns the reason if something forced a stop."""

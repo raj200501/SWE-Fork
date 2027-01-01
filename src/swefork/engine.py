@@ -10,13 +10,14 @@ import copy
 from dataclasses import asdict, dataclass
 from typing import Any
 
-from swefork.agents import Agent, Step
+from swefork.agents import NUDGE, Agent, Step
 from swefork.checkpoints import State, Store
 from swefork.director import Director, Phrasing, as_authored, user_view
 from swefork.families import Family
 from swefork.grading import grade, observe_hidden, verdicts_for
 from swefork.ledger import Ledger
 from swefork.llm.errors import (
+    AccessRefused,
     AttemptCapReached,
     DailyQuotaExhausted,
     Interrupted,
@@ -32,9 +33,9 @@ from swefork.util.clock import iso, utc_now
 from swefork.util.redact import redact
 
 PROTOCOL = 5  # Raise this when a change here could alter results. It is part of every run key.
-NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
 SPENT = ("requests", "tokens", "tool_calls")
-_STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", Interrupted: "stopped"}
+_STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", AccessRefused: "refused",
+                 Interrupted: "stopped"}
 
 
 @dataclass(frozen=True)
@@ -59,8 +60,8 @@ class Suspended(Exception):
 
 
 def _say(contents: list[dict[str, Any]], text: str) -> None:
-    """Add a user message. It joins the tool results if those are still unanswered."""
-    if contents and contents[-1]["role"] == "user":
+    """Add a user message. It never shares an item with tool results, because Gemma does not answer that."""
+    if contents and contents[-1]["role"] == "user" and "text" in contents[-1]["parts"][-1]:
         contents[-1]["parts"].append({"text": text})
     else:
         contents.append({"role": "user", "parts": [{"text": text}]})
@@ -121,9 +122,6 @@ class TurnEngine:
                       "contents_before": len(state.contents), "started_at": iso(utc_now()), "correction": 0,
                       "phase_requests": 0, "nudged": False, "malformed": 0, "steps": [], "submissions": [],
                       "suspensions": [], "spent": dict.fromkeys(SPENT, 0)}
-        if state.contents and state.contents[-1]["role"] == "user":
-            # The unanswered tool results of the last turn and the new message form one item.
-            state.turn["contents_before"] -= 1
         _say(state.contents, message)
         if first:
             _say(state.contents, overview(self.store.get_tree(state.tree).under("workspace")))

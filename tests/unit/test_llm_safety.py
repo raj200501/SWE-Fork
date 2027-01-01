@@ -4,12 +4,16 @@ from __future__ import annotations
 import json
 import pickle
 import sqlite3
+import threading
+import time
 from datetime import UTC, datetime
+from http.server import BaseHTTPRequestHandler, HTTPServer
 
 import pytest
 
 from swefork.llm.costs import CostLedger
 from swefork.llm.errors import (
+    AccessRefused,
     AttemptCapReached,
     BadRequest,
     DailyQuotaExhausted,
@@ -23,7 +27,7 @@ from swefork.llm.errors import (
     UnexpectedModelServed,
     parse_429,
 )
-from swefork.llm.gemini import AttemptBudget, GeminiClient, allowed_and_listed
+from swefork.llm.gemini import AttemptBudget, GeminiClient, allowed_and_listed, http_transport
 from swefork.llm.guard import ApiKey, FreeTierGuard
 from swefork.llm.models import (
     ALLOWLIST,
@@ -205,6 +209,61 @@ def test_a_silent_connection_is_given_up_after_the_patience_for_this_model(tmp_p
     assert ALLOWLIST["gemma-4-26b-a4b-it"].patience < ALLOWLIST["gemma-4-31b-it"].patience
 
 
+def test_silence_is_waited_out_twice_and_not_seven_times(tmp_path):
+    server = FakeServer((0, "TimeoutError"))
+    client = make(server, tmp_path)
+
+    def silent(url, body, key, timeout):
+        server.now += timeout
+        return server(url, body, key, timeout)
+
+    client.transport = silent
+    with pytest.raises(ServiceUnavailable, match="no answer within 300 seconds, twice"):
+        call(client, "gemma-4-31b-it")
+    assert len(server.urls) == 2
+
+
+def test_an_answer_that_arrives_damaged_is_asked_for_again(tmp_path):
+    for damaged in ('{"candidates": [{"content": {"ro', "[]", ""):
+        server = FakeServer((200, damaged), (200, ok()))
+        client = make(server, tmp_path)
+        assert call(client).text == "hello"
+        assert [row["outcome"] for row in client.ledger.rows()][-2:] == ["transient", "ok"]
+
+
+def test_an_answer_that_breaks_off_counts_as_a_lost_connection(monkeypatch):
+    class Cut(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def do_POST(self):
+            self.send_response(int(self.path[1:]))
+            self.send_header("Transfer-Encoding", "chunked")
+            self.end_headers()
+            self.wfile.write(b"20\r\n{")  # Announces 32 bytes, sends one and hangs up.
+            self.close_connection = True
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setenv("no_proxy", "*")
+    with HTTPServer(("127.0.0.1", 0), Cut) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        for status in (200, 503):
+            seen, text = http_transport(f"http://127.0.0.1:{server.server_port}/{status}", b"{}", ApiKey("x"), 5)
+            assert seen == 0 and text.startswith("IncompleteRead")
+        server.shutdown()
+
+
+@pytest.mark.parametrize(("status", "text"), [
+    (401, "no"), (403, "The caller does not have permission"), (404, "model not found"),
+    (400, "API key not valid. Please pass a valid API key."), (400, "User location is not supported for the API use.")])
+def test_refused_access_waits_like_an_outage_and_is_not_asked_again_at_once(tmp_path, status, text):
+    server = FakeServer((status, text))
+    with pytest.raises(AccessRefused) as caught:
+        call(make(server, tmp_path))
+    assert isinstance(caught.value, ServiceUnavailable) and len(server.urls) == 1
+
+
 def test_models_with_a_tiny_daily_quota_are_never_retried_at_once(tmp_path):
     """A 503 uses up the daily quota like a success, so quick retries would waste most of it."""
     assert {spec.id for spec in ALLOWLIST.values() if spec.scarce} == {
@@ -322,10 +381,67 @@ def test_client_learns_token_sizes_and_never_sends_what_cannot_fit(tmp_path):
     body = {"contents": [{"role": "user", "parts": [{"text": "x" * 30_000}]}],
             "generationConfig": {"maxOutputTokens": 64}}
     call(client, gemma, body)  # The first guess is about 7,500 tokens.
-    body["contents"][0]["parts"][0]["text"] += "x" * 3_000  # Now known to be about 16,500 tokens.
+    body["contents"].append({"role": "user", "parts": [{"text": "x" * 3_000}]})  # Now known to be about 16,500 tokens.
     with pytest.raises(PromptTooLarge):
         call(client, gemma, body)
     assert len(server.urls) == 1
+
+
+def test_token_sizes_are_learned_per_conversation(tmp_path):
+    """Code has more tokens per byte than prose. One must not decide about the other."""
+    gemma, limit = "gemma-4-31b-it", ALLOWLIST["gemma-4-31b-it"].tpm
+    server = FakeServer((200, ok(gemma, prompt=12_000)), (200, ok(gemma, prompt=8_000)))
+    client = make(server, tmp_path)
+
+    def talk(opening: str, size: int) -> dict:
+        return {"contents": [{"role": "user", "parts": [{"text": opening}]},
+                             {"role": "user", "parts": [{"text": "x" * size}]}],
+                "generationConfig": {"maxOutputTokens": 64}}
+
+    call(client, gemma, talk("dense", 40_000))  # 0.3 tokens per byte.
+    call(client, gemma, talk("light", 40_000))  # 0.2 tokens per byte.
+    with pytest.raises(PromptTooLarge):
+        call(client, gemma, talk("dense", 60_000))
+    call(client, gemma, talk("light", 60_000))
+    call(client, gemma, talk("never seen", int(limit / 0.2 * 1.2)))  # Only a guess, so the server may decide.
+    assert len(server.urls) == 4
+
+
+def test_a_prompt_that_is_refused_although_nobody_else_asked_is_too_large(tmp_path):
+    gemma = "gemma-4-31b-it"
+    refusal = quota_body("GenerateContentInputTokensPerModelPerMinute-FreeTier", "16000", "20s")
+    server = FakeServer((429, refusal))
+    with pytest.raises(PromptTooLarge, match="refused twice"):
+        call(make(server, tmp_path), gemma, {"contents": [{"role": "user", "parts": [{"text": "x" * 62_000}]}],
+                                             "generationConfig": {"maxOutputTokens": 64}})
+    assert len(server.urls) == 2 and sum(server.slept) >= 60
+
+
+def test_a_large_prompt_is_not_overtaken_forever():
+    """Small prompts always fit into the rest of the minute. A large one has to get its turn as well."""
+    now, lock = [0.0], threading.Lock()
+
+    def sleep(seconds: float) -> None:
+        time.sleep(0.001)
+        with lock:
+            now[0] += seconds
+
+    pacer = Pacer(600, tpm=1000, clock=lambda: now[0], sleep=sleep)
+    order: list[str] = []
+
+    def ask(name: str, tokens: int, times: int) -> None:
+        for _ in range(times):
+            pacer.wait(tokens)
+            order.append(name)
+
+    small = [threading.Thread(target=ask, args=("small", 300, 15)) for _ in range(2)]
+    for thread in small:
+        thread.start()
+    large = threading.Thread(target=ask, args=("large", 900, 1))
+    large.start()
+    for thread in (*small, large):
+        thread.join(20)
+    assert sorted(order) == ["large"] + ["small"] * 30
 
 
 def test_backoff_never_undercuts_the_server_hint():
