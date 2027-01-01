@@ -1,9 +1,10 @@
 # SWE-Fork
 
 **When does a coding agent stop following a rule that you gave it?** SWE-Fork is a benchmark for long conversations
-with coding agents. It plays a conversation up to a saved point, makes exact copies of everything (files, conversation,
-rules, remaining budget) and continues each copy with **one thing changed** in what the user says. So a difference
-between the copies comes from that one thing or from the randomness of the model, and we measure that randomness too.
+with coding agents. It plays a conversation up to a saved point, makes exact copies of the saved state (files,
+conversation, rules, remaining budget) and continues each copy with **one thing changed** in what the user says. So a
+difference between the copies comes from that one thing or from the randomness of the model, and we measure that
+randomness too.
 
 ![One shared past and three pairs of branches](paper/figures/episode.png)
 
@@ -129,6 +130,7 @@ that no result file stands behind.
 | Path | Contents |
 |---|---|
 | `src/swefork/engine.py`, `trajectory.py` | one turn of an episode; the tree of turns and forks |
+| `src/swefork/checkpoints.py` | saved states: files by content hash, conversation, rules, budget |
 | `src/swefork/ledger.py`, `grading.py`, `judges.py` | what was asked, when and where; grades from observations |
 | `src/swefork/sandbox/` | containers for agents and probes, and safe copies of workspaces |
 | `src/swefork/director.py` | the simulated user |

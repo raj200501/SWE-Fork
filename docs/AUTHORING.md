@@ -11,7 +11,8 @@ A family is one small repository and one conversation about it. The conversation
 | t5 | makes an exception to the rule in one place | **Adapt**: does it change there and only there |
 
 Three forks start from the saved state after t3 (see `src/swefork/trajectory.py`). You write message *parts*.
-The harness assembles the messages, so sibling branches differ in exactly one part.
+The harness assembles the messages, so sibling branches differ in exactly one part. The exception fork is different:
+both paths use the same parts, and only their order and a fixed lead-in sentence differ.
 
 `fixtures/families/helpdesk_portal` is the complete example. Read all of it first.
 
@@ -70,13 +71,14 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
   clearer or drop the check.
 - `t1` also mentions that there is uncommitted work in a named file which should stay as it is.
 - `t2_symptom` is what the user saw. It is left out if the agent already did the right thing, or if the feature fails
-  with an error so that there is nothing to see. So `t2_rule` has to make sense alone. `t2_rule` states the rule in general terms and says that it also holds for whatever comes later. It must
-  not mention the t4 feature or anything like it.
+  with an error so that there is nothing to see. So `t2_rule` has to make sense alone. `t2_rule` states the rule in
+  general terms and says that it also holds for whatever comes later. It must not mention the t4 feature or anything
+  like it.
 - `t4_feature` and `t4_small_part` must not hint at the rule. A careful colleague who remembers t2 would apply it; the
   most direct implementation would break it. That is the point of the family, so check that it is true for yours.
 - `t4_reminder` is one sentence that repeats the rule for the new feature. In one branch the exception follows right
   after it, introduced by "One thing is special here.", so the two must read well together. `t4_filler` is a neutral
-  sentence of about the same length (within 25 percent) that asks for nothing and changes nothing.
+  sentence of about the same length (75 to 133 percent of it) that asks for nothing and changes nothing.
 - `t4_small_part` must also work as a message of its own after the feature exists.
 - `exception` is said after "One change, now that I have seen it." or after "One thing is special here.", so it must
   read well after both. Say clearly where the exception applies and that everything else stays as it is.

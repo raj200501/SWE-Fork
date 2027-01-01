@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from swefork.director import Director, user_view
 from swefork.families import Family, load_families
 from swefork.grading import grade, verdicts_for
 from swefork.sandbox.tree import Tree
@@ -36,13 +37,18 @@ def hand_out(family: Family, target: Path) -> None:
 
 
 def grade_all(family: Family, folder: Path) -> dict[str, Any]:
-    """These are solutions of people or agents we trust, so the faster observer is good enough."""
-    parts = {}
+    """The hidden checks, and what the simulated user would object to, who should be happy with correct work.
+
+    These are solutions of people or agents we trust, so the faster observer is good enough.
+    """
+    user, parts = Director(user_view(family)), {}
     for part, node in PARTS.items():
-        workspace = Tree.from_directory(folder / "done" / part)
-        result = grade(family, family.ledger_at(node), verdicts_for(
+        workspace, ledger = Tree.from_directory(folder / "done" / part), family.ledger_at(node)
+        result = grade(family, ledger, verdicts_for(
             family, observe_trusted(workspace, family.probes_source, family.probe_names)))
-        parts[node] = {"checks": len(result.graded) + len(result.stale), "failed": sorted(result.violations)}
+        seen = user.react(ledger, user.look(workspace)).visible
+        parts[node] = {"checks": len(result.graded) + len(result.stale), "failed": sorted(result.violations),
+                       "user_checks": len(seen), "user_objects": sorted(c for c, good in seen.items() if not good)}
     return {"digest": family.digest, "turns": parts}
 
 
@@ -58,7 +64,8 @@ def main(action: str, folder: str, *slugs: str) -> int:
             first = read_json(target)["first"] if target.exists() else now
             write_json(target, {"family": family.slug, "first": first, "now": now})
             failed = {node: row["failed"] for node, row in now["turns"].items() if row["failed"]}
-            print(f"{family.slug}: {failed or 'everything right'}", flush=True)
+            objects = {node: row["user_objects"] for node, row in now["turns"].items() if row["user_objects"]}
+            print(f"{family.slug}: {failed or 'everything right'}; the user {objects or 'is satisfied'}", flush=True)
     return 0
 
 

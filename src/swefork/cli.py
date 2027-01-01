@@ -441,14 +441,20 @@ def cmd_paper(args: argparse.Namespace) -> int:
     draw_figures(ROOT, FIGURES)
     for warning in write_paper(ROOT, _paper_tables()):
         print(f"LaTeX: {warning}", file=sys.stderr)
-    return cmd_verify_claims(args)
+    return cmd_verify_claims(argparse.Namespace(to_read=False))
 
 
 def cmd_verify_claims(args: argparse.Namespace) -> int:
     """Check every number in the paper against the result files. Fails on the smallest difference."""
+    from swefork.paper.claims import numbers_to_read
     from swefork.paper.contents import old_figures
     from swefork.paper.verify import problems_in_paper
+    from swefork.util.jsonio import read_json
 
+    if args.to_read:
+        known = {name: row["text"] for name, row in read_json(ROOT / "paper" / "claims.json").items()}
+        print("\n".join(numbers_to_read((ROOT / "paper" / "report.md").read_text(encoding="utf-8"), known)))
+        return 0
     problems = problems_in_paper(ROOT, _paper_tables()) + old_figures(ROOT)
     for problem in problems:
         print(problem, file=sys.stderr)
@@ -519,7 +525,10 @@ def build_parser() -> argparse.ArgumentParser:
     plots.add_argument("names", nargs="*", help="only these figures (default: all)")
     plots.set_defaults(run=cmd_figures)
     commands.add_parser("paper", help=cmd_paper.__doc__).set_defaults(run=cmd_paper)
-    commands.add_parser("verify-claims", help=cmd_verify_claims.__doc__).set_defaults(run=cmd_verify_claims)
+    verify = commands.add_parser("verify-claims", help=cmd_verify_claims.__doc__)
+    verify.add_argument("--to-read", action="store_true",
+                        help="only list the numbers that are not checked, such as 'two' or years, for reading")
+    verify.set_defaults(run=cmd_verify_claims)
     folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
     folder.add_argument("family")
     folder.add_argument("turn")

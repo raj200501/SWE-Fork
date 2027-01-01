@@ -92,4 +92,6 @@ def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[st
         summary[when] = {"families_all_right": _share(not any(failed) for failed in turns),
                          "turns_all_right": _share(not failed for family in turns for failed in family),
                          "checks_failed": sum(len(failed) for family in turns for failed in family)}
+    right = [row for report in reports for row in report["now"]["turns"].values() if not row["failed"]]
+    summary["user_satisfied_with_right_turns"] = _share(not row["user_objects"] for row in right)
     return summary

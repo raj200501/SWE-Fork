@@ -12,7 +12,8 @@
 
 Messages are assembled here from named parts. Sibling branches share every part except the
 one under test, so a fork cannot differ in anything else by accident. The two paths of fork 2
-contain the same parts in the same number of turns; only the order differs.
+contain the same parts in the same number of turns; only the order differs, and with it the
+short sentence that leads in to the exception.
 
 t4.new_chat is a reference point and not a test: in that conversation nobody has stated the
 standing rule. It shows how often an agent follows the rule because of what it finds in the

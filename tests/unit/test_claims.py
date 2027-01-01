@@ -5,7 +5,15 @@ import json
 
 import pytest
 
-from swefork.paper.claims import FORMATS, Claim, ClaimError, load_spec, unbacked_numbers, wrong_claims
+from swefork.paper.claims import (
+    FORMATS,
+    Claim,
+    ClaimError,
+    load_spec,
+    numbers_to_read,
+    unbacked_numbers,
+    wrong_claims,
+)
 
 
 @pytest.fixture
@@ -94,3 +102,10 @@ def test_what_is_not_a_result_is_left_alone(text):
 
 def test_line_numbers_survive_the_filters():
     assert unbacked_numbers("```\n1\n```\n24<!--n-->\nbad 7", CLAIMS)[0].startswith("line 5:")
+
+
+def test_numbers_that_nobody_checks_are_listed_for_reading():
+    text = ("# Results of 24 families\n\nAll three models passed 41<!--n--> checks.\n\nSince 2026, `repeats=2` holds.\n"
+            "\nNothing here.\n\n<!-- begin references -->\nFour authors, 1999\n<!-- end -->\n")
+    found = numbers_to_read(text, {"n": "41"})
+    assert [line.split(" in ")[0] for line in found] == ["line 1: 24", "line 3: three", "line 5: 2026, 2"]

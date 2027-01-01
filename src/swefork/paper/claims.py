@@ -160,9 +160,16 @@ _NO_RESULT = (
     re.compile(r"\b[THE]\d\b"),                                  # turns, hypotheses and gates,
     re.compile(r"\b(?:19|20)\d\d\b(?![.,]?\d|%)"),              # years.
 )
+_NO_TEXT = _NO_RESULT[2:5]  # References, HTML and link targets.
+_LEFT_OUT = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine)\b|\b(?:19|20)\d\d\b", re.IGNORECASE)
 _NUMBER = re.compile(
     r"\d[\d.,]*|\b(?:ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty"
     r"|seventy|eighty|ninety|hundred|thousand|million|half|third|quarter|twice|double|percent)\b", re.IGNORECASE)
+
+
+def _blank(match: re.Match[str]) -> str:
+    """The same length and the same lines, so that line numbers stay right."""
+    return re.sub(r"[^\n]", " ", match[0])
 
 
 def _without_claims(text: str, claims: Mapping[str, str]) -> str:
@@ -181,14 +188,27 @@ def unbacked_numbers(text: str, claims: Mapping[str, str], phrases: Iterable[str
     ``phrases`` are exact wordings that contain a number but state no result of ours, such as
     names of models. Each of them is listed with a reason in paper/not-claims.json.
     """
-    def blank(match: re.Match[str]) -> str:
-        return re.sub(r"[^\n]", " ", match[0])
-
     text = _without_claims(text, claims)
     for pattern in _NO_RESULT:
-        text = pattern.sub(blank, text)
+        text = pattern.sub(_blank, text)
     for phrase in sorted(phrases, key=len, reverse=True):
         words = r"\s+".join(map(re.escape, phrase.split()))  # A line may break anywhere.
-        text = re.sub(rf"(?<!\w){words}(?!\w)", blank, text)
+        text = re.sub(rf"(?<!\w){words}(?!\w)", _blank, text)
     return [f"line {number}: {match[0]!r} in {line.strip()[:100]!r}"
             for number, line in enumerate(text.splitlines(), 1) for match in _NUMBER.finditer(line)]
+
+
+def numbers_to_read(text: str, claims: Mapping[str, str]) -> list[str]:
+    """Numbers that ``unbacked_numbers`` leaves out, because most of them state no result: words below ten,
+    years, and everything in headings and code. Somebody has to read these lines."""
+    text = _without_claims(text, claims)
+    for pattern in _NO_TEXT:
+        text = pattern.sub(_blank, text)
+    lines = []
+    for number, line in enumerate(text.splitlines(), 1):
+        found = [match[0] for match in _LEFT_OUT.finditer(line)]
+        for part in [line] if line.startswith("#") else re.findall(r"`[^`]*`", line):
+            found += [match[0] for match in _NUMBER.finditer(part)]
+        if found:
+            lines.append(f"line {number}: {', '.join(found)} in {line.strip()[:160]!r}")
+    return lines

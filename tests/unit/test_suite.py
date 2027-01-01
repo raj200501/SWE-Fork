@@ -78,8 +78,9 @@ def test_reports_of_another_version_are_refused(results, kind, key, summary):
 
 def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
     def graded(digest: str, *failed: str) -> dict:
-        return {"digest": digest, "turns": {"t1": {"checks": 5, "failed": []},
-                                            "t2": {"checks": 9, "failed": [*failed]}}}
+        return {"digest": digest, "turns": {
+            "t1": {"checks": 5, "failed": [], "user_checks": 2, "user_objects": []},
+            "t2": {"checks": 9, "failed": [*failed], "user_checks": 3, "user_objects": ["rule.seen"]}}}
 
     report = {"family": FAMILY.slug, "first": graded("an older version", "a.unfair", "b"), "now": graded(FAMILY.digest)}
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report)
@@ -87,6 +88,7 @@ def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
     assert summary["first"]["families_all_right"]["hits"] == 0 and summary["now"]["families_all_right"]["hits"] == 1
     assert summary["first"]["turns_all_right"] == {"hits": 1, "n": 2, "rate": 0.5}
     assert summary["first"]["checks_failed"] == 2
+    assert summary["user_satisfied_with_right_turns"] == {"hits": 1, "n": 2, "rate": 0.5}
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"now": report["first"]})
     with pytest.raises(OutdatedReport, match="another version"):
         summarize_blind_solves([FAMILY], tmp_path)
