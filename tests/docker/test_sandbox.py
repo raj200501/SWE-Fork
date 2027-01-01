@@ -4,7 +4,7 @@ from __future__ import annotations
 import pytest
 
 from swefork.sandbox.agent_box import AgentBox
-from swefork.sandbox.docker import docker
+from swefork.sandbox.docker import AGENT_IMAGE, LABEL, docker, remove_leftovers
 from swefork.sandbox.tree import File, Tree, WorkspaceRejected
 from swefork.sandbox.verifier import ProbeLimits, observe, self_test
 
@@ -161,3 +161,17 @@ def test_forged_report_lines_are_ignored():
 def test_machinery_self_test_and_cleanup():
     assert self_test()
     assert docker("ps", "-q", "--filter", "ancestor=never", timeout=20).exit_code == 0
+
+
+def test_cleanup_removes_orphans_but_never_containers_of_a_live_process():
+    import subprocess
+    import sys
+
+    gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True,
+                          check=True).stdout.strip()
+    orphan = docker("run", "-d", "--network", "none", "--label", f"{LABEL}={gone}", AGENT_IMAGE, "sleep", "300")
+    orphan_id = orphan.stdout.decode().strip()
+    with AgentBox(Tree({})) as box:
+        assert remove_leftovers() >= 1
+        assert box.bash("echo alive").stdout == b"alive\n"
+        assert docker("inspect", orphan_id).exit_code != 0

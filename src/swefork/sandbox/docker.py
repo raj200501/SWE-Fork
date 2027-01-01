@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import functools
 import hashlib
+import os
 import subprocess
 import threading
 import time
@@ -32,7 +33,7 @@ LABEL = "swefork"
 
 # The same restrictions apply to every container we start.
 HARDENING = ("--network", "none", "--read-only", "--cap-drop", "ALL", "--security-opt", "no-new-privileges",
-             "--init", "--ipc", "none", "--label", f"{LABEL}=1")
+             "--init", "--ipc", "none", "--label", f"{LABEL}={os.getpid()}")
 
 
 class InfraError(RuntimeError):
@@ -151,8 +152,11 @@ def ensure_image(image: str) -> None:
 
 
 def remove_leftovers() -> int:
-    """Remove containers left by a crashed worker. Only touches containers with our label."""
-    listed = must(docker("ps", "-aq", "--filter", f"label={LABEL}=1"), "listing containers").stdout.split()
-    if listed:
-        docker("rm", "-f", *(item.decode() for item in listed))
-    return len(listed)
+    """Remove containers whose owner process no longer exists. Other live runs keep theirs."""
+    listed = must(docker("ps", "-a", "--filter", f"label={LABEL}", "--format", f'{{{{.ID}}}} {{{{.Label "{LABEL}"}}}}'),
+                  "listing containers").stdout.decode().split("\n")
+    orphans = [name for name, _, owner in (line.partition(" ") for line in listed)
+               if name and not (owner.isdigit() and os.path.exists(f"/proc/{owner}"))]
+    if orphans:
+        docker("rm", "-f", *orphans)
+    return len(orphans)
