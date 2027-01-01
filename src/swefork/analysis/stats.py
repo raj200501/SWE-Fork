@@ -49,9 +49,9 @@ def mcnemar_exact(only_first: int, only_second: int) -> float:
 def sign_flip_exact(totals: Iterable[int]) -> float:
     """Exact two-sided test with whole clusters as units.
 
-    ``totals`` holds one number per cluster: how many pairs favor the second branch minus how
-    many favor the first. Without an effect, each cluster's total could equally well have had
-    the opposite sign. All sign combinations are counted, not sampled.
+    ``totals`` holds one number per cluster: by how much it favors the second branch, in any
+    unit that makes all of them whole numbers. Without an effect, each of them could equally
+    well have had the opposite sign. All sign combinations are counted, not sampled.
     """
     totals = list(totals)
     sizes = [abs(t) for t in totals if t]

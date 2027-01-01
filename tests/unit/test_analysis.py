@@ -219,7 +219,7 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     write_json(tmp_path / contents.LIVE, analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}))
     made = {name: contents.TABLES[name](tmp_path).markdown(name, tmp_path)
             for name in ("capabilities", "forks", "completion", "effort", "service")}
-    assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.2.2-->" in made["capabilities"]
+    assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.1.2-->" in made["capabilities"]
     assert "Gemma 4 26B (exploratory) | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
     assert "| Reminder | All main models | 2<!--t.forks.1.3--> | 0.0%" in made["forks"]
     assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
@@ -231,6 +231,23 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         assert (tmp_path / "figures" / f"{name}.pdf").read_bytes() == first, "drawing twice gives the same file"
+
+
+def test_a_model_with_more_repetitions_does_not_count_more(monkeypatch):
+    def pair(model, rep, first, second):
+        parent = Attempt(turn("t3", model=model, rep=rep), FAMILY)
+        both = [Attempt(turn(node, look(node, () if ok else FAMILY.transfer_checks), model=model, rep=rep), FAMILY)
+                for node, ok in (("t4.no_reminder", first), ("t4.explicit_reminder", second))]
+        for branch in both:
+            branch.parent = parent
+        return tuple(both)
+
+    # One model gains in its only pair, the other one neither gains nor loses in four.
+    pairs = [pair(LITE, 1, False, True), *(pair(GEMMA, rep, rep < 3, rep < 3) for rep in (1, 2, 3, 4))]
+    row = analysis.compare(pairs, reuse)
+    assert (row["pairs"], row["only_second"], row["only_first"]) == (5, 1, 0)
+    assert (row["mean_first"], row["mean_second"], row["lift"]) == (0.25, 0.75, 0.5), "means of two models"
+    assert row["second"]["hits"] == 3 and row["families_up"] == 1 and row["p_family"] == 1.0
 
 
 def test_prefix_sharing_is_counted_against_separate_runs(collection):

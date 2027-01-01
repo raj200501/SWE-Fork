@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import json
+import math
 import statistics
 from collections import Counter, defaultdict
 from collections.abc import Callable, Iterable, Sequence
+from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
@@ -105,8 +107,23 @@ def fork_pairs(attempts: Iterable[Attempt], fork: str) -> list[Pair]:
     return [p for p in pairs if p[0].scored and p[1].scored]
 
 
+def _family_means(pairs: Sequence[Pair], results: Sequence[tuple[bool, bool]]) -> dict[str, tuple[Fraction, Fraction]]:
+    """Success of both branches by family. Repetitions are averaged first, then models.
+
+    So a model that repeated the suite more often is measured better, but does not count more.
+    """
+    cells: dict[str, dict[str, list[Sequence[float | Fraction]]]] = defaultdict(lambda: defaultdict(list))
+    for (a, _), result in zip(pairs, results, strict=True):
+        cells[a.family.slug][a.model].append(result)
+
+    def mean(rows: Sequence[Sequence[float | Fraction]]) -> tuple[Fraction, Fraction]:
+        first, second = (sum(map(Fraction, column)) / len(rows) for column in zip(*rows, strict=True))
+        return first, second
+    return {family: mean([mean(reps) for reps in models.values()]) for family, models in cells.items()}
+
+
 def compare(pairs: Sequence[Pair], measure: Measure) -> dict[str, Any]:
-    """Paired comparison. ``lift`` is the second branch minus the first, in shares of pairs."""
+    """Paired comparison. ``lift`` is the second branch minus the first, with equal weight for every family."""
     results = [(measure(a), measure(b)) for a, b in pairs]
     counts = Counter(results)
     only_first, only_second = counts[True, False], counts[False, True]
@@ -118,15 +135,17 @@ def compare(pairs: Sequence[Pair], measure: Measure) -> dict[str, Any]:
         "p_mcnemar": stats.mcnemar_exact(only_first, only_second)}
     if not pairs:
         return row
-    gains: dict[str, list[float]] = defaultdict(list)
-    for (a, _), (x, y) in zip(pairs, results, strict=True):
-        gains[a.family.slug].append(float(y) - float(x))
-    totals = {family: int(sum(values)) for family, values in gains.items()}
-    spread = stats.cluster_bootstrap(gains, seed=SEED, draws=DRAWS)
+    means = _family_means(pairs, results)
+    gains = {family: second - first for family, (first, second) in means.items()}
+    spread = stats.cluster_bootstrap({family: [float(gain)] for family, gain in gains.items()}, seed=SEED, draws=DRAWS)
+    whole = math.lcm(*(gain.denominator for gain in gains.values()))  # The exact test counts in whole numbers.
     return row | {
-        "lift": stats.micro(gains), "low": spread.low, "high": spread.high, "macro_lift": stats.macro(gains),
-        "families": len(gains), "families_up": sum(t > 0 for t in totals.values()),
-        "families_down": sum(t < 0 for t in totals.values()), "p_family": stats.sign_flip_exact(totals.values()),
+        "mean_first": float(statistics.mean(first for first, _ in means.values())),
+        "mean_second": float(statistics.mean(second for _, second in means.values())),
+        "lift": float(statistics.mean(gains.values())), "low": spread.low, "high": spread.high,
+        "families": len(gains), "families_up": sum(gain > 0 for gain in gains.values()),
+        "families_down": sum(gain < 0 for gain in gains.values()),
+        "p_family": stats.sign_flip_exact(int(gain * whole) for gain in gains.values()),
         "smallest_detectable_lift": stats.smallest_detectable_gain(
             len(pairs), loss=max(only_first, 1) / len(pairs))}
 

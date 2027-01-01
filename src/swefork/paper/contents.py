@@ -79,9 +79,10 @@ def _capabilities(root: Path) -> Table:
     report = read_json(root / LIVE)
     names = ("fix", "keep", "reuse", "adapt")
     rows: list[list[Cell]] = []
-    for key, name, _ in _rows(report):
+    for key, name, kind in _rows(report):
         table = report["by_model"][key]["capabilities"]
-        if any(table[c]["n"] for c in names):
+        # No row for all models together: some of them did not play the first turns themselves.
+        if kind != "all" and any(table[c]["n"] for c in names):
             rows.append([name, *(Claim(LIVE, f"by_model/{key}/capabilities/{c}", "share") if table[c]["n"] else NOTHING
                                  for c in names)])
     return Table(["Model", "Fix", "Keep", "Reuse", "Adapt"], "lrrrr", rows)
@@ -94,8 +95,8 @@ def _forks(root: Path) -> Table:
         for key, name, _ in _rows(report):
             at = f"by_model/{key}/forks/{fork}"
             if report["by_model"][key]["forks"][fork]["pairs"]:
-                rows.append([title, name, Claim(LIVE, f"{at}/pairs", "int"), Claim(LIVE, f"{at}/first/rate", "percent"),
-                             Claim(LIVE, f"{at}/second/rate", "percent"), Claim(LIVE, at, "points_ci"),
+                rows.append([title, name, Claim(LIVE, f"{at}/pairs", "int"), Claim(LIVE, f"{at}/mean_first", "percent"),
+                             Claim(LIVE, f"{at}/mean_second", "percent"), Claim(LIVE, at, "points_ci"),
                              Claim(LIVE, at, "gained_lost"), Claim(LIVE, f"{at}/p_mcnemar", "number3"),
                              Claim(LIVE, f"{at}/p_family", "number3")])
                 title = ""
@@ -249,8 +250,8 @@ def _episode_figure(root: Path) -> Figure:
 def _capability_figure(root: Path) -> Figure:
     report = read_json(root / LIVE)
     return draw.capabilities([(name.replace(" (exploratory)", ""), report["by_model"][key]["capabilities"], kind)
-                              for key, name, kind in _rows(report)
-                              if any(report["by_model"][key]["capabilities"][c]["n"] for c in draw.CAPABILITY_TITLES)])
+                              for key, name, kind in _rows(report) if kind != "all"
+                              and any(report["by_model"][key]["capabilities"][c]["n"] for c in draw.CAPABILITY_TITLES)])
 
 
 def _fork_figure(root: Path) -> Figure:
