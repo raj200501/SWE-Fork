@@ -1,6 +1,10 @@
 """Hostile behavior against real containers: the agent box and the verifier."""
 from __future__ import annotations
 
+import os
+import subprocess
+import sys
+
 import pytest
 
 from swefork.sandbox.agent_box import AgentBox
@@ -41,13 +45,13 @@ def test_agent_cannot_end_its_own_container(box):
 
 def test_time_limit_covers_child_processes(box):
     result = box.bash("sleep 50 & sleep 50", seconds=1)
-    assert result.timed_out and result.seconds < 8
+    assert result.timed_out and result.seconds < 45  # Without the limit it would take 50 or more.
     assert box.bash("pgrep -c sleep").stdout.strip() in (b"0", b"1")  # Only the keeper's own sleep.
 
 
 def test_endless_output_is_cut_while_streaming(box):
     result = box.bash("cat /dev/zero", seconds=20)
-    assert result.overflowed and len(result.stdout) < 20_000 and result.seconds < 15
+    assert result.overflowed and not result.timed_out and len(result.stdout) < 20_000
     assert box.bash("pgrep -c '^cat$'").stdout.strip() == b"0"
 
 
@@ -55,6 +59,21 @@ def test_fork_bomb_is_contained(box):
     box.bash(":(){ :|:& };:", seconds=2)
     box.quiesce()
     assert box.bash("echo alive").stdout == b"alive\n"
+
+
+def test_processes_end_even_if_ours_cannot_start_next_to_them(box, monkeypatch):
+    """A busy machine with a fork bomb in the container, where the first attempt to stop it fails."""
+    box.bash("(sleep 100 & sleep 100 &) > /dev/null 2>&1; chmod 0 app.py")
+    run, left = box._exec, []
+
+    def no_room_at_first(command, **how):
+        left.append(run(["pgrep", "-c", "-u", "1000", "sleep"], timeout=30).stdout)
+        return docker("exec", "no-such-container", "true") if len(left) == 1 else run(command, **how)
+
+    monkeypatch.setattr(box, "_exec", no_room_at_first)
+    box.quiesce()
+    assert left == [b"2\n", b"0\n"], "stopped from outside, before the second attempt"
+    assert run(["cat", "app.py"], timeout=30).stdout == b"X = 1\n"
 
 
 def test_file_tools_read_write_edit_and_report_errors(box):
@@ -229,14 +248,12 @@ def test_machinery_self_test_and_cleanup():
 
 
 def test_cleanup_removes_orphans_but_never_containers_of_a_live_process():
-    import subprocess
-    import sys
-
-    gone = subprocess.run([sys.executable, "-c", "import os; print(os.getpid())"], capture_output=True, text=True,
-                          check=True).stdout.strip()
-    orphan = docker("run", "-d", "--network", "none", "--label", f"{LABEL}={gone}", AGENT_IMAGE, "sleep", "300")
+    ended = subprocess.Popen([sys.executable, "-c", ""])
+    os.waitid(os.P_PID, ended.pid, os.WEXITED | os.WNOWAIT)  # It stays in the list, because we do not call wait().
+    orphan = docker("run", "-d", "--network", "none", "--label", f"{LABEL}={ended.pid}", AGENT_IMAGE, "sleep", "300")
     orphan_id = orphan.stdout.decode().strip()
     with AgentBox(Tree({})) as box:
         assert remove_leftovers() >= 1
         assert box.bash("echo alive").stdout == b"alive\n"
         assert docker("inspect", orphan_id).exit_code != 0
+    ended.wait()

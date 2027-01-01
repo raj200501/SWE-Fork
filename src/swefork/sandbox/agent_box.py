@@ -75,11 +75,18 @@ except UnicodeDecodeError: done(error="Not a UTF-8 text file: " + req["path"])
 except OSError as e: done(error=f"{e.strerror}: {req['path']}")
 """
 
+# Ends all processes of the agent and waits until they are gone. The keeper belongs to another user and stays.
 _QUIESCE = r"""
 import os, signal, subprocess, time
-for _ in range(20):
-    try: os.kill(-1, signal.SIGKILL)
-    except ProcessLookupError: break
+def others():
+    for name in set(os.listdir("/proc")) - {str(os.getpid())}:
+        try:
+            if name.isdigit() and os.stat("/proc/" + name).st_uid == os.getuid(): return True
+        except OSError: pass
+end = time.monotonic() + 20
+while others():
+    if time.monotonic() > end: raise SystemExit("some processes do not end")
+    os.kill(-1, signal.SIGKILL)
     time.sleep(0.02)
 subprocess.run(["chmod", "-R", "u+rwX", "/workspace", "/home/agent", "/tmp"], stderr=subprocess.DEVNULL)
 """
@@ -163,8 +170,15 @@ class AgentBox:
 
     def quiesce(self) -> None:
         """Stop every process the agent left running and make its files readable."""
-        self._exec(["python", "-I", "-c", _QUIESCE], timeout=30)
-        self._require_alive()
+        command = ["python", "-I", "-c", _QUIESCE]
+        for _ in range(3):
+            if self._exec(command, timeout=SETUP_TIMEOUT).exit_code == 0:
+                return self._require_alive()
+            # A fork bomb can take every process that the container may have, so that ours does not get to run.
+            # A second container that sees the same processes has a limit of its own.
+            docker("run", "--rm", "--pid", f"container:{self.name}", *HARDENING, "--init=false", "--user", AGENT_USER,
+                   AGENT_IMAGE, *command, timeout=SETUP_TIMEOUT)
+        raise InfraError(f"the processes in {self.name} do not end")
 
     def snapshot(self, limits: Limits | None = None) -> Tree:
         """Stop background work, then capture workspace, home and tmp as one tree."""

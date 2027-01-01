@@ -9,6 +9,7 @@ import subprocess
 import threading
 import time
 from dataclasses import dataclass
+from pathlib import Path
 from typing import IO
 
 # Pinned by digest, so that every run uses the same interpreter and tools.
@@ -151,12 +152,20 @@ def ensure_image(image: str) -> None:
          f"building {image}")
 
 
+def _is_running(pid: str) -> bool:
+    """A process that has ended can stay in the list for some seconds, until another one takes note of it."""
+    try:
+        return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
+    except OSError:
+        return False
+
+
 def remove_leftovers() -> int:
     """Remove containers whose owner process no longer exists. Other live runs keep theirs."""
     listed = must(docker("ps", "-a", "--filter", f"label={LABEL}", "--format", f'{{{{.ID}}}} {{{{.Label "{LABEL}"}}}}'),
                   "listing containers").stdout.decode().split("\n")
     orphans = [name for name, _, owner in (line.partition(" ") for line in listed)
-               if name and not (owner.isdigit() and os.path.exists(f"/proc/{owner}"))]
+               if name and not (owner.isdigit() and _is_running(owner))]
     if orphans:
         docker("rm", "-f", *orphans)
     return len(orphans)
