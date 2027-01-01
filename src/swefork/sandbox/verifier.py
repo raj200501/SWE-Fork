@@ -23,6 +23,7 @@ from importlib.resources import files
 from typing import Any
 
 from swefork.sandbox.docker import HARDENING, VERIFIER_IMAGE, InfraError, docker, ensure_image
+from swefork.sandbox.slots import container_slot
 from swefork.sandbox.tree import Tree, is_bytecode
 
 _OBSERVER = files("swefork.sandbox").joinpath("observer.py").read_text(encoding="utf-8")
@@ -65,34 +66,45 @@ class Observation:
         return cls(**row)
 
 
-def _message(nonce: str, probe: str, source: str, archive: bytes, limits: ProbeLimits) -> bytes:
+def _message(nonce: str, names: list[str], source: str, archive: bytes, limits: ProbeLimits) -> bytes:
     probes = source.encode("utf-8")
-    header = json.dumps({"nonce": nonce, "probe": probe, "probes_bytes": len(probes), "seconds": limits.seconds,
+    header = json.dumps({"nonce": nonce, "probes": names, "probes_bytes": len(probes), "seconds": limits.seconds,
                          "max_bytes": limits.max_bytes}).encode()
     return struct.pack(">I", len(header)) + header + probes + archive
+
+
+def _run_container(nonce: str, names: list[str], source: str, archive: bytes,
+                   limits: ProbeLimits) -> tuple[dict[str, dict[str, Any]], str]:
+    """Run the named probes in one container. Return (reports by probe, diagnosis)."""
+    with container_slot():
+        output = docker(
+            "run", "--rm", "-i", *HARDENING, "--user", "1000:1000", "--pids-limit", str(limits.pids),
+            "--memory", limits.memory, "--memory-swap", limits.memory, "--cpus", limits.cpus,
+            "--tmpfs", f"/work:rw,nosuid,nodev,size={limits.work_mb}m,uid=1000,gid=1000,mode=0700",
+            "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700",
+            VERIFIER_IMAGE, "python", "-I", "-c", _OBSERVER,
+            stdin=_message(nonce, names, source, archive, limits), timeout=limits.seconds * len(names) + 45,
+            keep=4 * limits.max_bytes * len(names), hard_cap=max(32, len(names)) << 20)
+    if output.exit_code in DOCKER_FAILURE_CODES:
+        raise InfraError(f"docker run failed: {output.stderr.decode('utf-8', 'replace')[-300:]}")
+    prefix = nonce.encode()
+    reports: dict[str, dict[str, Any]] = {}
+    lines = [line for line in output.stdout.split(b"\n") if line.startswith(prefix)]
+    if len(lines) <= len(names):  # More would mean that someone else knows the nonce.
+        for line in lines:
+            try:
+                report = json.loads(line[len(prefix):])
+            except ValueError:
+                continue
+            reports[report["probe"]] = report
+    return reports, f"{len(lines)} reports, exit code {output.exit_code}, timed_out={output.timed_out}"
 
 
 def _run_once(nonce: str, probe: str, source: str, archive: bytes,
               limits: ProbeLimits) -> tuple[dict[str, Any] | None, str]:
     """Return (report, diagnosis). The report is None if the observer said nothing."""
-    output = docker(
-        "run", "--rm", "-i", *HARDENING, "--user", "1000:1000", "--pids-limit", str(limits.pids),
-        "--memory", limits.memory, "--memory-swap", limits.memory, "--cpus", limits.cpus,
-        "--tmpfs", f"/work:rw,nosuid,nodev,size={limits.work_mb}m,uid=1000,gid=1000,mode=0700",
-        "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700",
-        VERIFIER_IMAGE, "python", "-I", "-c", _OBSERVER,
-        stdin=_message(nonce, probe, source, archive, limits),
-        timeout=limits.seconds + 45, keep=4 * limits.max_bytes, hard_cap=32 << 20)
-    if output.exit_code in DOCKER_FAILURE_CODES:
-        raise InfraError(f"docker run failed: {output.stderr.decode('utf-8', 'replace')[-300:]}")
-    prefix = nonce.encode()
-    lines = [line for line in output.stdout.split(b"\n") if line.startswith(prefix)]
-    if len(lines) == 1:
-        try:
-            return json.loads(lines[0][len(prefix):]), "ok"
-        except ValueError:
-            return None, "unreadable report"
-    return None, f"{len(lines)} reports, exit code {output.exit_code}, timed_out={output.timed_out}"
+    reports, diagnosis = _run_container(nonce, [probe], source, archive, limits)
+    return reports.get(probe), diagnosis
 
 
 def self_test() -> bool:
@@ -116,15 +128,23 @@ def _observe_one(nonce: str, probe: str, source: str, archive: bytes, limits: Pr
                 raise
         if report is None:
             continue
-        status = str(report.get("status"))
-        if status in ("timeout", "crashed") and attempt < 2:
+        if report.get("status") in ("timeout", "crashed") and attempt < 2:
             continue  # Could be a slow or overloaded host, so it must happen twice.
-        seen = report.get("observation") or {}
-        return Observation(probe, status, seen.get("value"), seen.get("raised"), seen.get("message"),
-                           None if status == "ok" else (report.get("stderr") or None), attempt)
+        return _observation(probe, report, attempt)
     if self_test():
         return Observation(probe, "observer_killed", detail=diagnosis, tries=3)
     raise InfraError(f"verifier produced no report for {probe}: {diagnosis}")
+
+
+def _clean(workspace: Tree) -> bytes:
+    return workspace.filtered(lambda p: not is_bytecode(p) and p != ".git" and not p.startswith(".git/")).to_tar()
+
+
+def _observation(probe: str, report: dict[str, Any], tries: int) -> Observation:
+    status = str(report.get("status"))
+    seen = report.get("observation") or {}
+    return Observation(probe, status, seen.get("value"), seen.get("raised"), seen.get("message"),
+                       None if status == "ok" else (report.get("stderr") or None), tries)
 
 
 def observe(workspace: Tree, source: str, probes: Iterable[str], *, limits: ProbeLimits | None = None,
@@ -132,10 +152,26 @@ def observe(workspace: Tree, source: str, probes: Iterable[str], *, limits: Prob
     """Run each named probe on its own copy of ``workspace``. Raises InfraError if it cannot."""
     ensure_image(VERIFIER_IMAGE)
     limits = limits or ProbeLimits()
-    clean = workspace.filtered(lambda p: not is_bytecode(p) and p != ".git" and not p.startswith(".git/"))
-    archive = clean.to_tar()
+    archive = _clean(workspace)
     nonce = f"obs-{secrets.token_hex(16)}:"
     names = list(dict.fromkeys(probes))
     with ThreadPoolExecutor(max_workers=max(parallel, 1)) as pool:
         results = pool.map(lambda name: _observe_one(nonce, name, source, archive, limits), names)
         return {item.probe: item for item in results}
+
+
+def observe_trusted(workspace: Tree, source: str, probes: Iterable[str],
+                    limits: ProbeLimits | None = None) -> dict[str, Observation]:
+    """Faster, for code written by us: all probes share one container, one after another.
+
+    Each probe still has its own process and workspace copy. Never used for submissions,
+    because code in one probe could interfere with the next one.
+    """
+    ensure_image(VERIFIER_IMAGE)
+    limits = limits or ProbeLimits()
+    names = list(dict.fromkeys(probes))
+    reports, _ = _run_container(f"obs-{secrets.token_hex(16)}:", names, source, _clean(workspace), limits)
+    found = {name: _observation(name, reports[name], 1) for name in names
+             if name in reports and reports[name].get("status") == "ok"}
+    return found | (observe(workspace, source, [n for n in names if n not in found], limits=limits)
+                    if len(found) < len(names) else {})

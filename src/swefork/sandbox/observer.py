@@ -1,12 +1,13 @@
-"""Runs INSIDE a disposable verifier container: one probe, one container.
+"""Runs INSIDE a disposable verifier container.
 
 Sent to ``python -I -c`` as source text, so it must stay self-contained. It receives one
-length-prefixed message on stdin (header, probe source, workspace archive), runs a single
-probe in a child process and prints one line: the nonce followed by a JSON report.
+length-prefixed message on stdin (header, probe source, workspace archive), runs each
+requested probe in a child process and prints one line per probe: the nonce and a report.
 
 It reports what happened and never judges. Expected values are not in this container.
 """
 import contextlib
+import io
 import json
 import os
 import selectors
@@ -75,28 +76,24 @@ def read_exact(size):
     return data
 
 
-def main():
-    header_size, = struct.unpack(">I", read_exact(4))
-    header = json.loads(read_exact(header_size))
-    source = read_exact(header["probes_bytes"])
-    space, home, probes = "/work/ws", "/work/home", "/work/probes.py"
+def run_probe(probe, probes, archive, index, header):
+    """Run one probe in its own process, on its own copy of the workspace."""
+    base = f"/work/{index}"
+    space, home = base + "/ws", base + "/home"
     os.makedirs(space)
     os.makedirs(home)
-    with open(probes, "wb") as fh:
-        fh.write(source)
-    with tarfile.open(fileobj=sys.stdin.buffer, mode="r|") as archive:
-        archive.extractall(space, filter="data")
-
+    with tarfile.open(fileobj=io.BytesIO(archive), mode="r:") as stream:
+        stream.extractall(space, filter="data")
     reader, writer = os.pipe()
     env = {"HOME": home, "TMPDIR": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"}
     # Strict -I also ignores PYTHONHASHSEED, so set order varies between runs on purpose:
     # repeating a probe then reveals answers that depend on it.
     child = subprocess.Popen(
-        [sys.executable, "-I", "-B", "-c", CHILD, header["probe"], space, str(writer), probes],
+        [sys.executable, "-I", "-B", "-c", CHILD, probe, space, str(writer), probes],
         cwd=space, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
         pass_fds=(writer,), start_new_session=True)
     os.close(writer)
-    report = {"probe": header["probe"], "status": "ok"}
+    report = {"probe": probe, "status": "ok"}
     limit = header["max_bytes"]
 
     # Read both pipes without letting either fill up, until the child exits or time is up.
@@ -138,8 +135,22 @@ def main():
     report["stderr"] = chunks["err"].decode("utf-8", "replace")[-1500:]
     with contextlib.suppress(ProcessLookupError):
         os.kill(-1, signal.SIGKILL)  # Stray processes of the submission, never this one.
+    child.wait()
+    os.close(reader)
     sys.stdout.write("\n" + header["nonce"] + json.dumps(report) + "\n")
     sys.stdout.flush()
+
+
+def main():
+    header_size, = struct.unpack(">I", read_exact(4))
+    header = json.loads(read_exact(header_size))
+    probes = "/work/probes.py"
+    with open(probes, "wb") as fh:
+        fh.write(read_exact(header["probes_bytes"]))
+    archive = sys.stdin.buffer.read()
+    # Submissions always get one probe per container. Lists are for our own trusted code.
+    for index, probe in enumerate(header["probes"]):
+        run_probe(probe, probes, archive, index, header)
 
 
 main()
