@@ -437,6 +437,8 @@ def test_turns_that_end_at_a_limit_are_counted(collection):
     assert [(cut[name]["hits"], cut[name]["n"]) for name in ("turns", "wrong")] == [(2, 19), (1, 2)]
     total = report["completion"][LITE]["total"]
     assert (total["scored"], total["at_limit"], total["quota_exhausted"]) == (19, 2, 1)
+    assert {node: row["at_limit"] for node, row in report["by_model"][LITE]["taxonomy"].items() if row["at_limit"]} == {
+        "t4.no_reminder": 1, "t4.explicit_reminder": 1}
 
 
 def test_the_completion_table_accounts_for_every_planned_turn(collection):

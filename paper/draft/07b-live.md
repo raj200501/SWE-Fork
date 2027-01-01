@@ -58,7 +58,7 @@ GRADERS
 
 FAILURES
 
-**Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways, and a fault that stays in the files counts again in every later turn. "New request" is what the user asked for in this turn, apart from the rule and the exception: features, additions, the bug, a detail. "Earlier request" is the same from earlier turns. "Existing code" includes the unfinished work of the user. "Broke what worked" compares with the end of the turn before, so it is always zero in T1. It leaves out replaced behavior that comes back. The new conversation is left out, because nobody has stated the rule there.
+**Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways, and a fault that stays in the files counts again in every later turn. "New request" is what the user asked for in this turn, apart from the rule and the exception: features, additions, the bug, a detail. "Earlier request" is the same from earlier turns. "Existing code" includes the unfinished work of the user. "Broke what worked" compares with the end of the turn before, so it is always zero in T1. It leaves out replaced behavior that comes back. "Limit reached" counts the turns that have this name in Table @completion@ as well. The new conversation is left out, because nobody has stated the rule there.
 
 <!-- begin table failures -->
 <!-- end -->

@@ -9,7 +9,7 @@ decided the rest. Table @reasoning@ sets these answers against the checks. Of th
 the new feature broke the rule, the agent had wanted to follow all of it in {{reasoning.broken.wanted}}, and it had not
 brought it up in {{reasoning.broken.silent}}. [[thoughts = silent: So most of these failures begin before the code: the
 agent does not think of the rule. | wanted: So most of these failures happen on the way from the plan to the code. |
-neither: So neither of the two is behind more than half of these failures.]]
+neither: So neither of the two stands behind most of these failures.]]
 
 These readings only describe the data. The readers were AI agents. What a model writes does not always show what guides
 it ([Reasoning Models Don't Always Say What They Think](#ref-unsaid)), so an agent that says nothing about the rule can

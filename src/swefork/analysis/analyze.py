@@ -222,6 +222,7 @@ def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
                 "attribution": dict(sorted(Counter(a.attribution for a in played).items())),
                 "ended": dict(sorted(Counter(a.first.how.partition(":")[0] for a in played).items())),
                 "scored": len(scored), "solved": sum(a.right for a in scored),
+                "at_limit": sum(a.first.how in CAPS for a in scored),
                 "faults": {kind: sum(kind in a.faults for a in scored) for kind in FAULTS},
                 "broke_what_worked": sum(bool(a.regressions) for a in scored)}
     return table

@@ -130,6 +130,23 @@ def test_numbers_in_the_prose_follow_the_results():
     assert build.fill_claims("{{pairs}}", {"pairs": "4"}, {"pairs": "54"}) == "54<!--pairs-->", "and not 554"
 
 
+@needs_pandoc
+def test_numbers_on_the_front_page_are_filled_in_and_checked_as_well(root, monkeypatch):
+    monkeypatch.setattr(build, "pdf", lambda paper: [])
+    page = root / "README.md"
+    page.write_text("# Code\n\nNeeds Python 3.12.\n\n## Results\n\nReuse was {{reuse}}.\n\n<!-- begin table main -->\n"
+                    "<!-- end -->\n\n## More\n\n12 files\n")
+    write_paper(root, TABLES)
+    good = page.read_text()
+    assert "Reuse was 41.7%<!--reuse-->." in good and "41.7% [24.5, 61.2]<!--t.main.1.2-->" in good
+    assert problems_in_paper(root, TABLES) == []
+    for old, new, complaint in (("41.7%<!--reuse-->", "51.7%<!--reuse-->", "README.md, line 7: reuse is '41.7%'"),
+                                ("Reuse was", "In 24 turns, reuse was", "README.md, line 7: '24' in"),
+                                ("Some model", "Another model", "README.md, a table is out of date")):
+        page.write_text(good.replace(old, new))
+        assert [p for p in problems_in_paper(root, TABLES) if p.startswith(complaint)], complaint
+
+
 def test_a_missing_program_is_named(monkeypatch):
     monkeypatch.setenv("PATH", "/nowhere")
     with pytest.raises(build.PaperError, match="pandoc is not installed"):

@@ -1,13 +1,14 @@
 """Numbers that came into the paper after the other programs had been finished.
 
 These are a second count, but not an independent one: the author of the analysis wrote this file. Grades come from
-outcomes.py, and nothing is imported from the analysis itself.
+outcomes.py and users.py, and nothing is imported from the analysis itself.
 """
 import json
 from collections import Counter
 from pathlib import Path
 
 import outcomes as o
+import users
 
 ANSWERS = ["wants to follow it", "only a part of it", "not for this feature", "does not bring it up", "unsure"]
 WITHOUT_THE_RULE = ("t4.no_reminder", "t4.placebo")  # the message asks for the new feature and does not name the rule
@@ -21,11 +22,27 @@ def of(part, whole):
     return f"{part:,} of {whole:,}"
 
 
-def at_a_limit(records, turns, out):
+def at_a_limit(turns, out):
     """Section 7.6, "Turns that end at a limit"."""
     short = [turn for turn in turns if turn.how in o.LIMITS]
-    out["cut.turns"] = o.share_of(len(short), len(turns))
+    if turns:
+        out["cut.turns"] = o.share_of(len(short), len(turns))
     out["cut.wrong"] = of(sum(not turn.first.all_right() for turn in short), len(short))
+    for name, node in (("cut.plain", "t4.no_reminder"), ("cut.reminded", "t4.explicit_reminder")):
+        out[name] = o.number(sum(turn.node == node for turn in short))
+
+
+def single_models(root, records, out):
+    """What the text says about all main models together, for each of them: <name of the number>.<model>"""
+    _, _, turns, _ = users.load(root)
+    kept = [turn for turn in turns.values() if turn.slug not in records.excluded]
+    for model in records.main:
+        alone = {}
+        users.satisfied_user(alone, kept, [model])
+        users.lost_work(alone, kept, [model])
+        o.stopped_at_the_example(records, alone, {model})
+        at_a_limit(records.scored({model}), alone)
+        out |= {f"{name}.{model}": text for name, text in alone.items() if text is not None}
 
 
 def reasoning(root, records, turns, out):
@@ -103,7 +120,8 @@ def numbers(root):
     root, out = Path(root), {}
     records = o.Records(root)
     turns = records.scored(records.main)
-    at_a_limit(records, turns, out)
+    at_a_limit(turns, out)
+    single_models(root, records, out)
     reasoning(root, records, turns, out)
     second_look(root, records, out)
     stored_grades(records, out)

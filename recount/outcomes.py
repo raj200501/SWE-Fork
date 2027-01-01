@@ -719,6 +719,7 @@ def text_of_forks(records, out, together):
     by_family = holm({fork: together[fork].p_families if together[fork].n else Fraction(1) for fork in secondary})
     for fork in secondary:
         comparison = together[fork]
+        out[f"{fork}.pairs"] = number(comparison.n)
         if comparison.n:
             out[f"{fork}.first"], out[f"{fork}.second"] = percent(comparison.first), percent(comparison.second)
             out[f"{fork}.lift"] = points(comparison.lift)
@@ -784,9 +785,23 @@ def failures(records, out):
             count["earlier"] += bool(by_role(family, failed, *(features - new)))
             count["existing"] += bool(by_role(family, failed, "existing"))
             count["broke"] += bool(broke(records, turn))
+            count["limit"] += turn.how in LIMITS  # a later column
         for column, name in enumerate(["scored", "right", "new", "standing", "exception", "old", "earlier", "existing",
-                                       "broke"], 2):
+                                       "broke", "limit"], 2):
             out[f"t.failures.{row}.{column}"] = number(count[name])
+
+
+def stopped_at_the_example(records, out, models):
+    """Section 7.6, "Corrections that stop at the example.\""""
+    failed = [t for t in records.scored(models, {"t2"}) if not fix(records, t)]
+    out["fixes.failed"] = number(len(failed))
+    shown = [t for t in failed if t.record["problem_was_visible"]]  # "Where the user had shown a place ..."
+    if shown:
+        only_elsewhere = 0
+        for turn in shown:
+            broken = by_role(turn.family, turn.first.graded & turn.first.wrong, "standing")
+            only_elsewhere += not any(turn.family.scope[c] in turn.family.shown for c in broken)
+        out["fixes.where_shown"] = share_of(only_elsewhere, len(shown))
 
 
 def other_claims(records, out):
@@ -796,16 +811,7 @@ def other_claims(records, out):
     out["collected.main"] = number(len(records.scored(main, everything=True)))
     out["collected.small"] = number(len(records.scored(set(records.small), everything=True)))
 
-    # "Corrections that stop at the example."
-    failed = [t for t in records.scored(main, {"t2"}) if not fix(records, t)]
-    out["fixes.failed"] = number(len(failed))
-    shown = [t for t in failed if t.record["problem_was_visible"]]  # "Where the user had shown a place ..."
-    if shown:
-        only_elsewhere = 0
-        for turn in shown:
-            broken = by_role(turn.family, turn.first.graded & turn.first.wrong, "standing")
-            only_elsewhere += not any(turn.family.scope[c] in turn.family.shown for c in broken)
-        out["fixes.where_shown"] = share_of(only_elsewhere, len(shown))
+    stopped_at_the_example(records, out, main)
 
     # "Failed exceptions."
     count = Counter()

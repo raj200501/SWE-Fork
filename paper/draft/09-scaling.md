@@ -25,9 +25,10 @@ and one machine for grading.
   far as the patterns of Section 5.1 can tell, a correction, a rule and later work. Many of the marks are wrong, and we
   have not tried to rebuild a repository state from any of them.
 - **Collecting.** On the free tier, requests per day are the bottleneck for the Gemini models. For Gemma it is the
-  tokens per minute, [[together with a service that is slow and often overloaded]]. For Gemini 3.1 Flash-Lite, sharing
-  the trunk saves {{scale.saved}} of the requests. This counts two paths only, the one to T4 without the reminder and
-  the one to the exception in T5, because both need the same first three turns.
+  tokens per minute, and a service that is often overloaded: it answered {{t.service.3.3}} of the requests to Gemma 4
+  26B and {{t.service.4.3}} of those to Gemma 4 31B. For Gemini 3.1 Flash-Lite, sharing the trunk saves {{scale.saved}}
+  of the requests. This counts two paths only, the one to T4 without the reminder and the one to the exception in T5,
+  because both need the same first three turns.
 - **Grading.** One machine grades {{scale.turns_per_hour}} turns an hour at best, if each hidden probe runs once, in a
   container of its own. In our experiment every probe runs twice, and the checks of the user come on top. This part can
   be spread over machines without limit.

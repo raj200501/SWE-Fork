@@ -141,12 +141,12 @@ def _turns(root: Path) -> Table:
 def _failures(root: Path) -> Table:
     """What was wrong, for the main models together. One submission can be wrong in several ways."""
     played = read_json(root / LIVE)["by_model"][POOLED]["taxonomy"]
-    rows: list[list[Cell]] = [[
-        title, *(Claim(LIVE, f"by_model/{POOLED}/taxonomy/{node}/{at}", "int")
-                 for at in ("scored", "solved", *(f"faults/{kind}" for kind in FAULTS), "broke_what_worked"))]
-        for node, title in TURNS.items() if node in played]
-    return Table(["Turn", "Scored", "All right", *FAULTS.values(), "Broke what worked"], "l" + "r" * (len(FAULTS) + 3),
-                 rows)
+    columns = ("scored", "solved", *(f"faults/{kind}" for kind in FAULTS), "broke_what_worked", "at_limit")
+    at = f"by_model/{POOLED}/taxonomy"
+    rows: list[list[Cell]] = [[title, *(Claim(LIVE, f"{at}/{node}/{name}", "int") for name in columns)]
+                              for node, title in TURNS.items() if node in played]
+    return Table(["Turn", "Scored", "All right", *FAULTS.values(), "Broke what worked", "Limit reached"],
+                 "l" + "r" * (len(FAULTS) + 4), rows)
 
 
 def _forks(root: Path, file: str = LIVE) -> Table:

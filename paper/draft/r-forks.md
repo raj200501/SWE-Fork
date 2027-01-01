@@ -29,6 +29,10 @@ difference.]] The judges who took it out did not know the model, the branch or h
 new feature. In the reminder fork it was {{h1.disagree}}. The average difference between the two copies is
 {{placebo.lift}} points (95% interval {{placebo.ci}}). [[...]]
 
+**The secondary comparisons.** They rest on {{history.pairs}} pairs for the conversation, {{adaptation.pairs}} for the
+order and {{premise.pairs}} for the diagnosis. [[FROM WHICH MODELS, and that the plan puts these turns after the
+reminder fork, so that slower models had less time for them.]] Their p-values are corrected for three tests.
+
 **The conversation.** With the same files but without the conversation, the rule was followed in {{history.first}} of
 the turns, and in {{history.second}} if the agent knew the conversation. The difference is {{history.lift}} points (95%
 interval {{history.ci}}, {{history.holm}} after Holm's correction). [[effect history = up: So in these families agents

@@ -1,5 +1,6 @@
 # Joins the parts of the draft and numbers tables and figures in the order of their captions.
-# python3 -B assemble.py report.md [folder with the results]: with results, outcome.py chooses the sentences that follow from them.
+# python3 -B assemble.py report.md [root of the repository]: with the results in that folder, outcome.py chooses the
+# sentences that follow from them, and readme.md takes the place of the section "Status" in README.md.
 import re, sys
 from pathlib import Path
 from fill import wrapped
@@ -25,4 +26,7 @@ text = re.sub(r"\b(Table|Figure)(\s+)@([\w-]+)@", number, text)
 left = sorted(set(re.findall(r"@[\w-]+@", text)))
 if left: print("left over:", left, file=sys.stderr)
 Path(sys.argv[1]).write_text(text)
+if len(sys.argv) > 2 and (page := Path(sys.argv[2]) / "README.md").exists():  # The front page gets results, too.
+    front = page.read_text(); new = wrapped(choose((here / "readme.md").read_text(), sys.argv[2])).strip() + "\n\n"
+    page.write_text(re.sub(r"(?ms)^## (?:Status|Results)\n.*?(?=^## )", lambda _: new, front, count=1))
 print(len(text.split()), "words;", len(re.findall(r"\[\[", text)), "open places;", sorted(set(re.findall(r"\{\{([^}]+)\}\}", text))))

@@ -24,6 +24,7 @@ NOT_COUNTED = {
     r"dataclaw\.left_out$": "needs the sizes of files that were not downloaded",
 }
 WITHOUT_DOWNLOADS = {r"funnel\.|dataclaw\.|t\.funnel\.|t\.prevalence\.\d+\.[23]$": "needs --traces"}
+SINGLE_MODEL = re.compile(r"\.gem(ini|ma)-[\w.-]+$")  # Always counted, although the text names only a few of them.
 # Both sides simulate experiments here, with other random numbers and in other steps. So they may differ by this much.
 SIMULATED = {"power.reminder": 4.0}
 
@@ -55,7 +56,8 @@ def compare(mine, printed, reasons):
     for name in extra:
         if name.startswith("t."):  # a cell that the table does not have
             different[name] = (mine[name], None)
-    return equal, different, left, [name for name in extra if not name.startswith("t.")]
+    extra = [name for name in extra if not name.startswith("t.") and not SINGLE_MODEL.search(name)]
+    return equal, different, left, extra
 
 
 def count(root, work=None):
