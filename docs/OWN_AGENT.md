@@ -26,7 +26,13 @@ suite. `--turns t1 t2` plays only some turns, `--reps 3` plays three episodes of
 `var/play/my-model`. If you stop and start the same command again, it goes on with the turns that are missing.
 
 The example refuses to talk to any other machine, because nothing in this repository may ever cause a bill. The server
-has to support tool calls for the model that you choose.
+has to support tool calls for the model that you choose, and it needs room for a long conversation. We suggest 64,000
+tokens. Many servers give a model much less unless you ask for more, and then it may not see what the user said at the
+beginning. Ollama, for example, takes about 4,000 tokens on most machines. This starts it with more:
+
+```bash
+OLLAMA_CONTEXT_LENGTH=64000 ollama serve
+```
 
 ## An agent of your own
 
@@ -58,10 +64,11 @@ class MyAgent:
 | `{"functionCall": {"name": "...", "args": {...}}}` | The model uses a tool |
 | `{"functionResponse": {"name": "...", "response": {...}}}` | What the tool returned. Results come in the order of the calls |
 
-`reply` returns a `Reply` with the new item, the reason why the model stopped, the version of the model, the tokens that it
-read and wrote (both are needed; say 0 if you do not know them) and the time in milliseconds. The harness runs the tools that it names, and asks for the next
-reply until the agent calls `submit_stage`. The tools are described in `swefork.tools.DECLARATIONS`, and our prompt is
-`swefork.agents.SYSTEM_PROMPT`. [`examples/chat_agent.py`](../examples/chat_agent.py) is a complete agent.
+`reply` returns a `Reply` with the new item, the reason why the model stopped, the version of the model, the tokens that
+it read and wrote (both are needed; say 0 if you do not know them) and the time in milliseconds. The harness runs the
+tools that it names, and asks for the next reply until the agent calls `submit_stage`. The tools are described in
+`swefork.tools.DECLARATIONS`, and our prompt is `swefork.agents.SYSTEM_PROMPT`.
+[`examples/chat_agent.py`](../examples/chat_agent.py) is a complete agent.
 
 - You may leave things out of the conversation before you send it, as we do for the Gemma models. Say so in `describe`.
 - A reply without text and without a tool call counts as unusable, and the same conversation is sent again.

@@ -13,6 +13,7 @@ import os
 import time
 import urllib.request
 from typing import Any
+from urllib.error import HTTPError
 from urllib.parse import urlsplit
 
 from swefork.agents import SYSTEM_PROMPT, Step
@@ -82,8 +83,12 @@ class ChatAgent:
         body = {"model": self.model, "messages": to_messages(self.system_prompt, contents), "tools": TOOLS}
         request = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         started = time.monotonic()
-        with DIRECT.open(request, timeout=1800) as response:
-            answer = json.load(response)
+        try:
+            with DIRECT.open(request, timeout=1800) as response:
+                answer = json.load(response)
+        except OSError as problem:  # Nobody is there, or the server says no and why.
+            why = problem.read().decode(errors="replace") if isinstance(problem, HTTPError) else ""
+            raise SystemExit(f"{self.url}: {problem} {why[:500]}".rstrip()) from None
         latency = round(1000 * (time.monotonic() - started))
         choice, used = answer["choices"][0], answer.get("usage") or {}
         try:

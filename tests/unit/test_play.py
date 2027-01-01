@@ -7,7 +7,6 @@ import threading
 from dataclasses import asdict
 from http.server import BaseHTTPRequestHandler, HTTPServer
 from pathlib import Path
-from urllib.error import HTTPError
 
 import pytest
 
@@ -178,6 +177,15 @@ def test_the_example_never_leaves_this_machine(server):
         with pytest.raises(SystemExit, match="not on this machine"):
             example().ChatAgent(other, "tiny", 24)
     answers.append((302, {}))
-    with pytest.raises(HTTPError, match="302"):
+    with pytest.raises(SystemExit, match="302"):
         ask(url)
     assert len(asked) == 1
+
+
+def test_the_example_says_in_one_line_what_is_wrong_with_the_server(server):
+    url, _, answers = server
+    answers.append((400, {"error": "the context is too small"}))
+    with pytest.raises(SystemExit, match=r"/v1/chat/completions: HTTP Error 400: .*the context is too small"):
+        ask(url)
+    with pytest.raises(SystemExit, match=r"127\.0\.0\.1:1/v1/chat/completions: .*refused"):
+        ask("http://127.0.0.1:1/v1")
