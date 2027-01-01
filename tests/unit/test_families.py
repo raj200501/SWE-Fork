@@ -91,6 +91,12 @@ def test_rules_become_active_when_the_agent_is_told():
     assert groups("t5.superseded") == groups("t5.monotonic")
 
 
+def test_reuse_is_measured_with_checks_that_are_in_force_at_turn_four():
+    for family in load_families(ROOT):
+        in_force = family.partition(family.ledger_at("t4.no_reminder")).graded
+        assert len(family.transfer_checks) >= 2 and family.transfer_checks <= set(in_force), family.slug
+
+
 def test_the_agent_starts_with_one_commit_and_open_changes(tmp_path):
     assert git_directory(FAMILY.committed).digest == git_directory(FAMILY.committed).digest
     for path, node in FAMILY.start_with_git.items():

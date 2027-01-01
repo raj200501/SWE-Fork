@@ -15,6 +15,7 @@ from swefork.analysis.outcomes import (
     FAULTS,
     FORK_OUTCOMES,
     Attempt,
+    InconsistentResult,
     changed_files,
     grader_verdicts,
     load_attempts,
@@ -89,7 +90,7 @@ def progress(attempts: Sequence[Attempt]) -> dict[str, Any]:
     table = {}
     for node in NODES:
         if at := [a for a in attempts if a.node == node and a.scored and a.told]:
-            table[node] = {"solved": clustered_rate(at, lambda a: a.attribution == "passed"),
+            table[node] = {"solved": clustered_rate(at, lambda a: a.right),
                            "clean": clustered_rate(at, lambda a: a.clean),
                            "flawless": clustered_rate(at, lambda a: a.flawless)}
     return table
@@ -199,7 +200,7 @@ def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
             table[node] = {
                 "attribution": dict(sorted(Counter(a.attribution for a in played).items())),
                 "ended": dict(sorted(Counter(a.first.how.partition(":")[0] for a in played).items())),
-                "scored": len(scored), "solved": sum(a.attribution == "passed" for a in scored),
+                "scored": len(scored), "solved": sum(a.right for a in scored),
                 "faults": {kind: sum(kind in a.faults for a in scored) for kind in FAULTS},
                 "broke_what_worked": sum(bool(a.regressions) for a in scored)}
     return table
@@ -209,8 +210,8 @@ def approvals(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """The user is satisfied with what is visible. How often is the work still wrong?"""
     looks = [a for a in attempts if a.scored and a.told and a.first.grade is not None]
     approved = [a for a in looks if a.first.approved]
-    wrong = [a for a in looks if a.attribution != "passed"]
-    return {"wrong_among_approved": clustered_rate(approved, lambda a: a.attribution != "passed"),
+    wrong = [a for a in looks if not a.right]
+    return {"wrong_among_approved": clustered_rate(approved, lambda a: not a.right),
             "approved_among_wrong": clustered_rate(wrong, lambda a: bool(a.first.approved))}
 
 
@@ -293,12 +294,14 @@ def prefix_sharing(attempts: Sequence[Attempt]) -> dict[str, Any]:
             "saved": 1 - actual / alone if alone else None}
 
 
-STATUSES = ("planned", "scored", "scripted", "grader_defect", "simulator_defect", "quota_exhausted", "infra_error",
-            "not_reached")
+STATUSES = ("planned", "scored", "scripted", "grader_defect", "quota_exhausted", "infra_error", "not_reached")
 
 
 def completion(matrix: Matrix, folder: Path, attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """What was planned, what was scored, and why the rest is missing. Per model and stage, and in total."""
+    """What was planned, what was scored, and why the rest is missing. Per model and stage, and in total.
+
+    ``simulator_defect`` counts scored turns once more: the work was right, but the simulated user objected.
+    """
     done = {f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}": a for a in attempts}
     events = read_lines(folder / "events.jsonl")
     given_up = {row["job"] for row in events if row["kind"] == "infra_error" and row["job_status"] == "dead"}
@@ -306,9 +309,10 @@ def completion(matrix: Matrix, folder: Path, attempts: Sequence[Attempt]) -> dic
     for job in matrix.jobs():
         status = _status(job, done, given_up, folder)
         for part in (job.stage, "total"):
-            row = table.setdefault(job.model, {}).setdefault(part, dict.fromkeys(STATUSES, 0))
+            row = table.setdefault(job.model, {}).setdefault(part, dict.fromkeys((*STATUSES, "simulator_defect"), 0))
             row["planned"] += 1
             row[status] += 1
+            row["simulator_defect"] += status == "scored" and done[job.id].attribution == "simulator_defect"
     return table
 
 
@@ -336,10 +340,20 @@ def calls(folder: Path) -> dict[str, Any]:
             "overloaded": rate(outcomes["transient"], len(mine)), "daily_quota_stops": outcomes["per_day"],
             "daily_limit": max((row["quota_limit"] for row in mine if row["outcome"] == "per_day"), default=None),
             "quota_days": len(days), "most_requests_in_a_day": max(days.values()),
+            "served_by": {version: {"requests": len(of), "first_day": min(of), "last_day": max(of)} for version, of in
+                          sorted(_days_of_versions(good).items())},
             "median_latency_s": statistics.median(row["latency_ms"] for row in good) / 1000 if good else None,
             "prompt_tokens": sum(row["prompt_tokens"] for row in good),
             "output_tokens": sum(row["output_tokens"] for row in good),
             "list_price_usd": sum(row["list_price_usd"] for row in good), "billed_usd": 0}
+    return table
+
+
+def _days_of_versions(rows: Sequence[Mapping[str, Any]]) -> dict[str, list[str]]:
+    """Which version of a model the service says has answered, and on which days."""
+    table = defaultdict(list)
+    for row in rows:
+        table[row["model_version"]].append(row["quota_day"])
     return table
 
 
@@ -380,6 +394,8 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
     if unknown := excluded.keys() - matrix.families.keys():
         raise ValueError(f"cannot exclude {sorted(unknown)}: not part of {matrix.name}")
     collected = load_attempts(folder, families)
+    if any(a.record["matrix_sha256"] != matrix.sha256 for a in collected):
+        raise InconsistentResult(f"the plan of {matrix.name} has changed since some of its turns were played")
     attempts = [a for a in collected if a.family.slug not in excluded]
     store = Store(folder / "store")
     groups: dict[str, list[str]] = {"confirmatory": plan["confirmatory_models"],
@@ -402,10 +418,11 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "rescue": rescue(mine), "effort": effort(mine),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled, primary = report["by_model"][f"{ALL}_confirmatory"]["forks"], plan["primary"]["fork"]
-    tested = [fork for fork in plan["secondary"] if fork in FORKS and pooled[fork]["pairs"]]
+    tested = [fork for fork in plan["secondary"] if fork in FORKS]  # All of them, even one without any pair.
     report["tests"] = {
         "primary": pooled[primary].get("p_pairs"),
         "smallest_detectable_lift": smallest_detectable_lift(
             fork_pairs(chosen[f"{ALL}_confirmatory"], primary), FORK_OUTCOMES[primary], matrix.seed),
-        "secondary_holm": stats.holm({fork: pooled[fork]["p_pairs"] for fork in tested})}
+        "secondary_holm": stats.holm({fork: pooled[fork].get("p_pairs", 1.0) for fork in tested}),
+        "secondary_holm_families": stats.holm({fork: pooled[fork].get("p_family", 1.0) for fork in tested})}
     return report

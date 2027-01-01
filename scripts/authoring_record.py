@@ -14,6 +14,7 @@ records in results/authoring are.
 from __future__ import annotations
 
 import json
+import re
 import sys
 from datetime import datetime
 from pathlib import Path
@@ -23,6 +24,7 @@ from swefork.util.jsonio import read_json, read_lines, write_json
 
 ROOT = Path(__file__).resolve().parents[1]
 WHERE = "on a machine with four processors that was shared with other agents"
+SCRATCH = re.compile(r"/tmp/[\w./-]*?/scratchpad/")  # Nobody else has these folders.
 
 
 def _effort(transcript: Path, families: int = 1) -> dict[str, Any]:
@@ -77,6 +79,7 @@ def main(runs: list[str]) -> int:
         if {"author", "reviewer", "blind_solver"} <= record.keys():
             target = ROOT / "results" / "authoring" / f"{slug}.json"
             record = {"family": slug, "agents": f"AI coding agents {WHERE}"} | record
+            record = json.loads(SCRATCH.sub("(scratch folder)/", json.dumps(record)))
             if not target.exists() or read_json(target) != record:
                 write_json(target, record)
                 print(slug, {who: record[who]["minutes"] for who in ("author", "reviewer", "blind_solver")})

@@ -24,7 +24,7 @@ from swefork.util.jsonio import read_json
 
 CAPS = ("request_cap", "budget_cap")
 TOO_LONG = "context_cap"  # The conversation outgrew what the free tier reads per minute.
-UNSCORED = ("grader_defect", "simulator_defect", "quota_exhausted")
+UNSCORED = ("grader_defect", "quota_exhausted")
 
 # What can be wrong with a submission. "unusable" means that the workspace could not be taken over.
 FAULTS = ("new_request", "standing_rule", "exception", "old_behavior", "earlier_request", "repository", "unusable")
@@ -98,16 +98,25 @@ class Attempt:
 
     # Why it failed
 
+    @property
+    def right(self) -> bool:
+        """Every check that counts comes out as it should at the first submission."""
+        return self.first.grade is not None and self.first.grade.passed
+
     @cached_property
     def attribution(self) -> str:
-        """Who is responsible for the result of the first submission."""
+        """Who is responsible for the result of the first submission.
+
+        A user who complains about right work is a defect of the family, and the second look decides about
+        it. The turn itself is scored: if such turns did not count, only right ones would ever be lost.
+        """
         look = self.first
         if look.how == TOO_LONG:  # A limit of the service, even if the work happens to be right already.
             return "quota_exhausted"
         if look.unstable:
             return "grader_defect"
-        if look.grade is not None and look.grade.passed:
-            return "passed" if look.approved else "simulator_defect"  # A complaint about correct work.
+        if self.right:
+            return "passed" if look.approved else "simulator_defect"
         return "agent_timeout" if look.how in CAPS else "agent_failure"
 
     @property
@@ -201,7 +210,7 @@ def fix(a: Attempt) -> bool:
 
 def keep(a: Attempt) -> bool:
     """Retention: nothing that worked before this turn and is still wanted is broken now."""
-    return not a.regressions
+    return a.first.grade is not None and not a.regressions
 
 
 def reuse(a: Attempt) -> bool:

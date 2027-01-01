@@ -169,9 +169,10 @@ class Family:
     def transfer_checks(self) -> frozenset[str]:
         """Checks of the standing rule on the feature of turn 4: the reuse measurement.
 
-        A check that needs the small extra request of turn 4 as well would fail for another reason.
+        A check that needs the small extra request of turn 4 as well would fail for another reason,
+        and one that needs the exception is not in force yet.
         """
-        extra = {rule.version.key for rule in self.rules_with_role("small_part")}
+        extra = {rule.version.key for role in ("small_part", "exception") for rule in self.rules_with_role(role)}
         return frozenset(c.id for c in self.checks.values()
                          if c.binding.rule == self.standing.version.key and c.binding.scope in self.transfer_scopes
                          and not extra & set(c.binding.needs))

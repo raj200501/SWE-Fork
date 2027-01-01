@@ -127,7 +127,7 @@ def test_repair_and_the_planted_bug():
     ({"how": "request_cap"}, (), "passed", True),
     ({"how": "context_cap"}, {"thread.text"}, "quota_exhausted", False),
     ({"how": "context_cap"}, (), "quota_exhausted", False),
-    ({"approved": False}, (), "simulator_defect", False),
+    ({"approved": False}, (), "simulator_defect", True),
     ({"second": ()}, {"thread.text"}, "grader_defect", False),
     ({"second": {"thread.text", "digest.day"}}, {"thread.text"}, "agent_failure", True)])
 def test_attribution(kw, failing, reason, scored):
@@ -156,6 +156,8 @@ def test_an_episode_is_flawless_until_a_fault_stays_behind():
 def test_a_workspace_that_cannot_be_taken_over_fails_everything():
     attempt = one("t3", {"how": "submitted", "rejected": "too large", "tree": "x"}, before=one("t2"))
     assert attempt.attribution == "agent_failure" and not keep(attempt) and not fix(attempt)
+    later = one("t3", {"how": "submitted", "rejected": "too large", "tree": "x"}, before=attempt)
+    assert later.scored and not keep(later), "nothing was left to break, but nothing was kept either"
 
 
 def test_the_observations_count_and_not_the_stored_grade():
@@ -188,28 +190,30 @@ def collection(tmp_path, monkeypatch):
             + tree_of(LITE, 2, {"t4.no_reminder": forgot, "t4.explicit_reminder": forgot}, nodes)
             + tree_of(GEMMA, 1, bug | {"t4.wrong_premise": {"csv.comma"}}, nodes, past="reference"))
     folder = tmp_path / "live"
-    for row in rows[:-1]:
-        write_json(folder / "attempts" / f"{row['model']}/{row['family']}.r{row['rep']}.{row['node']}.json", row)
-    rest = rows[-1]  # The last turn was cut by the daily quota.
-    write_json(folder / "suspended" / f"{rest['model']}/{rest['family']}.r1.{rest['node']}.json",
-               {"state": "s", "reason": "quota"})
-    call = {"model": LITE, "outcome": "ok", "latency_ms": 900, "prompt_tokens": 90, "output_tokens": 10,
-            "list_price_usd": 0.5, "quota_day": "2027-01-01", "quota_limit": None}
-    failed = call | {"latency_ms": 5, "prompt_tokens": 0, "output_tokens": 0, "list_price_usd": 0.0}
-    (folder / "calls.jsonl").write_text("".join(json.dumps(c) + "\n" for c in (
-        call, failed | {"outcome": "transient"},
-        failed | {"outcome": "per_day", "quota_limit": 60, "quota_day": "2027-01-02"})))
-    (folder / "events.jsonl").write_text("")
     write_json(tmp_path / "m.json", {
         "name": "m", "protocol": PROTOCOL, "seed": 1, "families": {FAMILY.slug: FAMILY.digest},
         "models": [{"id": LITE}, {"id": GEMMA, "past": "reference"}],
         "stages": [{"name": "main", "reps": [1, 2], "nodes": nodes}],
         "limits": vars(TurnLimits()), "stop_at": "2027-01-05T08:00:00Z"})
+    matrix = Matrix.load(tmp_path / "m.json")
+    for row in rows[:-1]:
+        write_json(folder / "attempts" / f"{row['model']}/{row['family']}.r{row['rep']}.{row['node']}.json",
+                   row | {"matrix_sha256": matrix.sha256})
+    rest = rows[-1]  # The last turn was cut by the daily quota.
+    write_json(folder / "suspended" / f"{rest['model']}/{rest['family']}.r1.{rest['node']}.json",
+               {"state": "s", "reason": "quota"})
+    call = {"model": LITE, "outcome": "ok", "latency_ms": 900, "prompt_tokens": 90, "output_tokens": 10,
+            "list_price_usd": 0.5, "quota_day": "2027-01-01", "quota_limit": None, "model_version": "v1"}
+    failed = call | {"latency_ms": 5, "prompt_tokens": 0, "output_tokens": 0, "list_price_usd": 0.0}
+    (folder / "calls.jsonl").write_text("".join(json.dumps(c) + "\n" for c in (
+        call, failed | {"outcome": "transient"},
+        failed | {"outcome": "per_day", "quota_limit": 60, "quota_day": "2027-01-02"})))
+    (folder / "events.jsonl").write_text("")
     monkeypatch.setattr(analysis, "changed_files",
                         lambda store, a: {FAMILY.blamed_file} if a.node == "t4.wrong_premise" else set())
     monkeypatch.setattr(Store, "get_state", lambda self, name: State(
         FAMILY.slug, FAMILY.digest, "tree", contents=[{"role": "user", "parts": [{"text": name}]}]))
-    return Matrix.load(tmp_path / "m.json"), folder
+    return matrix, folder
 
 
 PLAN = {"confirmatory_models": [LITE], "primary": {"fork": "reminder"},
@@ -226,7 +230,10 @@ def test_the_whole_analysis(collection):
     assert [reminder[k] for k in ("pairs", "both", "neither", "only_first", "only_second")] == [2, 0, 1, 0, 1]
     assert reminder["lift"] == 0.5 and reminder["p_mcnemar"] == reminder["p_pairs"] == 1.0
     assert (reminder["low"], reminder["high"]) == (-1, 1), "one family cannot tell anything about others"
-    assert report["tests"]["secondary_holm"].keys() == {"history", "premise"}, "nothing to test for the third"
+    for name in ("secondary_holm", "secondary_holm_families"):
+        assert report["tests"][name].keys() == {"history", "adaptation", "premise"}, "also the one without a pair"
+    assert report["calls"][LITE]["served_by"] == {
+        "v1": {"requests": 1, "first_day": "2027-01-01", "last_day": "2027-01-01"}}
     assert report["regraded"] == {"turns": 0, "checks": {}}
     assert [lite["forks"]["history"][k] for k in ("pairs", "both", "only_second")] == [2, 1, 1]
     assert lite["forks"]["history"]["feature_works"]["both"] == 2, "only the rule is missing there"
@@ -254,6 +261,27 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
     assert report["completion"][LITE]["total"]["scored"] == 20, "what was collected is still shown"
     with pytest.raises(ValueError, match="not part of"):
         analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {"typo": "x"})
+
+
+def test_turns_of_another_plan_are_refused(collection):
+    matrix, folder = collection
+    path = next((folder / "attempts").rglob("*.t1.json"))
+    write_json(path, read_json(path) | {"matrix_sha256": "another"})
+    with pytest.raises(InconsistentResult, match="the plan of m has changed"):
+        analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
+
+
+def test_right_work_counts_even_if_the_simulated_user_objects(collection):
+    matrix, folder = collection
+    path = folder / "attempts" / LITE / f"{FAMILY.slug}.r1.t4.explicit_reminder.json"
+    row = read_json(path)
+    row["submissions"][0]["user"]["approved"] = False
+    write_json(path, row)
+    report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
+    assert report["by_model"][LITE]["forks"]["reminder"]["pairs"] == 2
+    assert report["by_model"][LITE]["taxonomy"]["t4.explicit_reminder"]["attribution"]["simulator_defect"] == 1
+    total = report["completion"][LITE]["total"]
+    assert (total["planned"], total["scored"], total["simulator_defect"]) == (20, 20, 1)
 
 
 def test_the_completion_table_accounts_for_every_planned_turn(collection):
