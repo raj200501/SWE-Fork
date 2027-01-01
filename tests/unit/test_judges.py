@@ -45,7 +45,7 @@ def test_pointer_reaches_into_lists_and_missing_paths_fail():
     c = check("equals", 3, path="/value/rows/1/n")
     assert passes(c, {"rows": [{"n": 1}, {"n": 3}]})
     verdict = judge(c, Observation("p", "ok", {"value": {"rows": []}}))
-    assert not verdict.passed and verdict.status == "missing"
+    assert not verdict.passed and verdict.status == "missing" and verdict.seen is not None
 
 
 @pytest.mark.parametrize("observation", [

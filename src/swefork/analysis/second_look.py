@@ -45,24 +45,31 @@ def open_points(attempt: Attempt) -> list[str]:
             or [OBJECTION + check for check, passed in sorted(seen_by_user.items()) if not passed] or [NO_CHECK])
 
 
-def choose(attempts: Iterable[Attempt], seed: int, looked_at: set[tuple[str, str]]) -> dict[str, list[Attempt]]:
+def job_of(attempt: Attempt) -> str:
+    return f"{attempt.model}/{attempt.family.slug}.r{attempt.rep}.{attempt.node}"
+
+
+def choose(attempts: Iterable[Attempt], seed: int, known: Sequence[dict[str, Any]] = ()) -> dict[str, list[Attempt]]:
     """For every family: submissions that cover every failed check which nobody has looked at yet, and some faultless
-    ones from the last turns. A conversation in which nobody has stated the rule is no fair example and is left out."""
+    ones from the last turns. ``known`` are the rows of earlier rounds. A conversation in which nobody has stated the
+    rule is no fair example and is left out."""
     chosen: dict[str, list[Attempt]] = {}
     usable = [a for a in attempts if a.scored and a.told and a.first.grade is not None]
     for slug in sorted({a.family.slug for a in usable}):
-        rng = random.Random(f"{seed}/{slug}/{len(looked_at)}")
+        rng = random.Random(f"{seed}/{slug}/{len(known)}")
         mine = sorted((a for a in usable if a.family.slug == slug), key=lambda a: (a.model, a.rep, a.node))
         rng.shuffle(mine)
-        seen = {check for family, check in looked_at if family == slug}
+        before = [row for row in known if row["family"] == slug]
+        seen = {row["check"] for row in before}
         picked = []
         for attempt in mine:
             if new := set(open_points(attempt)) - seen - {NO_CHECK}:
                 picked.append(attempt)
                 seen |= new
-        if (slug, NO_CHECK) not in looked_at:
-            faultless = [a for a in mine if open_points(a) == [NO_CHECK] and NODES[a.node].turn >= 4]
-            picked += faultless[:ACCEPTED_PER_FAMILY]
+        had = {row["job"] for row in before if row["check"] == NO_CHECK}
+        faultless = [a for a in mine
+                     if open_points(a) == [NO_CHECK] and NODES[a.node].turn >= 4 and job_of(a) not in had]
+        picked += faultless[:max(0, ACCEPTED_PER_FAMILY - len(had))]
         rng.shuffle(picked)
         if picked:
             chosen[slug] = picked
@@ -141,8 +148,8 @@ def hand_out(chosen: dict[str, list[Attempt]], store: Store, folder: Path) -> di
                     (place / "work" / path).parent.mkdir(parents=True, exist_ok=True)
                     (place / "work" / path).write_bytes(data)
             (place / "case.md").write_text(case(attempt, store, number), encoding="utf-8", errors="replace")
-            key[f"{slug}/case-{number}"] = {"job": f"{attempt.model}/{slug}.r{attempt.rep}.{attempt.node}",
-                                            "checks": {name: [] for name in open_points(attempt)}}
+            key[f"{slug}/case-{number}"] = {
+                "job": job_of(attempt), "checks": {name: [] for name in open_points(attempt)}}
     return key
 
 
@@ -222,7 +229,6 @@ def run(action: str, attempts: list[Attempt], store: Store, seed: int, folder: P
         return f"{found['rejected']} {found['objected']} {found['accepted']} left out: {sorted(found['left_out'])}"
     if key.exists():
         raise ValueError(f"the round before is not finished: {key}")
-    looked_at = {(row["family"], row["check"]) for row in known["rows"]} if known else set()
-    written = hand_out(choose(attempts, seed, looked_at), store, folder)
+    written = hand_out(choose(attempts, seed, known["rows"] if known else ()), store, folder)
     write_json(key, written)
     return f"{len(written)} cases in {folder}"

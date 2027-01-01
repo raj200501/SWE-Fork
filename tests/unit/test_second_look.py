@@ -12,6 +12,7 @@ from swefork.analysis.second_look import (
     asked_for,
     case,
     choose,
+    job_of,
     open_points,
     run,
     settled,
@@ -60,13 +61,24 @@ def test_the_order_of_the_exception_does_not_show_in_the_changes(monkeypatch):
 
 
 def test_every_failed_check_is_handed_out_once_and_unfair_examples_are_not(turns):
-    chosen = choose(turns, 1, set())[FAMILY.slug]
+    chosen = choose(turns, 1)[FAMILY.slug]
     points = [point for a in chosen for point in open_points(a)]
     assert set(points) == DIGEST | {"digest.day", STALE, NO_CHECK, "the user: user.columns"}, (
         "not the scripted turn, and not the new conversation")
     assert points.count(NO_CHECK) == 1 <= ACCEPTED_PER_FAMILY, "turn 3 is too early"
-    again = choose(turns, 1, {(FAMILY.slug, check) for check in points})
-    assert again == {}
+    known = [{"family": FAMILY.slug, "check": point, "job": job_of(a)} for a in chosen for point in open_points(a)]
+    assert choose(turns, 1, known) == {}
+
+
+def test_a_later_round_tops_up_the_faultless_work(turns):
+    def known(attempts) -> list[dict]:
+        return [{"family": FAMILY.slug, "check": point, "job": job_of(a)} for a in attempts for point in open_points(a)]
+
+    first = choose(turns, 1)[FAMILY.slug]
+    later = [one("t4.wrong_premise"), one("t4.wrong_premise", rep=2), one("t5.monotonic", model=GEMMA)]
+    second = choose([*turns, *later], 1, known(first))[FAMILY.slug]
+    assert len(second) == ACCEPTED_PER_FAMILY - 1 and second[0] in later
+    assert choose([*turns, *later], 1, known([*first, *second])) == {}
 
 
 def test_a_round_from_the_folder_to_the_report(turns, tmp_path):

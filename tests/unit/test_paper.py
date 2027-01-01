@@ -5,13 +5,15 @@ import json
 import re
 import shutil
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from swefork.checkpoints import Store
+from swefork.judges import Verdict
 from swefork.paper import build
 from swefork.paper.claims import Claim
-from swefork.paper.quotes import QuoteError, quote
+from swefork.paper.quotes import QuoteError, quote, wrong
 from swefork.paper.verify import all_claims, problems_in_paper, write_paper
 from swefork.sandbox.tree import File, Tree
 
@@ -131,15 +133,26 @@ def stored_turn(root):
     """One turn of an experiment, as far as quotes need it."""
     live = root / "results" / "live" / "trial"
     tree = Store(live / "store").put_tree(Tree({"workspace/app/mail.py": File(
-        b"import x\n\n\ndef digest(day):\n    limit = 20\n    return day\n\n\ndef other():\n    pass\n")}))
-    record = {"conversation": [{"role": "user", "parts": [{"text": "Add a mail with 20 lines.\n\nThanks!"}]}],
+        b"import x\n\n\ndef digest(day):\n    limit = 20\n    return day\n\n\ndef other():\n"
+        b"    return '" + b"x" * 90 + b"'\n")}))
+    record = {"conversation": [{"role": "user", "parts": [{"text": "Add a mail with 20 lines.\n\nThanks!"}]},
+                               {"role": "model", "parts": [{"text": "I look first."}, *(
+                                   {"functionCall": {"name": name, "args": args}} for name, args in [
+                                       ("run_bash", {"command": "git status"}), ("read_file", {"path": "git.md"}),
+                                       ("run_bash", {"command": "ls"}), ("run_bash", {"command": "git diff"})])]}],
               "submissions": [{"summary": "Added the mail.", "tree": tree}]}
     (live / "attempts" / "m").mkdir(parents=True)
     (live / "attempts" / "m" / "f.r1.t1.json").write_text(json.dumps(record))
     turn = "trial/m/f.r1.t1"
     (root / "paper" / "quotes.json").write_text(json.dumps({
         "user": {"turn": turn, "show": "message"}, "agent": {"turn": turn, "show": "handover"},
+        "thanks": {"turn": turn, "show": "message", "from": "Thanks"},
+        "greeting": {"turn": turn, "show": "message", "from": "Hi"},
+        "git": {"turn": turn, "show": "commands", "with": "git"},
+        "rm": {"turn": turn, "show": "commands", "with": "rm"},
         "code": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "def digest", "lines": 3},
+        "inner": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "limit", "lines": 2},
+        "wide": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "def other", "lines": 2},
         "typo": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "def nothing", "lines": 3}}))
     return live / "attempts" / "m" / "f.r1.t1.json"
 
@@ -148,8 +161,28 @@ def test_quotes_are_copied_from_the_results(root, stored_turn):
     assert quote(root, "user") == "> Add a mail with 20 lines.\n>\n> Thanks!\n"
     assert quote(root, "agent") == "> Added the mail.\n"
     assert quote(root, "code") == "```\ndef digest(day):\n    limit = 20\n    return day\n```\n"
-    with pytest.raises(QuoteError, match="0 lines start with"):
-        quote(root, "typo")
+    assert quote(root, "thanks") == "> Thanks!\n"
+    assert quote(root, "git") == "```\ngit status\ngit diff\n```\n"
+    assert quote(root, "inner") == "```\nlimit = 20\nreturn day\n```\n"
+    for name, problem in [("typo", "0 lines start with"), ("greeting", "0 paragraphs start"), ("rm", "no command"),
+                          ("wide", "too long for the page")]:
+        with pytest.raises(QuoteError, match=problem):
+            quote(root, name)
+
+
+def test_failed_checks_are_quoted_with_what_was_seen_and_wanted():
+    def check(judge: str, expected: object) -> SimpleNamespace:
+        return SimpleNamespace(judge=judge, expected=expected)
+
+    attempt = SimpleNamespace(
+        family=SimpleNamespace(checks={"b.unit": check("equals", ["3.8 C"]), "a.fails": check("raises", "KeyError")}),
+        first=SimpleNamespace(grade=SimpleNamespace(violations={"b.unit", "a.fails"}), verdicts={
+            "b.unit": Verdict("b.unit", False, "ok", ["38.9 F"]), "a.fails": Verdict("a.fails", False, "timeout")}))
+    unit = "b.unit\n  saw     ['38.9 F']\n  wanted  ['3.8 C']\n"
+    assert wrong(attempt, "b.unit", "x") == f"```\n{unit}```\n"
+    assert wrong(attempt, None, "x") == f"```\na.fails\n  saw     timeout\n  wanted  raises 'KeyError'\n{unit}```\n"
+    with pytest.raises(QuoteError, match="x: no such failed check"):
+        wrong(attempt, "c", "x")
 
 
 @needs_pandoc

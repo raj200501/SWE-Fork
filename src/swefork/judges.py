@@ -130,7 +130,7 @@ def judge(check: Check, observation: Observation) -> Verdict:
         return Verdict(check.id, False, reason)
     seen = resolve(observation.value, check.path)
     if seen is _MISSING:
-        return Verdict(check.id, False, "missing")
+        return Verdict(check.id, False, "missing", observation.value)  # Often the error that came instead.
     return Verdict(check.id, JUDGES[check.judge](seen, check.expected), "ok", seen)
 
 
