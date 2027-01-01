@@ -89,6 +89,8 @@ class Family:
         self.scopes: dict[str, str] = spec["scopes"]
         self.reminder_terms: tuple[str, ...] = tuple(spec["reminder_terms"])
         self.transfer_scopes: tuple[str, ...] = tuple(spec["transfer_scopes"])
+        self.bug_file: str = spec["bug"]["file"]         # Where the planted bug really is.
+        self.blamed_file: str = spec["bug"]["blamed"]    # Where the wrong explanation puts it.
         self.rules: dict[str, Rule] = {}
         for row in spec["rules"]:
             if row["key"] in self.rules:

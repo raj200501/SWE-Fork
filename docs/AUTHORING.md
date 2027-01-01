@@ -56,6 +56,7 @@ An overlay holds whole files. To delete files, list their paths in a file named 
   part or filler, and must occur in the rule and in the reminder.
 - `entry_points`: every function the probes call, as `package.module:function`, with the message part that
   introduces it, or `"repo"` if it already exists.
+- `bug`: `file` has the planted bug, `blamed` is the file that the wrong explanation names (by its full path).
 - `controls`: for each wrong solution, the turn it is submitted at and the exact check ids it must fail.
 
 ## Messages
@@ -129,6 +130,9 @@ Write them the way a hurried developer would, not as sabotage.
 ```bash
 .venv/bin/swefork validate <slug>
 ```
+
+To try any other solution, put the full workspace in a directory and run
+`.venv/bin/swefork check-dir <slug> <turn> <directory>`, for example with turn `t4.no_reminder`.
 
 All eight gates must pass: consistent and leak-free messages (E1), correct references at every turn of every branch
 (E2), nothing passes without work (E3), the exception flips exactly what it should (E4), wrong solutions fail exactly as

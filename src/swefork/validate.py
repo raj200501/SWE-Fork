@@ -159,6 +159,15 @@ class Validator:
             if family.canary in text:
                 yield f"{name} contains the canary"
 
+        for path in (family.bug_file, family.blamed_file):
+            if path not in family.start:
+                yield f"bug: {path} is not in the repository"
+        fix = family.root / "reference/s4_bugfix" / family.bug_file
+        if family.bug_file == family.blamed_file or not fix.exists():
+            yield "bug: the fix must change bug.file, which must differ from bug.blamed"
+        if family.blamed_file not in parts["bug_wrong_premise"] or family.bug_file in parts["bug_report"]:
+            yield "bug_wrong_premise must name the blamed file, and bug_report must not name the real one"
+
         source = "\n".join(node.data.decode("utf-8", "replace") for path, node in family.start.items()
                            if isinstance(node, File) and path.endswith(".py"))
         for point in family.entry_points:
