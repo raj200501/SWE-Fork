@@ -188,8 +188,11 @@ def _live_folder(name: str) -> Path:
 
 
 def cmd_pin(args: argparse.Namespace) -> int:
-    """Write the content hash of every main family into an experiment file, before it is frozen."""
+    """Write the content hash of every main family into an experiment file and check it, before it is frozen."""
+    from collections import Counter
+
     from swefork.families import load_families
+    from swefork.runner.matrix import Matrix
     from swefork.util.jsonio import read_json, write_json
 
     row = read_json(args.matrix)
@@ -198,7 +201,8 @@ def cmd_pin(args: argparse.Namespace) -> int:
         return 1
     row["families"] = {family.slug: family.digest for family in load_families(FAMILIES, split=args.split)}
     write_json(args.matrix, row)
-    print(f"{args.matrix}: {len(row['families'])} families")
+    turns = Counter(job.model for job in Matrix.load(args.matrix.resolve()).jobs())
+    print(f"{args.matrix}: {len(row['families'])} families, turns per model: {dict(turns)}")
     return 0
 
 
