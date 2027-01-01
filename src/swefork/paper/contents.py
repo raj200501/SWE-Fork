@@ -32,8 +32,10 @@ MODELS = {
 POOLED = "all_confirmatory"
 EXPLORATORY = "\u2020"  # A dagger behind the name. The captions explain it.
 
-FORKS = {"reminder": "Reminder", "placebo": "Placebo: same message twice", "history": "Conversation known",
-         "adaptation": "Exception at once", "premise": "Wrong diagnosis"}
+# The names of Section 3.3, and which branch is subtracted from which.
+FORKS = {"reminder": "Reminder: with minus without", "placebo": "Placebo: copy minus original",
+         "history": "Conversation: known minus new", "adaptation": "Order: at once minus later",
+         "premise": "Diagnosis: wrong minus none"}
 
 GRADERS = {
     "ledger_scoped": "SWE-Fork\n(ledger)", "final_only": "Final tests\nonly", "newest_stage_only": "Newest turn\nonly",
@@ -109,15 +111,16 @@ def _related(root: Path) -> Table:
 
 def _capabilities(root: Path) -> Table:
     report = read_json(root / LIVE)
-    names = ("fix", "keep", "reuse", "adapt")
+    columns = {"fix": "Fix", "keep": "Keep", "reuse": "Reuse", "adapt": "Adapt",
+               "feature_works_but_rule_broken": "T4: works, but breaks the rule"}
     rows: list[list[Cell]] = []
     for key, name, kind in _rows(report):
         table = report["by_model"][key]["capabilities"]
         # No row for all models together: one with more repetitions would count more.
-        if kind != "all" and any(table[c]["n"] for c in names):
+        if kind != "all" and any(table[c]["n"] for c in columns):
             rows.append([name, *(Claim(LIVE, f"by_model/{key}/capabilities/{c}", "share") if table[c]["n"] else NOTHING
-                                 for c in names)])
-    return Table(["Model", "Fix", "Keep", "Reuse", "Adapt"], "lrrrr", rows)
+                                 for c in columns)])
+    return Table(["Model", *columns.values()], "lrrrrr", rows)
 
 
 def _turns(root: Path) -> Table:
