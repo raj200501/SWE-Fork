@@ -324,6 +324,24 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_show(args: argparse.Namespace) -> int:
+    """Print one stored turn: conversation, changed files and failed checks."""
+    from swefork.analysis.outcomes import load_attempts
+    from swefork.analysis.transcript import transcript
+    from swefork.checkpoints import Store
+    from swefork.families import load_families
+
+    folder = _live_folder(args.experiment)
+    slugs = {path.name.partition(".")[0] for path in (folder / "attempts").glob("*/*.json")}
+    families = {family.slug: family for family in load_families(FAMILIES, sorted(slugs))}
+    found = [a for a in load_attempts(folder, families)
+             if args.job in f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}"]
+    for attempt in found if args.all else found[:1]:
+        print(transcript(attempt, Store(folder / "store"), args.limit))
+    print(f"({len(found)} turns match)", file=sys.stderr)
+    return 0 if found else 1
+
+
 def cmd_bench(args: argparse.Namespace) -> int:
     """Measure how fast this machine grades and forks. Run it while nothing else is running."""
     import json
@@ -424,6 +442,12 @@ def build_parser() -> argparse.ArgumentParser:
     study = commands.add_parser("analyze", help=cmd_analyze.__doc__)
     study.add_argument("matrix", type=Path, nargs="*", help="only these experiments (default: everything reported)")
     study.set_defaults(run=cmd_analyze)
+    show = commands.add_parser("show", help=cmd_show.__doc__)
+    show.add_argument("experiment", help="name of a folder in results/live")
+    show.add_argument("job", help="the turn, for example gemini-3.1-flash-lite/helpdesk_portal.r1.t2, or a part of it")
+    show.add_argument("--all", action="store_true", help="every turn that matches, not only the first")
+    show.add_argument("--limit", type=int, default=1200, help="characters shown of each tool call and result")
+    show.set_defaults(run=cmd_show)
     bench = commands.add_parser("bench", help=cmd_bench.__doc__)
     bench.add_argument("families", nargs="*")
     bench.add_argument("--write", action="store_true", help="store the report in results/benchmark.json")

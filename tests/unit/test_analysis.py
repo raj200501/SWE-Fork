@@ -9,6 +9,7 @@ import pytest
 from swefork.analysis import analyze as analysis
 from swefork.analysis import outcomes, scaling
 from swefork.analysis.outcomes import Attempt, InconsistentResult, adapt, fix, keep, load_attempts, repaired, reuse
+from swefork.analysis.transcript import transcript
 from swefork.checkpoints import State, Store
 from swefork.engine import PROTOCOL, TurnLimits
 from swefork.families import load_families
@@ -320,6 +321,24 @@ def test_every_turn_must_start_from_the_end_of_its_parent(collection):
     write_json(path, read_json(path) | {"parent": "another state"})
     with pytest.raises(InconsistentResult, match="did not start from the end"):
         load_attempts(folder, {FAMILY.slug: FAMILY})
+
+
+def test_a_transcript_shows_what_was_said_changed_and_wrong(tmp_path):
+    store = Store(tmp_path)
+    path, old = next((p, d) for p, d in sorted(FAMILY.start.files().items()) if p.endswith(".py") and d)
+    name = store.put_tree(FAMILY.start.overlay({path: File(old + b"# new\n")}).nested("workspace"))
+    record = turn("t1", look("t1", ["thread.oldest_first"], approved=False, tree=name)) | {"conversation": [
+        {"role": "user", "parts": [{"functionResponse": {"name": "x", "response": {"text": "OF THE TURN BEFORE"}}},
+                                   {"text": "Please do it."}]},
+        {"role": "model", "parts": [{"text": "hm", "thought": True}, {"functionCall": {
+            "name": "edit_file", "args": {"path": path, "old_text": "a", "new_text": "b"}}}]},
+        {"role": "user", "parts": [{"functionResponse": {"name": "edit_file", "response": {"error": "not found"}}}]},
+        {"role": "model", "parts": [{"functionCall": {"name": "run_bash", "args": {"command": "x" * 5000}}}]}]}
+    text = transcript(Attempt(record, FAMILY), store, limit=100)
+    assert "**User:** Please do it." in text and "OF THE TURN BEFORE" not in text
+    assert f"**edit_file** `{path}`\n```\n- a\n+ b\n```" in text and "error: not found" in text
+    assert "**Agent, thinking:** hm" in text and "[... 4900 more characters]" in text
+    assert "+# new" in text and "user not satisfied" in text and "- `thread.oldest_first` (t1)" in text
 
 
 def test_changed_files(tmp_path):
