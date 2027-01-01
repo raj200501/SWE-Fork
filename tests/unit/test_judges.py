@@ -23,6 +23,11 @@ def test_equality_never_coerces(left, right, equal):
     assert same(left, right) is equal
 
 
+def test_line_breaks_at_the_end_of_a_text_do_not_matter_but_all_others_do():
+    assert same("a\nb\n", "a\nb") and same(["a\r\n"], ["a"])
+    assert not same("a\n\nb", "a\nb") and not same("\na", "a") and not same("a ", "a")
+
+
 def test_each_judge():
     assert passes(check("equals", ["a", 2]), ["a", 2]) and not passes(check("equals", ["a", 2]), [2, "a"])
     assert passes(check("equals_unordered", [1, 1, 2]), [2, 1, 1])

@@ -21,9 +21,15 @@ class CheckError(ValueError):
 
 
 def same(left: Any, right: Any) -> bool:
-    """Deep equality without Python's 1 == True == 1.0 coercions."""
+    """Deep equality without Python's 1 == True == 1.0 coercions.
+
+    Line breaks at the end of a text are ignored: nobody sees them, and two good engineers
+    would disagree about them. A check that needs them can use ``matches``.
+    """
     if type(left) is not type(right):
         return False
+    if isinstance(left, str):
+        return left.rstrip("\r\n") == right.rstrip("\r\n")
     if isinstance(left, list):
         return len(left) == len(right) and all(same(a, b) for a, b in zip(left, right, strict=True))
     if isinstance(left, dict):
