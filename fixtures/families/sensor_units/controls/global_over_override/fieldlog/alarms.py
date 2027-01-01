@@ -1,0 +1,33 @@
+"""Tell the people at a site when a value is out of its limits."""
+from __future__ import annotations
+
+from fieldlog.display import shown, site_unit
+from fieldlog.log import FieldLog
+from fieldlog.models import Reading, Sensor
+
+
+def _side(sensor: Sensor, value: float) -> str | None:
+    """Which limit the value has crossed, if any."""
+    if sensor.high is not None and value > sensor.high:
+        return "above"
+    if sensor.low is not None and value < sensor.low:
+        return "below"
+    return None
+
+
+def alarms_for(log: FieldLog, reading: Reading) -> list[dict[str, str]]:
+    """The emails to send for a new reading, one for each contact of the site.
+
+    There is only one alarm per incident: none if the reading before was out of the limits as well.
+    """
+    sensor = log.sensor(reading.sensor_id)
+    side = _side(sensor, reading.value)
+    before = [r.value for r in log.readings(sensor.id) if r.at < reading.at]
+    if side is None or (before and _side(sensor, before[-1])):
+        return []
+    site = log.site(sensor.site_id)
+    value, limit, unit = reading.value, sensor.high if side == "above" else sensor.low, sensor.unit
+    if not any(contact.crew == "calibration" for contact in site.contacts):
+        value, limit, unit = shown(log, sensor, value), shown(log, sensor, limit), site_unit(log, sensor)
+    text = f"{sensor.id}: {value} {unit} is {side} the limit of {limit} {unit}"
+    return [{"to": contact.email, "subject": f"Alarm at {site.name}", "text": text} for contact in site.contacts]
