@@ -1,0 +1,62 @@
+"""Summaries of the suite count only reports that belong to the families as they are now."""
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+
+from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_controls
+from swefork.families import load_families
+from swefork.grading import GRADERS
+from swefork.util.jsonio import write_json
+
+FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
+
+
+def row(policy: str, accepted_by: set[str], expected: bool = True, approved: bool = True) -> dict:
+    return {"policy": policy, "turn": "t3", "as_expected": expected, "user_approved": approved,
+            "graders": {name: name in accepted_by for name in GRADERS}}
+
+
+@pytest.fixture
+def results(tmp_path):
+    everyone = set(GRADERS)
+    write_json(tmp_path / "controls" / f"{FAMILY.slug}.json", {"family_digest": FAMILY.digest, "rows": [
+        row("gold_oracle", everyone), row("gold_oracle", everyone - {"cumulative_nonretiring"}),
+        row("other_detail", everyone - {"ignore_disclosure"}),
+        row("null", set(), approved=False), row("forgetful_retention", {"newest_stage_only"}, expected=False)]})
+    gates = {f"E{i}": {"passed": i != 7} for i in range(1, 9)}
+    write_json(tmp_path / "validation" / f"{FAMILY.slug}.json", {
+        "digest": FAMILY.digest, "gates": gates, "containers": "isolated",
+        "facts": {"repository": {"modules": 7, "lines": 240}}})
+    return tmp_path
+
+
+def test_simpler_graders_are_compared_on_correct_and_on_flawed_work(results):
+    summary = summarize_controls([FAMILY], results)
+    assert (summary["turns"], summary["correct_turns"], summary["flawed_turns"]) == (5, 3, 2)
+    assert summary["as_declared"] == {"hits": 4, "n": 5, "rate": 0.8}
+    graders = summary["graders"]
+    assert [graders["ledger_scoped"][k]["hits"] for k in ("correct_rejected", "flawed_accepted")] == [0, 0]
+    assert graders["cumulative_nonretiring"]["correct_rejected"] == {"hits": 1, "n": 3, "rate": 1 / 3}
+    assert graders["newest_stage_only"]["flawed_accepted"] == {"hits": 1, "n": 2, "rate": 0.5}
+    assert summary["policies"]["forgetful_retention"]["accepted_by"]["newest_stage_only"]["rate"] == 1.0
+    assert summary["flawed_but_approved_by_user"]["hits"] == 1
+
+
+def test_a_family_with_a_failed_gate_is_not_valid(results):
+    suite = describe_suite([FAMILY], results)
+    assert (suite["families"], suite["fully_valid"]) == (1, 0)
+    assert suite["rows"][FAMILY.slug]["gates_passed"] == 7 and suite["checks"]["total"] == len(FAMILY.checks)
+
+
+@pytest.mark.parametrize(("kind", "key", "summary"), [("controls", "family_digest", summarize_controls),
+                                                      ("validation", "digest", describe_suite)])
+def test_reports_of_another_version_are_refused(results, kind, key, summary):
+    path = results / kind / f"{FAMILY.slug}.json"
+    path.write_text(path.read_text().replace(FAMILY.digest, "0" * 64))
+    with pytest.raises(OutdatedReport, match="another version"):
+        summary([FAMILY], results)
+    path.unlink()
+    with pytest.raises(OutdatedReport, match="missing"):
+        summary([FAMILY], results)
