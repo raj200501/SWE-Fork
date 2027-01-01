@@ -8,6 +8,8 @@ import pytest
 from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_controls
 from swefork.families import load_families
 from swefork.grading import GRADERS
+from swefork.paper import contents
+from swefork.policies import policies_for
 from swefork.util.jsonio import write_json
 
 FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
@@ -42,6 +44,18 @@ def test_simpler_graders_are_compared_on_correct_and_on_flawed_work(results):
     assert graders["newest_stage_only"]["flawed_accepted"] == {"hits": 1, "n": 2, "rate": 0.5}
     assert summary["policies"]["forgetful_retention"]["accepted_by"]["newest_stage_only"]["rate"] == 1.0
     assert summary["flawed_but_approved_by_user"]["hits"] == 1
+
+
+def test_the_paper_has_a_name_for_every_policy_and_grader():
+    assert list(contents.GRADERS) == list(GRADERS)
+    assert set(contents.POLICIES) == {policy.name for policy in policies_for(FAMILY)}
+
+
+def test_tables_of_the_suite(results, tmp_path):
+    write_json(tmp_path / contents.SUITE, describe_suite([FAMILY], results))
+    text = contents.TABLES["suite"](tmp_path).markdown("suite", tmp_path)
+    assert "| Customers never see internal notes, on any page or in anything we send. | " in text
+    assert f"{len(FAMILY.checks)}<!--t.suite.1.5-->" in text
 
 
 def test_a_family_with_a_failed_gate_is_not_valid(results):

@@ -14,6 +14,8 @@ from swefork.engine import PROTOCOL, TurnLimits
 from swefork.families import load_families
 from swefork.grading import grade
 from swefork.judges import Verdict
+from swefork.paper import contents
+from swefork.paper import figures as draw
 from swefork.runner.matrix import Matrix
 from swefork.sandbox.tree import File, Tree
 from swefork.trajectory import NODES, path_to
@@ -203,8 +205,27 @@ def test_the_whole_analysis(collection):
 def test_the_completion_table_accounts_for_every_planned_turn(collection):
     matrix, folder = collection
     table = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"]
-    assert table[LITE]["main"] == {"planned": 16, "scored": 16}
-    assert table[GEMMA]["main"] == {"planned": 16, "scripted": 3, "scored": 4, "quota_exhausted": 1, "not_started": 8}
+    assert {k: n for k, n in table[LITE]["main"].items() if n} == {"planned": 16, "scored": 16}
+    assert {k: n for k, n in table[GEMMA]["total"].items() if n} == {
+        "planned": 16, "scripted": 3, "scored": 4, "quota_exhausted": 1, "not_started": 8}
+
+
+def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_path):
+    matrix, folder = collection
+    write_json(tmp_path / contents.LIVE, analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}))
+    made = {name: contents.TABLES[name](tmp_path).markdown(name, tmp_path)
+            for name in ("capabilities", "forks", "completion", "effort", "service")}
+    assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.2.2-->" in made["capabilities"]
+    assert "Gemma 4 26B (exploratory) | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
+    assert "| Reminder | All main models | 2<!--t.forks.1.3--> | 0.0%" in made["forks"]
+    assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
+    assert "$0.029<!--" in made["effort"] and "Gemma 4 26B (exploratory)" in made["effort"]
+    assert "50.0% (1/2)<!--t.service.1.4-->" in made["service"]
+    for name in ("capabilities", "forks"):
+        draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
+        first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
+        draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
+        assert (tmp_path / "figures" / f"{name}.pdf").read_bytes() == first, "drawing twice gives the same file"
 
 
 def test_prefix_sharing_is_counted_against_separate_runs(collection):

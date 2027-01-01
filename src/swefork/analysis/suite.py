@@ -41,7 +41,8 @@ def describe_suite(families: Sequence[Family], results: Path) -> dict[str, Any]:
         facts = report["facts"]
         words = [len(text.split()) for text in family.parts.values()]
         rows[family.slug] = {
-            "title": family.title, "domain": family.domain, "modules": facts["repository"]["modules"],
+            "title": family.title, "domain": family.domain, "standing_rule": family.standing.version.text,
+            "exception": family.exception.version.text, "modules": facts["repository"]["modules"],
             "lines": facts["repository"]["lines"], "checks": len(family.checks), "probes": len(family.probe_names),
             "user_checks": len(family.user_checks), "places_of_rule": len(family.standing.version.scopes),
             "words": sum(words), "containers": report["containers"],

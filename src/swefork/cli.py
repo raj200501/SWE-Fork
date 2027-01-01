@@ -273,20 +273,88 @@ def cmd_status(args: argparse.Namespace) -> int:
 
 
 def cmd_analyze(args: argparse.Namespace) -> int:
-    """Compute every number of a collection from its files. Works offline and at any time."""
+    """Compute every number in results/analysis again from stored files. Works offline and at any time."""
     from swefork.analysis.analyze import analyze
+    from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_controls
     from swefork.families import load_families
     from swefork.runner.matrix import Matrix
     from swefork.util.jsonio import read_json, write_json
 
-    path = args.matrix.resolve()
-    matrix = Matrix.load(path)
-    families = {family.slug: family for family in load_families(FAMILIES, matrix.families)}
-    report = analyze(matrix, read_json(path)["analysis_plan"], _live_folder(matrix.name), families)
-    out = ROOT / "results" / "analysis" / f"{matrix.name}.json"
-    write_json(out, report)
-    print(f"{report['scored_turns']} scored turns; wrote {out.relative_to(ROOT)}")
+    results = ROOT / "results"
+    if not args.matrix:
+        suite = load_families(FAMILIES, split="main")
+        try:
+            for name, describe in (("suite", describe_suite), ("controls", summarize_controls)):
+                write_json(results / "analysis" / f"{name}.json", describe(suite, results))
+                print(f"{name}: {len(suite)} families")
+        except OutdatedReport as problem:
+            print(f"{problem}; run: swefork validate --all --isolated --write && swefork controls --all --write",
+                  file=sys.stderr)
+            return 1
+    for path in args.matrix or sorted((ROOT / "configs" / "experiments").glob("pilot-*.json")):
+        matrix = Matrix.load(path.resolve())
+        if not (_live_folder(matrix.name) / "calls.jsonl").exists():
+            print(f"{matrix.name}: nothing collected yet")
+            continue
+        families = {family.slug: family for family in load_families(FAMILIES, matrix.families)}
+        report = analyze(matrix, read_json(path)["analysis_plan"], _live_folder(matrix.name), families)
+        write_json(results / "analysis" / f"{matrix.name}.json", report)
+        print(f"{matrix.name}: {report['scored_turns']} scored turns")
     return 0
+
+
+def cmd_bench(args: argparse.Namespace) -> int:
+    """Measure how fast this machine grades and forks. Run it while nothing else is running."""
+    import json
+
+    from swefork.bench import run
+    from swefork.families import load_families
+    from swefork.util.jsonio import write_json
+
+    report = run(load_families(FAMILIES, args.families or ["helpdesk_portal"]))
+    print(json.dumps(report, indent=1))
+    if args.write:
+        write_json(ROOT / "results" / "benchmark.json", report)
+    return 0
+
+
+def _paper_tables():
+    from functools import partial
+
+    from swefork.paper.contents import TABLES
+
+    return {name: partial(make, ROOT) for name, make in TABLES.items()}
+
+
+def cmd_figures(args: argparse.Namespace) -> int:
+    """Draw every figure of the paper from results/analysis."""
+    from swefork.paper.contents import FIGURES
+    from swefork.paper.figures import save
+
+    for name in args.names or FIGURES:
+        save(FIGURES[name](ROOT), ROOT / "paper" / "figures", name)
+        print(f"paper/figures/{name}.pdf and .png")
+    return 0
+
+
+def cmd_paper(args: argparse.Namespace) -> int:
+    """Refresh the tables and numbers of the paper, then write report.tex and report.pdf."""
+    from swefork.paper.verify import write_paper
+
+    for warning in write_paper(ROOT, _paper_tables()):
+        print(f"LaTeX: {warning}", file=sys.stderr)
+    return cmd_verify_claims(args)
+
+
+def cmd_verify_claims(args: argparse.Namespace) -> int:
+    """Check every number in the paper against the result files. Fails on the smallest difference."""
+    from swefork.paper.verify import problems_in_paper
+
+    problems = problems_in_paper(ROOT, _paper_tables())
+    for problem in problems:
+        print(problem, file=sys.stderr)
+    print(f"{len(problems)} problems")
+    return 1 if problems else 0
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -329,8 +397,17 @@ def build_parser() -> argparse.ArgumentParser:
     status.add_argument("matrix", type=Path)
     status.set_defaults(run=cmd_status)
     study = commands.add_parser("analyze", help=cmd_analyze.__doc__)
-    study.add_argument("matrix", type=Path)
+    study.add_argument("matrix", type=Path, nargs="*", help="only these experiments (default: everything reported)")
     study.set_defaults(run=cmd_analyze)
+    bench = commands.add_parser("bench", help=cmd_bench.__doc__)
+    bench.add_argument("families", nargs="*")
+    bench.add_argument("--write", action="store_true", help="store the report in results/benchmark.json")
+    bench.set_defaults(run=cmd_bench)
+    plots = commands.add_parser("figures", help=cmd_figures.__doc__)
+    plots.add_argument("names", nargs="*", help="only these figures (default: all)")
+    plots.set_defaults(run=cmd_figures)
+    commands.add_parser("paper", help=cmd_paper.__doc__).set_defaults(run=cmd_paper)
+    commands.add_parser("verify-claims", help=cmd_verify_claims.__doc__).set_defaults(run=cmd_verify_claims)
     folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
     folder.add_argument("family")
     folder.add_argument("turn")

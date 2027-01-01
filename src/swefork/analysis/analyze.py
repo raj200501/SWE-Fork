@@ -215,16 +215,21 @@ def prefix_sharing(attempts: Sequence[Attempt]) -> dict[str, Any]:
             "saved": 1 - actual / alone if alone else None}
 
 
+STATUSES = ("planned", "scored", "scripted", "grader_defect", "simulator_defect", "quota_exhausted", "infra_error",
+            "not_started")
+
+
 def completion(matrix: Matrix, folder: Path, attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """What was planned, what was scored, and why the rest is missing."""
+    """What was planned, what was scored, and why the rest is missing. Per model and stage, and in total."""
     done = {f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}": a for a in attempts}
-    table: dict[str, dict[str, Counter[str]]] = {}
+    table: dict[str, dict[str, dict[str, int]]] = {}
     for job in matrix.jobs():
-        row = table.setdefault(job.model, {}).setdefault(job.stage, Counter())
-        row["planned"] += 1
-        row[_status(job, done, folder)] += 1
-    return {model: {stage: dict(sorted(row.items())) for stage, row in stages.items()}
-            for model, stages in table.items()}
+        status = _status(job, done, folder)
+        for part in (job.stage, "total"):
+            row = table.setdefault(job.model, {}).setdefault(part, dict.fromkeys(STATUSES, 0))
+            row["planned"] += 1
+            row[status] += 1
+    return table
 
 
 def _status(job: Job, done: dict[str, Attempt], folder: Path) -> str:
@@ -243,14 +248,24 @@ def calls(folder: Path) -> dict[str, Any]:
     for model in sorted({row["model"] for row in rows}):
         mine = [row for row in rows if row["model"] == model]
         good = [row for row in mine if row["outcome"] == "ok"]
+        outcomes = Counter(row["outcome"] for row in mine)
         table[model] = {
-            "requests": len(mine), "outcomes": dict(sorted(Counter(row["outcome"] for row in mine).items())),
+            "requests": len(mine), "answered": rate(len(good), len(mine)), "outcomes": dict(sorted(outcomes.items())),
+            "overloaded": rate(outcomes["transient"], len(mine)), "daily_quota_stops": outcomes["per_day"],
             "quota_days": len({row["quota_day"] for row in mine}),
             "median_latency_s": statistics.median(row["latency_ms"] for row in good) / 1000 if good else None,
             "prompt_tokens": sum(row["prompt_tokens"] for row in good),
             "output_tokens": sum(row["output_tokens"] for row in good),
             "list_price_usd": sum(row["list_price_usd"] for row in good), "billed_usd": 0}
     return table
+
+
+def simpler_graders(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """How often would a grader without our rules about time, place and disclosure have decided otherwise?"""
+    scored = [a for a in attempts if a.scored]
+    return {name: {"n": row["n"], "accepts_wrong": rate(row["accepts_wrong"], row["n"]),
+                   "rejects_right": rate(row["rejects_right"], row["n"])}
+            for name, row in grader_verdicts(scored).items()}
 
 
 def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[str, Family]) -> dict[str, Any]:
@@ -265,7 +280,7 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
         "experiment": matrix.name, "matrix_sha256": matrix.sha256, "families": len(matrix.families), "groups": groups,
         "turns": len(attempts), "scored_turns": sum(a.scored for a in attempts),
         "completion": completion(matrix, folder, attempts), "calls": calls(folder),
-        "graders": grader_verdicts([a for a in attempts if a.scored])}
+        "graders": simpler_graders(attempts)}
     for name, mine in chosen.items():
         report.setdefault("by_model", {})[name] = {
             "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),
