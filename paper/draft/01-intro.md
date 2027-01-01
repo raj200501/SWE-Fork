@@ -60,6 +60,6 @@ We make the following contributions.
 
 None of these parts is new by itself. Section 2 names the closest earlier work for the first three. What we have not
 found elsewhere is their combination: from one saved state of the agent's own episode, in a repository that runs, one
-sentence of the user's message is changed, and a second copy gets the identical message; the rule is carried to new
-work; and exceptions are checked on both sides, where they hold and where the old rule must stay. Section 2 says for
-which fork and which models this holds, and how we searched.
+sentence that repeats the user's rule is added or left out, and a second copy gets the identical message; the rule is
+carried to new work; and exceptions are checked on both sides, where they hold and where the old rule must stay. For
+which fork and which models this is true, and how we searched, stands in Section 2.

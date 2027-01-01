@@ -20,6 +20,7 @@ import users
 # Numbers of the paper that no program here can count, and why.
 NOT_COUNTED = {
     r"rw\.|t\.related\.": "quoted from other papers, see paper/related_work.json",
+    r"search\.(works|abstracts|titles)$": "needs the downloads of scripts/literature_search.py",
     r"h1\.freeze\.": "needs the code of the frozen plan, see scripts/analyze_at_freeze.sh",
     r"dataclaw\.left_out$": "needs the sizes of files that were not downloaded",
 }

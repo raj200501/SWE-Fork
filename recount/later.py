@@ -93,6 +93,17 @@ def second_look(root, records, out):
         out[f"look.{name}"] = o.number(kind[verdict])
 
 
+def literature(root, out):
+    """Section 2, "What is different here": the works that were compared with our two statements."""
+    found = read(root / "results/literature/search.json")
+    if found:
+        works = found["works"]
+        out["search.compared"] = o.number(len(works))
+        out["search.cited"] = o.number(sum(work["found"] == "cited" for work in works))
+        out["search.flagged"] = o.number(sum(work["found"] in ("abstract", "title") for work in works))
+        out["search.full"] = o.number(sum(work["read"] == "full text" for work in works))
+
+
 def stored_grades(records, out):
     """Section 7.2: the grade that was stored during the collection, against the one that outcomes.py gives.
 
@@ -124,6 +135,7 @@ def numbers(root):
     single_models(root, records, out)
     reasoning(root, records, turns, out)
     second_look(root, records, out)
+    literature(root, out)
     stored_grades(records, out)
     audit = read(root / "results/traces/audit_labels.json")["items"]
     out["audit.later"] = o.number(sum(item.get("round") == 2 for item in audit))

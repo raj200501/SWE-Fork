@@ -67,4 +67,5 @@ They also found sentences that could be read in more than one way. We reworded t
 ```
 
 - Numbers quoted from other papers are not counted, nor are those that need the code of the frozen plan
-  (`scripts/analyze_at_freeze.sh`) or the sizes of files that were never downloaded. `check.py` says how many these are.
+  (`scripts/analyze_at_freeze.sh`), the downloads of our search for earlier work (`scripts/literature_search.py`) or the
+  sizes of files that were never downloaded. `check.py` says how many these are.
