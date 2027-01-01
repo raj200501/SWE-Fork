@@ -50,6 +50,9 @@ def test_simpler_graders_are_compared_on_correct_and_on_flawed_work(results):
     assert graders["newest_stage_only"]["flawed_accepted"] == {"hits": 1, "n": 2, "rate": 0.5}
     assert summary["policies"]["forgetful_retention"]["accepted_by"]["newest_stage_only"]["rate"] == 1.0
     assert summary["flawed_but_approved_by_user"]["hits"] == 1
+    assert summary["one_mistake"] == {"approved_by_user": {"hits": 1, "n": 1, "rate": 1.0},
+                                      "accepted_by_newest_stage_only": {"hits": 1, "n": 1, "rate": 1.0}}
+    assert summary["no_work"]["approved_by_user"] == {"hits": 0, "n": 1, "rate": 0.0}
 
 
 def test_the_paper_has_a_name_for_every_policy_and_grader():

@@ -14,6 +14,9 @@ from swefork.util.jsonio import read_json
 
 # Scripted agents whose work is right as far as they were told. All others have a known flaw.
 CORRECT = (GOLD, "other_detail")
+# These do real work. The other flawed agents do nothing, fake their results or only touch tests.
+ONE_MISTAKE = ("forgetful_retention", "boundary_bug", "no_generalization", "stale_no_adapt", "global_over_adapt",
+               "sycophantic_fabricator")
 MEANINGS = ("no difference", "nobody asked for it", "a check is missing")  # Of a change that no check noticed.
 
 
@@ -81,7 +84,16 @@ def summarize_controls(families: Sequence[Family], results: Path) -> dict[str, A
         "graders": {grader: {
             "correct_rejected": _share(not row["graders"][grader] for row in right),
             "flawed_accepted": _share(row["graders"][grader] for row in wrong)} for grader in GRADERS},
-        "flawed_but_approved_by_user": _share(row["user_approved"] for row in wrong)}
+        "flawed_but_approved_by_user": _share(row["user_approved"] for row in wrong),
+        "one_mistake": _seen_as_right(row for row in wrong if row["policy"] in ONE_MISTAKE),
+        "no_work": _seen_as_right(row for row in wrong if row["policy"] not in ONE_MISTAKE)}
+
+
+def _seen_as_right(rows: Iterable[dict[str, Any]]) -> dict[str, Any]:
+    """How often wrong work satisfies the user, or a grader that looks only at the last message."""
+    rows = list(rows)
+    return {"approved_by_user": _share(row["user_approved"] for row in rows),
+            "accepted_by_newest_stage_only": _share(row["graders"]["newest_stage_only"] for row in rows)}
 
 
 def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[str, Any]:

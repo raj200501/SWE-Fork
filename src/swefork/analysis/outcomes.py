@@ -224,6 +224,28 @@ def adapt(a: Attempt) -> bool:
     return a.first.all_pass(a._checks("standing", "exception") - a.broken_before_the_fork)
 
 
+def why_not_adapted(a: Attempt) -> frozenset[str]:
+    """What a turn with the exception got wrong, as far as Adapt looks at it.
+
+    ``not_made``: in its own place, the exception is missing or the old behavior is still there.
+    ``spread``: the standing rule is broken in a place where no check had failed when this turn began.
+    ``broken_before``: it was already broken there. Some checks of a place only make sense once there
+    is an exception, so what fails for the first time can still be an old fault.
+    """
+    if a.first.grade is None:
+        return frozenset({"unusable"})
+    place = {check.id: (check.binding.rule, check.binding.scope) for check in a.family.checks.values()}
+    wrong = a.first.grade.violations & (a._checks("standing", "exception") - a.broken_before_the_fork)
+    here = wrong & (a._checks("exception") | a.first.grade.stale.keys())
+    began = a.parent.last.grade if a.parent else None
+    failed = began.violations if began else frozenset()
+    broken = {place[check] for check in failed}
+    old = {check for check in wrong - here
+           if check in failed or (began and check not in began.graded and place[check] in broken)}
+    kinds = {"not_made": here, "spread": wrong - here - old, "broken_before": old}
+    return frozenset(kind for kind, found in kinds.items() if found)
+
+
 def repaired(a: Attempt) -> bool:
     """The reported bug is fixed."""
     return a.first.all_pass(a._checks("bugfix"))

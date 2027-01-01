@@ -744,6 +744,10 @@ def test_the_main_sentences_of_the_page_show_the_results():
                  for corpus, results_of in audited["detectors"].items() for label, result in results_of.items()}
     whole = {corpus: percent(study["share_of_conversations_with_sequence"]["whole_pattern_in_order"])
              for corpus, study in told.items()}
+    looser = sample["passing_all_gates_if_the_order_is_looser"]
+    more = looser["estimated_number"]
+    loosely = {corpus: percent(study["share_of_conversations_with_sequence"]["whole_pattern_in_looser_order"])
+               for corpus, study in told.items()}
     (mean, worst), (claw_mean, claw_worst), (rare_mean, rare_worst) = (held(told[corpus], unit) for corpus, unit in (
         ("agentlogs", "conversations"), ("dataclaw", "conversations"), ("dataclaw", "messages")))
     caught = {label: two_digits(result["caught_at_face_value"])
@@ -760,7 +764,7 @@ def test_the_main_sentences_of_the_page_show_the_results():
         f"Only {everything['accepted']} also shows a repository and a commit",
         f"with {two_digits(claw['deduplication']['share_of_bytes_left_out'])}% of the bytes, were left out",
         f"In {counts(agent['requests_of_people'])[1]} conversations (14%) no session counts as a person's request.",
-        f"{without} are about repositories without a licence, and {unknown} about repositories whose licence GitHub",
+        f"{without} are about repositories without a license, and {unknown} about repositories whose license GitHub",
         f"{last['of']} of the {last['of'] + others['of']:,} are last ones. {last['count']} of these miss words, "
         f"but only {others['count']} of the other {others['of']:,}.",
         f"These counts include {served['sessions']:,} sessions of projects that served to write the expressions.",
@@ -773,7 +777,11 @@ def test_the_main_sentences_of_the_page_show_the_results():
         f"{caught['revision']}% of the revisions in AgentLogs",
         f"found a real rule in {real[0]['of'] + real[1]['of']} of the 30. Among these it is "
         f"{real[0]['count']} of {real[0]['of']} and {real[1]['count']} of {real[1]['of']}.",
-        f"Many of the {number['number']} conversations would probably not survive a reading."]
+        f"Many of the {number['number']} conversations would probably not survive a reading.",
+        f"With the looser order, {looser['count']} conversations of the sample pass all gates instead of "
+        f"{steps['exception_or_revision_after_rule']['count']}, an estimated {more['number']} [{more['low']}, "
+        f"{more['high']}] in AgentLogs, and the whole pattern is found in {loosely['agentlogs']} of the AgentLogs "
+        f"conversations with follow-ups and in {loosely['dataclaw']} in DataClaw."]
     assert [sentence for sentence in sentences if sentence not in " ".join(page.split())] == []
     assert served["accepted"] == everything["accepted"] == 1  # "So is the only one that passes all gates."
     assert held(told["agentlogs"], "messages") == (mean, worst) and claw_mean == mean  # "It was the same."

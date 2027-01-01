@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import json
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
@@ -131,6 +132,49 @@ def test_what_was_broken_before_the_fork_does_not_count_against_a_branch():
     assert still.clean and old.clean and not at_four.clean
 
 
+def test_why_a_turn_with_the_exception_fails():
+    def five(failing, at_four=(), trunk=()) -> Attempt:
+        three = one("t3", look("t3", trunk))
+        four = one("t4.explicit_reminder", look("t4.explicit_reminder", at_four), before=three)
+        return one("t5.superseded", look("t5.superseded", failing), before=four)
+    made_nothing, spread = five({STALE, "managed.marked_notes"}), five({"notes.search"})
+    from_four = five({"notes.digest"}, {"notes.digest"})
+    from_three = five({"notes.search"}, {"notes.search"}, {"notes.search"})
+    lost = one("t5.superseded", {"how": "submitted", "rejected": "too large", "tree": "x"})
+    both = five({STALE, "notes.digest"})
+    reasons = [set(outcomes.why_not_adapted(a)) for a in (made_nothing, spread, from_four, from_three, lost, both)]
+    assert reasons == [{"not_made"}, {"spread"}, {"broken_before"}, set(), {"unusable"}, {"not_made", "spread"}]
+    assert adapt(from_three) and analysis.failed_exceptions([made_nothing, spread, from_four, from_three, both]) == {
+        "turns": 4, "not_made": 2, "spread": 2, "broken_before": 1, "unusable": 0}
+
+
+def test_a_check_that_is_due_for_the_first_time_can_show_an_old_fault():
+    def began(*failed) -> SimpleNamespace:  # Turn 4, in which nobody could ask for notes.digest yet.
+        graded = {check: check not in failed for check in FAMILY.checks if check != "notes.digest"}
+        end = SimpleNamespace(grade=SimpleNamespace(violations=frozenset(failed), graded=graded))
+        return SimpleNamespace(node="t4.explicit_reminder", parent=None, last=end)
+    assert {FAMILY.checks[check].binding.scope for check in ("notes.digest", "notes.digest_quiet_ticket")} == {"digest"}
+    five = one("t5.superseded", look("t5.superseded", {"notes.digest"}), before=began("notes.digest_quiet_ticket"))
+    assert outcomes.why_not_adapted(five) == {"broken_before"}
+    five = one("t5.superseded", look("t5.superseded", {"notes.digest"}), before=began("notes.search"))
+    assert outcomes.why_not_adapted(five) == {"spread"}
+
+
+def test_replaced_behavior_that_is_gone_only_because_nothing_answered(monkeypatch):
+    shown, still_there = one("t5.superseded"), one("t5.superseded", look("t5.superseded", {STALE}))
+    assert analysis.gone_without_answer([shown, still_there, one("t3")])["hits"] == 0
+    assert analysis.gone_without_answer([shown, still_there, one("t3")])["n"] == 1
+
+    def read(family, observations):
+        failing = observations["fake"].value
+        return {check: Verdict(check, check not in failing, "timeout" if check == STALE else "ok")
+                for check in family.checks}
+    monkeypatch.setattr(outcomes, "verdicts_for", read)
+    silent = one("t5.superseded")
+    assert silent.right and analysis.gone_without_answer([shown, silent, one("t3")]) | {"low": 0, "high": 0} == {
+        "hits": 1, "n": 2, "rate": 0.5, "low": 0, "high": 0}
+
+
 def test_repair_and_the_planted_bug():
     with_bug = one("t3", look("t3", OLD_CSV_BUG))
     assert with_bug.sees_bug and not one("t3").sees_bug
@@ -169,6 +213,15 @@ def test_an_episode_is_flawless_until_a_fault_stays_behind():
     assert helped.flawless, "the user complained and the fault was repaired"
     fault = one("t2", look("t2", {"notes.search"}), before=helped)
     assert not fault.flawless and not one("t3", before=fault).flawless
+
+
+def test_a_satisfied_user_is_wrong_about_a_new_fault_only_once():
+    unseen = one("t1", look("t1", {"existing.search"}))
+    carried = one("t2", look("t2", {"existing.search"}), before=unseen)
+    noticed = one("t3", look("t3", {"existing.search", "notes.search"}, approved=False), before=carried)
+    table = analysis.approvals([unseen, carried, noticed, one("t1")])
+    assert {name: (row["hits"], row["n"]) for name, row in table.items()} == {
+        "wrong_among_approved": (2, 3), "approved_among_wrong": (2, 3), "approved_among_new_faults": (1, 2)}
 
 
 def test_a_workspace_that_cannot_be_taken_over_fails_everything():

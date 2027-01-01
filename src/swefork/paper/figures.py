@@ -157,7 +157,8 @@ def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
             axis.scatter(shown, places, s=42, color=BLUE, edgecolors="white", linewidths=1.2, zorder=3)
             for y, count in enumerate(left):
                 lost = f"\u2212{left[y - 1] - count:,}" if y and left[y - 1] != count else ""
-                axis.annotate(f"{count:,}", (shown[y], y), (7, 0), textcoords="offset points", va="center")
+                lower = -4 if y and left[y - 1] > 3 * count else 0  # Out of the way of the line that comes from there.
+                axis.annotate(f"{count:,}", (shown[y], y), (7, lower), textcoords="offset points", va="center")
                 axis.text(1.0, y, lost, transform=axis.get_yaxis_transform(), ha="right", va="center", color=SOFT,
                           fontsize=7)
             axis.set(title=title, xscale="log", xlim=(0.5, most * 150))  # Room for two columns of numbers.
@@ -341,7 +342,7 @@ def architecture() -> Figure:
                 (middle, "One container per turn:\nno network, no root rights\n\nRepository with one commit\n"
                          "and the user's open changes\n\nSix tools"),
                 (right, "One throw-away container\nper probe, which returns\nobservations only\n\n"
-                        "Expected values and judges\nstay on the host")):
+                        "The list of expected values\nand the judges stay\non the host")):
             axis.text(x + 0.08, top - 0.24, text, fontsize=6.7, va="top", linespacing=1.3)
         between = (left + width + middle) / 2
         _arrow(axis, (left + width + 0.03, top - 0.42), (middle - 0.03, top - 0.42), "requests",

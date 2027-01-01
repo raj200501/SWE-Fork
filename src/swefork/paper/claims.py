@@ -144,7 +144,7 @@ def wrong_claims(text: str, claims: Mapping[str, str]) -> list[str]:
             problems.append(f"line {line}: unknown claim {name}")
         elif not before.endswith(want):
             problems.append(f"line {line}: {name} is {want!r}, but the text says {before[-len(want) - 8:]!r}")
-        elif re.search(r"[\d.,\u2212+-]$", before[:-len(want)]):
+        elif re.search(r"[\d.,\u2212+-]\Z", before[:-len(want)]):
             problems.append(f"line {line}: {name}: {want!r} is only the end of a longer number")
         elif text.startswith("%", match.end()):
             problems.append(f"line {line}: {name}: the percent sign must come from the claim")

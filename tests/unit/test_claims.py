@@ -64,7 +64,8 @@ CLAIMS = {"x": "41.7%", "n": "24", "d": "\u22124.2", "ci": "41.7% [24.5, 61.2]"}
 
 @pytest.mark.parametrize("text", [
     "Reuse was 41.7%<!--x--> here.", "**41.7%<!--x-->**", "a lift of \u22124.2<!--d--> points",
-    "in 41.7% [24.5, 61.2]<!--ci--> of 24<!--n--> cases", "| 41.7%<!--x--> | 24<!--n--> |"])
+    "in 41.7% [24.5, 61.2]<!--ci--> of 24<!--n--> cases", "| 41.7%<!--x--> | 24<!--n--> |",
+    "A sentence ends here.\n24<!--n--> families begin the next line."])
 def test_correct_claims_pass(text):
     assert wrong_claims(text, CLAIMS) == [] and unbacked_numbers(text, CLAIMS) == []
 

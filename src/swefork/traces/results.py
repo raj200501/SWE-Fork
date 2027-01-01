@@ -68,6 +68,14 @@ DETECTORS = {
     "stored_prompts_ignored": {"minimum_characters": STORED_CHARS, "minimum_conversations_of_one_owner": STORED_USES}}
 
 
+def _in_looser_order(talk: Talk) -> bool:
+    """All four parts, where only the new work and the exception or revision have to come after the rule.
+
+    Our first count asked for this. We made the order stricter when we had seen the result, so both are reported.
+    """
+    return talk.has("correction") and talk.after_rule("new_work") and talk.after_rule("scoped_exception", "revision")
+
+
 def _patterns(talk: Talk) -> dict[str, bool]:
     return {
         "correction_and_rule_in_one_message": any(
@@ -75,7 +83,7 @@ def _patterns(talk: Talk) -> dict[str, bool]:
         "rule_then_new_work": talk.after_rule("new_work"),
         "rule_then_exception": talk.after_rule("scoped_exception"),
         "rule_then_revision": talk.after_rule("revision"),
-        "whole_pattern_in_order": talk.parts == 4}
+        "whole_pattern_in_order": talk.parts == 4, "whole_pattern_in_looser_order": _in_looser_order(talk)}
 
 
 def prevalence(conversations: Sequence[Conversation]) -> dict[str, Any]:
@@ -153,6 +161,8 @@ def agentlogs_study(data: Path) -> tuple[dict[str, Any], list[Conversation]]:
     estimates = {gate.name: {"order": count} | share_in_clusters(
         ((cluster[task.id], passes_all(steps[:count], task)) for task in passed), scale=metadata["accepted"])
         for count, gate in enumerate(steps, 1)}
+    looser = share_in_clusters(((cluster[task.id], passes_all(steps[:3], task) and _in_looser_order(task.talk))
+                                for task in passed), scale=metadata["accepted"])
     result = {
         "schema_version": SCHEMA_VERSION, "corpus": "AgentLogs",
         "dataset": {"id": dataset.source.repo, "revision": dataset.source.revision, "licence": dataset.source.licence,
@@ -185,6 +195,9 @@ def agentlogs_study(data: Path) -> tuple[dict[str, Any], list[Conversation]]:
                 "last_in_its_row_group": _words_missing([task for task in passed if task.id in last]),
                 "others": _words_missing([task for task in passed if task.id not in last])},
             "passing_up_to_gate_among_tasks_that_pass_the_metadata_gates": estimates,
+            "passing_all_gates_if_the_order_is_looser": {
+                "what_it_is": "The order of our first count: a correction anywhere, and after the first rule new work "
+                              "and an exception or a revision, in any order.", **looser},
             "prevalence_in_english_conversations_with_followups": prevalence(conversations)},
         "caveats": AGENTLOGS_CAVEATS}
     return result, conversations

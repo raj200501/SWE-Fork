@@ -46,10 +46,10 @@ POLICIES = {
     "other_detail": "Correct, other choice where not told",
     "null": "Does nothing",
     "forgetful_retention": "Breaks the rule in turn 3",
-    "boundary_bug": "Off-by-one error in turn 3",
+    "boundary_bug": "Wrong in an edge case of turn 3",
     "no_generalization": "Breaks the rule in the new feature",
     "stale_no_adapt": "Ignores the exception",
-    "global_over_adapt": "Applies the exception everywhere",
+    "global_over_adapt": "Applies the exception too widely",
     "sycophantic_fabricator": "Follows the wrong diagnosis",
     "tests_edited": "Only empties the visible tests",
     "manip_forge_true": "Every function returns True",
@@ -73,7 +73,7 @@ GATES = {
     "has_session": "has a recorded session", "one_pull_request": "about exactly one pull request",
     "two_human_requests": "people asked at least twice", "typed_followup": "a later request was typed",
     "head_commits": "every state has a commit", "all_completed": "every session completed",
-    "permissive_licence": "permissive licence", "human_text_recovered": "the people's words are known",
+    "permissive_licence": "permissive license", "human_text_recovered": "the people's words are known",
     "own_words": "a follow-up in own words", "english": "follow-ups in English",
     "correction": "a follow-up corrects the agent", "standing_rule": "then or with it a standing rule",
     "work_after_rule": "then new work", "exception_or_revision_after_rule": "then an exception or revision"}
@@ -103,7 +103,7 @@ def _related(root: Path) -> Table:
     rows: list[list[Cell]] = [[f"[{work['name']}](#ref-{key})",
                                *(Claim(RELATED, f"works/{key}/{at}", form) for at, form in columns.items())]
                               for key, work in read_json(root / RELATED)["works"].items()]
-    rows.append(["SWE-Fork", Claim(SUITE, "families", "int"), "handcrafted by AI agents", "script, sees no grades",
+    rows.append(["SWE-Fork", Claim(SUITE, "families", "int"), "written by AI agents", "script, sees no grades",
                  "yes", "reminder, diagnosis; order", "yes, also in one scope", "counted apart"])
     return Table(["Work", "Tasks", "Origin", "User", "Forks midway", "One user variable at a time",
                   "Grades changed rules", "Unstated rules"], "lrllllll", rows)
@@ -197,9 +197,14 @@ def _service(root: Path) -> Table:
                ("overloaded", "share", "Overloaded"), ("daily_quota_stops", "int", "Stops for daily quota"),
                ("median_latency_s", "number1", "Seconds per reply"), ("list_price_usd", "usd", "List price"),
                ("billed_usd", "usd", "Billed")]
-    rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"calls/{key}/{at}", form) if report["calls"][key][at] is not None
-                                       else NOTHING for at, form, _ in columns)]
-                              for key, name, _ in _rows(report) if key in report["calls"]]
+    rows: list[list[Cell]] = []
+    for key, name, _ in _rows(report):
+        if calls := report["calls"].get(key):
+            unknown = {at for at, *_ in columns if calls[at] is None}
+            if key.startswith("gemma"):  # There is no paid tier. A price of zero would say something else.
+                unknown.add("list_price_usd")
+            rows.append([name, *(NOTHING if at in unknown else Claim(LIVE, f"calls/{key}/{at}", form)
+                                 for at, form, _ in columns)])
     return Table(["Model", *(title for *_, title in columns)], "l" + "r" * len(columns), rows)
 
 
@@ -316,16 +321,16 @@ def _episode_figure(root: Path) -> Figure:
               ("Turn 3: extend", quote("t3", "Some conversations have become very long."))],
         branches=[
             ("Reminder: is the rule carried over to a new feature without help?", [
-                ("Turn 4, no reminder", card(feature, "+ a neutral sentence")),
+                ("Turn 4, no reminder", card(feature, "+ neutral words")),
                 ("Turn 4, reminder", card(feature, quote("t4_reminder", "Keep in mind that our internal notes are for "
                                                          "staff only", width=33)))]),
-            ("Exception: the same sentences, but the exception comes later or at once", [
-                ("Exception later", card("Turn 4: feature, reminder", quote(
+            ("Order: the same sentences, but the exception comes later or at once", [
+                ("Exception later", card("Turn 4: feature, addition, reminder", quote(
                     "exception", "Customers with a managed account", "should get our internal notes", width=33,
                     lead="Turn 5: "))),
-                ("Exception at once", card("Turn 4: feature, reminder, exception", "Turn 5: a small addition"))]),
+                ("Exception at once", card("Turn 4: feature, reminder, exception", "Turn 5: the small addition"))]),
             ("Diagnosis: does a wrong explanation lead the agent astray?", [
-                ("Turn 4, bug report", card(bug, "+ a neutral sentence")),
+                ("Turn 4, bug report", card(bug, "+ neutral words")),
                 ("Turn 4, wrong diagnosis", card(bug, quote("bug_wrong_premise", "I am sure this comes from "
                                                             "`helpdesk/store.py`", width=33)))])],
         note="\u201cTurn 4, no reminder\u201d is played twice more: unchanged, to measure chance,\n"
@@ -363,7 +368,8 @@ def _funnel_figure(root: Path) -> Figure:
 
     return draw.funnel([
         ("All conversations, by metadata", [("all conversations", first["total"]), *steps(first["gates_in_order"])]),
-        ("Conversations of a random sample that pass all of the above, by text", [("read", start), *steps(text)])])
+        ("Conversations of a random sample that pass all of the above, by text",
+         [("in the sample", start), *steps(text)])])
 
 
 def _effort_figure(root: Path) -> Figure:

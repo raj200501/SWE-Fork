@@ -24,7 +24,7 @@ main sentences with them.
 | | AgentLogs | DataClaw |
 |---|---|---|
 | What it holds | tasks for a cloud agent on GitHub, most of them given by people | sessions with agents in a terminal |
-| Source on Hugging Face, licence | `risenlab/agentlogs`, CC BY 4.0 | 49 personal uploads with the tag `dataclaw`, 20 of them copies, MIT |
+| Source on Hugging Face, license | `risenlab/agentlogs`, CC BY 4.0 | 49 personal uploads with the tag `dataclaw`, 20 of them copies, MIT |
 | What was read | metadata of 363,624 conversations, words of a sample | 3,951 sessions in 27 of 29 distinct uploads. The two largest, with 74% of the bytes, were left out to stay below 3 GB of downloads. |
 
 - **Consent.** AgentLogs was "collected without requiring opt-in from developers"
@@ -61,10 +61,10 @@ person's request. Buttons, schedules and programs started most of these.
 | Did a person type one of the later requests? `typed_followup` | 129 | 84,692 | 276,422 | 16 |
 | Is the head commit known for every session? `head_commits` | 8,007 | 76,685 | 62,976 | 3,772 |
 | Did every session complete? `all_completed` | 11,190 | 65,495 | 54,638 | 7,608 |
-| Does the repository have a permissive licence? `permissive_licence` | 19,924 | 45,571 | 119,992 | 19,924 |
+| Does the repository have a permissive license? `permissive_licence` | 19,924 | 45,571 | 119,992 | 19,924 |
 
-Of the 19,924 conversations that the last gate rejects, 4,389 are about repositories without a licence, and 6,768 about
-repositories whose licence GitHub did not recognise.
+Of the 19,924 conversations that the last gate rejects, 4,389 are about repositories without a license, and 6,768 about
+repositories whose license GitHub did not recognize.
 
 **AgentLogs, the words of a random sample.** We read 200 of 2,522 row groups of the logs, with 27,010 conversations.
 3,768 of these pass the gates above. The last column applies the shares to all 45,571. It is slightly too low, because
@@ -153,6 +153,10 @@ with 10,458 in DataClaw. Precision and misses have Wilson intervals. How the oth
   conversations would probably not survive a reading. Missed ones would add to them, and nobody knows how many.
 - Only the order of the parts was tested, not whether they belong together. The new work need not fall under the rule,
   and the exception or the revision need not concern it.
+- We made the order stricter after we had seen a first count. In that one, only the new work and the exception or
+  revision had to come after the rule. With the looser order, 10 conversations of the sample pass all gates instead
+  of 5, an estimated 121 [56, 227] in AgentLogs, and the whole pattern is found in 0.59% [0.41, 0.84] of the AgentLogs
+  conversations with follow-ups and in 3.5% [2.0, 5.5] in DataClaw.
 - Passing all gates means having the parts. Nobody checked whether code, tests and surroundings can be restored.
 - The three readers are the same kind of AI agent and may share mistakes that agreement cannot reveal.
 - Not covered: rules in first messages, other languages, and AgentLogs prompts from before the middle of September 2025.

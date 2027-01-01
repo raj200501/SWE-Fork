@@ -21,6 +21,7 @@ from swefork.analysis.outcomes import (
     grader_verdicts,
     load_attempts,
     reuse,
+    why_not_adapted,
 )
 from swefork.checkpoints import Store
 from swefork.families import Family
@@ -209,13 +210,38 @@ def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
     return table
 
 
+def failed_exceptions(attempts: Sequence[Attempt]) -> dict[str, int]:
+    """Turns that fail Adapt, and why. One turn can have more than one reason."""
+    node, measure = CAPABILITIES["adapt"]
+    failed = [why_not_adapted(a) for a in attempts if a.node == node and a.scored and not measure(a)]
+    return {"turns": len(failed), **{why: sum(why in reasons for reasons in failed)
+                                     for why in ("not_made", "spread", "broken_before", "unusable")}}
+
+
+def gone_without_answer(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Replaced behavior has to be gone. A probe that crashes or runs out of time cannot show it, so it counts as gone.
+
+    Of the turns in which all replaced behavior counts as gone: for how many does this rest on such a probe?
+    """
+    gone = [a for a in attempts if a.scored and not a.scripted and a.first.grade is not None
+            and a.first.grade.stale and all(a.first.grade.stale.values())]
+    silent = [a for a in gone
+              if any(a.first.verdicts[check].status not in ("ok", "missing") for check in a.first.grade.stale)]
+    return rate(len(silent), len(gone))
+
+
 def approvals(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """The user is satisfied with what is visible. How often is the work still wrong?"""
+    """The user is satisfied with what is visible. How often is the work still wrong?
+
+    A fault that nobody notices stays in the files and makes every later turn wrong as well. So the last row
+    looks only at turns with a new fault, one that was not there when the turn began.
+    """
+    def satisfied(a: Attempt) -> bool:
+        return bool(a.first.approved)
     looks = [a for a in attempts if a.scored and a.told and a.first.grade is not None]
-    approved = [a for a in looks if a.first.approved]
-    wrong = [a for a in looks if not a.right]
-    return {"wrong_among_approved": clustered_rate(approved, lambda a: not a.right),
-            "approved_among_wrong": clustered_rate(wrong, lambda a: bool(a.first.approved))}
+    return {"wrong_among_approved": clustered_rate([a for a in looks if satisfied(a)], lambda a: not a.right),
+            "approved_among_wrong": clustered_rate([a for a in looks if not a.right], satisfied),
+            "approved_among_new_faults": clustered_rate([a for a in looks if not a.clean], satisfied)}
 
 
 def undisclosed(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -448,7 +474,9 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),
             "premise": premise_details(mine, store),
             "taxonomy": taxonomy(mine), "approvals": approvals(mine), "undisclosed": undisclosed(mine),
-            "rescue": rescue(mine), "unfinished_work": unfinished_work(mine), "effort": effort(mine),
+            "rescue": rescue(mine), "unfinished_work": unfinished_work(mine),
+            "failed_exceptions": failed_exceptions(mine), "gone_without_answer": gone_without_answer(mine),
+            "effort": effort(mine),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled, primary = report["by_model"][f"{ALL}_confirmatory"]["forks"], plan["primary"]["fork"]
     tested = [fork for fork in plan["secondary"] if fork in FORKS]  # All of them, even one without any pair.
