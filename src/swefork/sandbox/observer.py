@@ -7,6 +7,7 @@ requested probe in a child process and prints one line per probe: the nonce and 
 It reports what happened and never judges. Expected values are not in this container.
 """
 import contextlib
+import ctypes
 import io
 import json
 import os
@@ -17,6 +18,7 @@ import subprocess
 import sys
 import tarfile
 import time
+import traceback
 
 CHILD = r'''
 import base64, dataclasses, datetime, decimal, enum, importlib, json, os, sys, types
@@ -83,6 +85,57 @@ def read_exact(size):
     return data
 
 
+def fresh(arguments, cwd, env, channel):
+    """Start a probe in a new interpreter that knows nothing of this one."""
+    # Strict -I also ignores PYTHONHASHSEED, so set order varies between runs on purpose:
+    # repeating a probe then reveals answers that depend on it.
+    return subprocess.Popen(
+        [sys.executable, "-I", "-B", "-c", CHILD, *arguments], cwd=cwd, env=env, stdin=subprocess.DEVNULL,
+        stdout=subprocess.DEVNULL, stderr=subprocess.PIPE, pass_fds=(channel,), start_new_session=True)
+
+
+class Warm:
+    """Start a probe as a copy of this process. Much faster, and only for our own code."""
+
+    code_of_child = None
+
+    def __init__(self, arguments, cwd, env, channel):
+        Warm.code_of_child = Warm.code_of_child or compile(CHILD, "<string>", "exec")
+        errors, writer = os.pipe()
+        self.pid, self.code = os.fork(), None
+        if self.pid == 0:
+            try:
+                os.setsid()
+                quiet = os.open(os.devnull, os.O_RDWR)
+                for source, target in ((quiet, 0), (quiet, 1), (writer, 2)):
+                    os.dup2(source, target)
+                os.chdir(cwd)
+                os.environ.clear()
+                os.environ.update(env)
+                sys.argv, sys.dont_write_bytecode = ["-c", *arguments], True
+                exec(Warm.code_of_child, {"__name__": "__main__"})
+            except BaseException:
+                traceback.print_exc()
+                os._exit(1)
+            os._exit(0)
+        os.close(writer)
+        self.stderr = os.fdopen(errors, "rb", 0)
+
+    def poll(self):
+        if self.code is None:
+            pid, status = os.waitpid(self.pid, os.WNOHANG)
+            self.code = os.waitstatus_to_exitcode(status) if pid else None
+        return self.code
+
+    def wait(self, timeout=10.0):
+        deadline = time.monotonic() + timeout
+        while self.poll() is None:
+            if time.monotonic() > deadline:
+                raise subprocess.TimeoutExpired("probe", timeout)
+            time.sleep(0.001)
+        return self.code
+
+
 def run_probe(probe, probes, archive, index, header):
     """Run one probe in its own process, on its own copy of the workspace."""
     base = f"/work/{index}"
@@ -93,12 +146,7 @@ def run_probe(probe, probes, archive, index, header):
         stream.extractall(space, filter="data")
     reader, writer = os.pipe()
     env = {"HOME": home, "TMPDIR": "/tmp", "PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "TZ": "UTC"}
-    # Strict -I also ignores PYTHONHASHSEED, so set order varies between runs on purpose:
-    # repeating a probe then reveals answers that depend on it.
-    child = subprocess.Popen(
-        [sys.executable, "-I", "-B", "-c", CHILD, probe, space, str(writer), probes],
-        cwd=space, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.PIPE,
-        pass_fds=(writer,), start_new_session=True)
+    child = (Warm if header["warm"] else fresh)([probe, space, str(writer), probes], space, env, writer)
     os.close(writer)
     report = {"probe": probe, "status": "ok"}
     limit = header["max_bytes"]
@@ -143,12 +191,18 @@ def run_probe(probe, probes, archive, index, header):
     with contextlib.suppress(ProcessLookupError):
         os.kill(-1, signal.SIGKILL)  # Stray processes of the submission, never this one.
     child.wait()
+    child.stderr.close()
     os.close(reader)
     sys.stdout.write("\n" + header["nonce"] + json.dumps(report) + "\n")
     sys.stdout.flush()
 
 
+PR_SET_DUMPABLE = 4
+
+
 def main():
+    # Submitted code runs as the same user. This keeps it from reading the nonce in our memory.
+    ctypes.CDLL(None).prctl(PR_SET_DUMPABLE, 0, 0, 0, 0)
     header_size, = struct.unpack(">I", read_exact(4))
     header = json.loads(read_exact(header_size))
     probes = "/work/probes.py"

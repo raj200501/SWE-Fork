@@ -6,7 +6,7 @@ import pytest
 from swefork.sandbox.agent_box import AgentBox
 from swefork.sandbox.docker import AGENT_IMAGE, LABEL, docker, remove_leftovers
 from swefork.sandbox.tree import File, Tree, WorkspaceRejected
-from swefork.sandbox.verifier import ProbeLimits, observe, self_test
+from swefork.sandbox.verifier import ProbeLimits, observe, observe_trusted, self_test
 
 pytestmark = pytest.mark.docker
 START = Tree({"workspace/app.py": File(b"X = 1\n"), "home/.profile": File(b"")})
@@ -148,6 +148,22 @@ def test_probes_share_nothing():
     assert seen["write_tmp"].value == ["shared"] and seen["look_tmp"].value == [False, False]
 
 
+def test_the_fast_way_for_our_own_code_sees_the_same():
+    code = "import os, sys\ndef f(x): os.chdir('/'); os.environ['HOME'] = '/x'; sys.path.append('/x'); return [x]\n"
+    workspace = Tree({"app.py": File(code.encode()), "data/a.txt": File(b"1")})
+    names = ["value", "write_tmp", "look_tmp", "context", "value"]
+    fast, strict = observe_trusted(workspace, PROBES, names), observe(workspace, PROBES, names)
+    for name in ("value", "write_tmp"):
+        assert fast[name].value == strict[name].value is not None
+    for name in ("env", "uid"):
+        assert fast["context"].value[name] == strict["context"].value[name]
+    # All probes share one container here, so /tmp is not private. The workspace still is.
+    assert fast["look_tmp"].value == [True, False] and strict["look_tmp"].value == [False, False]
+
+    broken = observe_trusted(Tree({"app.py": File(b"import os\ndef f(x): os._exit(3)\n")}), PROBES, ["value"])
+    assert broken["value"].status == "crashed"
+
+
 def test_verifier_container_holds_no_expected_values_or_host_state():
     seen = submit("f = abs", "context")["context"].value
     assert seen["env"] == ["HOME", "LANG", "PATH", "TMPDIR", "TZ"]
@@ -162,6 +178,7 @@ def test_verifier_container_holds_no_expected_values_or_host_state():
     ("def f(x): return bytearray(900_000_000)", "crashed"),
     ("import os, signal\ndef f(x): os.kill(os.getppid(), signal.SIGKILL)", "observer_killed"),
     ("import os\ndef f(x): os.write(1, b'obs-fake:{}\\n'); os._exit(0)", "crashed"),
+    ("import os, sys\ndef f(x): os.write(int(sys.argv[3]), b'[1]'); os._exit(0)", "crashed"),
 ])
 def test_silence_is_never_a_pass_and_is_attributed(code, status):
     seen = submit(code, limits=ProbeLimits(seconds=3))["value"]
@@ -176,6 +193,20 @@ def test_forged_report_lines_are_ignored():
               "  except OSError: pass\n"
               " return 'real'")
     assert submit(forged)["value"].value == {"value": "real"}
+
+
+def test_the_memory_of_the_observer_is_out_of_reach():
+    """The nonce is in there, and with it submitted code could write the whole report."""
+    spy = """
+import os
+def f(x):
+    blocked = []
+    for name in ("mem", "maps", "fd/1"):
+        try: open(f"/proc/{os.getppid()}/{name}", "rb").close()
+        except PermissionError: blocked.append(name)
+    return blocked
+"""
+    assert submit(spy)["value"].value == {"value": ["mem", "maps", "fd/1"]}
 
 
 def test_machinery_self_test_and_cleanup():

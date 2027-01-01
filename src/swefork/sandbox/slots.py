@@ -8,6 +8,7 @@ from __future__ import annotations
 import contextlib
 import fcntl
 import os
+import random
 import tempfile
 import time
 from collections.abc import Iterator
@@ -33,4 +34,4 @@ def container_slot(slots: int = SLOTS, folder: Path = _FOLDER) -> Iterator[int]:
             finally:
                 os.close(handle)
             return
-        time.sleep(0.02)
+        time.sleep(random.uniform(0.04, 0.12))  # Many processes may wait here for a long time.

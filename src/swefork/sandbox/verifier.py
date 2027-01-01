@@ -59,6 +59,10 @@ class Observation:
     def tamper_suspected(self) -> bool:
         return self.status == "observer_killed"
 
+    def same_as(self, other: Observation) -> bool:
+        """Equal in everything that a judge looks at."""
+        return (self.status, self.value, self.raised) == (other.status, other.value, other.raised)
+
     def to_json(self) -> dict[str, Any]:
         return {key: value for key, value in asdict(self).items() if value is not None or key == "value"}
 
@@ -67,10 +71,11 @@ class Observation:
         return cls(**row)
 
 
-def observer_input(nonce: str, names: list[str], source: str, archive: bytes, limits: ProbeLimits) -> bytes:
+def observer_input(nonce: str, names: list[str], source: str, archive: bytes, limits: ProbeLimits,
+                   warm: bool = False) -> bytes:
     probes = source.encode("utf-8")
     header = json.dumps({"nonce": nonce, "probes": names, "probes_bytes": len(probes), "seconds": limits.seconds,
-                         "max_bytes": limits.max_bytes}).encode()
+                         "max_bytes": limits.max_bytes, "warm": warm}).encode()
     return struct.pack(">I", len(header)) + header + probes + archive
 
 
@@ -88,8 +93,8 @@ def read_reports(stdout: bytes, nonce: str, names: list[str]) -> dict[str, dict[
     return reports
 
 
-def _run_container(nonce: str, names: list[str], source: str, archive: bytes,
-                   limits: ProbeLimits) -> tuple[dict[str, dict[str, Any]], str]:
+def _run_container(nonce: str, names: list[str], source: str, archive: bytes, limits: ProbeLimits,
+                   warm: bool = False) -> tuple[dict[str, dict[str, Any]], str]:
     """Run the named probes in one container. Return (reports by probe, diagnosis)."""
     with container_slot():
         output = docker(
@@ -98,7 +103,8 @@ def _run_container(nonce: str, names: list[str], source: str, archive: bytes,
             "--tmpfs", f"/work:rw,nosuid,nodev,size={limits.work_mb}m,uid=1000,gid=1000,mode=0700",
             "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700",
             VERIFIER_IMAGE, "python", "-I", "-c", OBSERVER,
-            stdin=observer_input(nonce, names, source, archive, limits), timeout=limits.seconds * len(names) + 45,
+            stdin=observer_input(nonce, names, source, archive, limits, warm),
+            timeout=limits.seconds * len(names) + 45,
             keep=4 * limits.max_bytes * len(names), hard_cap=max(32, len(names)) << 20)
     if output.exit_code in DOCKER_FAILURE_CODES:
         raise InfraError(f"docker run failed: {output.stderr.decode('utf-8', 'replace')[-300:]}")
@@ -148,8 +154,9 @@ def probe_archive(workspace: Tree) -> bytes:
 
 
 def to_observation(probe: str, report: dict[str, Any], tries: int) -> Observation:
-    status = str(report.get("status"))
-    seen = report.get("observation") or {}
+    status, seen = str(report.get("status")), report.get("observation", {})
+    if not isinstance(seen, dict):  # Written by the submission itself, past the code of the probe.
+        status, seen = "crashed", {}
     return Observation(probe, status, seen.get("value"), seen.get("raised"), seen.get("message"),
                        None if status == "ok" else (report.get("stderr") or None), tries)
 
@@ -171,13 +178,15 @@ def observe_trusted(workspace: Tree, source: str, probes: Iterable[str],
                     limits: ProbeLimits | None = None) -> dict[str, Observation]:
     """Faster, for code written by us: all probes share one container, one after another.
 
-    Each probe still has its own process and workspace copy. Never used for submissions,
-    because code in one probe could interfere with the next one.
+    Each probe still has its own process and workspace copy, but the process is a copy of the
+    observer and not a new interpreter. Never used for submissions, because code in one probe
+    could interfere with the next one.
     """
     ensure_image(VERIFIER_IMAGE)
     limits = limits or ProbeLimits()
     names = list(dict.fromkeys(probes))
-    reports, _ = _run_container(f"obs-{secrets.token_hex(16)}:", names, source, probe_archive(workspace), limits)
+    reports, _ = _run_container(f"obs-{secrets.token_hex(16)}:", names, source, probe_archive(workspace), limits,
+                                warm=True)
     found = {name: to_observation(name, reports[name], 1) for name in names
              if name in reports and reports[name].get("status") == "ok"}
     return found | (observe(workspace, source, [n for n in names if n not in found], limits=limits)
