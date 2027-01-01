@@ -72,10 +72,10 @@ FAULTS = {
 # What a conversation must show to get past each gate of the trace study.
 GATES = {
     "has_session": "has a recorded session", "one_pull_request": "about exactly one pull request",
-    "two_human_requests": "people asked at least twice", "typed_followup": "a later request was typed",
+    "two_human_requests": "two or more sessions by people", "typed_followup": "a later request was typed",
     "head_commits": "every state has a commit", "all_completed": "every session completed",
     "permissive_licence": "permissive license", "human_text_recovered": "the people's words are known",
-    "own_words": "a follow-up in own words", "english": "follow-ups in English",
+    "own_words": "a follow-up in own words", "english": "most follow-ups in English",
     "correction": "a follow-up corrects the agent", "standing_rule": "then or with it a standing rule",
     "work_after_rule": "then new work", "exception_or_revision_after_rule": "then an exception or revision"}
 # What one later message of a person can do, as the detectors of the trace study name it.
@@ -167,13 +167,36 @@ def _forks(root: Path, file: str = LIVE) -> Table:
 
 def _completion(root: Path) -> Table:
     report = read_json(root / LIVE)
-    columns = {"planned": "Planned", "scored": "Scored", "at_limit": "of these: at a limit",
-               "simulator_defect": "of these: wrong complaint", "scripted": "Scripted past",
+    columns = {"planned": "Planned", "scored": "Scored", "at_limit": "Limit reached",
+               "simulator_defect": "Wrong complaint", "scripted": "Scripted past",
                "not_reached": "Not reached", "quota_exhausted": "Cut by quota",
                "infra_error": "Service or sandbox error", "grader_defect": "Unstable grade"}
     rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"completion/{key}/total/{column}", "int") for column in columns)]
                               for key, name, kind in _rows(report) if kind != "all"]
     return Table(["Model", *columns.values()], "l" + "r" * len(columns), rows)
+
+
+READ = {"wants to follow it": "It wants the new feature to follow the rule",
+        "only a part of it": "It wants this only for a part of the rule",
+        "not for this feature": "It brings up the rule, but not for the new feature",
+        "does not bring it up": "It does not bring up the rule", "unsure": "The readers could not settle it"}
+
+
+def _reasoning(root: Path) -> Table:
+    """What an agent wrote about the rule. Only models that return their reasoning as text have columns."""
+    report = read_json(root / LIVE)
+    found = {key: report["by_model"][key]["reasoning"] for key, *_ in _rows(report)}
+    models = [(key, name) for key, name, kind in _rows(report) if kind != "all" and "said" in found[key]]
+    rows: list[list[Cell]] = []
+    for verdict, title in READ.items():
+        rows.append([title])
+        for key, _ in models:
+            at = f"by_model/{key}/reasoning/said/{verdict}"
+            rows[-1] += [Claim(LIVE, f"{at}/turns", "int"),
+                         Claim(LIVE, f"{at}/followed", "share") if found[key]["said"][verdict]["turns"] else NOTHING]
+    short = [name.removeprefix("Gemma 4 ") for _, name in models]  # The caption names the family of models.
+    titles = [f"{name}: {what}" for name in short for what in ("turns", "rule followed")]
+    return Table(["What the agent wrote", *titles], "l" + "r" * len(titles), rows)
 
 
 def _effort(root: Path) -> Table:
@@ -292,8 +315,8 @@ TABLES: dict[str, Callable[[Path], Table]] = {
     "related": _related, "suite": _suite, "policies": _policies, "graders": _graders,
     "capabilities": _capabilities, "turns": _turns, "failures": _failures, "forks": _forks,
     "forks_all": lambda root: _forks(root, ALL_FAMILIES),
-    "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "prevalence": _prevalence,
-    "scaling": _scaling}
+    "completion": _completion, "reasoning": _reasoning, "effort": _effort, "service": _service,
+    "funnel": _funnel, "prevalence": _prevalence, "scaling": _scaling}
 
 
 # Figures -----------------------------------------------------------------------------------

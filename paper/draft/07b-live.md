@@ -5,7 +5,7 @@ COLLECTED
 Table @completion@ shows what became of every planned turn. A turn that was cut and never finished is not a failure of
 the model, and is not counted as one.
 
-**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. *At a limit*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6).
+**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. The two columns after *Scored* count some of these turns once more. *Limit reached*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6).
 
 <!-- begin table completion -->
 <!-- end -->
@@ -61,6 +61,13 @@ FAILURES
 **Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways, and a fault that stays in the files counts again in every later turn. "New request" is what the user asked for in this turn, apart from the rule and the exception: features, additions, the bug, a detail. "Earlier request" is the same from earlier turns. "Existing code" includes the unfinished work of the user. "Broke what worked" compares with the end of the turn before, so it is always zero in T1. It leaves out replaced behavior that comes back. The new conversation is left out, because nobody has stated the rule there.
 
 <!-- begin table failures -->
+<!-- end -->
+
+REASONING
+
+**Table @reasoning@.** What the two Gemma models wrote about the standing rule while they built the new feature, in all scored turns T4 whose message does not mention it. *Turns* counts the turns with this answer of the readers. *Rule followed* is the share of these turns in which the new feature follows the rule in every check (Reuse).
+
+<!-- begin table reasoning -->
 <!-- end -->
 
 ### 7.7 Effort, Time and Price

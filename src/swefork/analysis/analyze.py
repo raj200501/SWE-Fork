@@ -10,7 +10,7 @@ from fractions import Fraction
 from pathlib import Path
 from typing import Any
 
-from swefork.analysis import stats
+from swefork.analysis import reasoning, stats
 from swefork.analysis.outcomes import (
     CAPABILITIES,
     CAPS,
@@ -27,6 +27,7 @@ from swefork.analysis.outcomes import (
     right_where_shown,
     why_not_adapted,
 )
+from swefork.analysis.second_look import job_of
 from swefork.checkpoints import Store
 from swefork.families import Family
 from swefork.judges import Verdict
@@ -304,6 +305,29 @@ def cut_short(attempts: Sequence[Attempt]) -> dict[str, Any]:
     return {"turns": rate(len(cut), len(scored)), "wrong": rate(sum(not a.right for a in cut), len(cut))}
 
 
+def thought_of_the_rule(attempts: Sequence[Attempt], read: Mapping[str, dict[str, Any]]) -> dict[str, Any]:
+    """What agents wrote about the rule while they built the new feature, and whether the feature follows it.
+
+    ``read`` has what the readers of the reasoning found, by turn (``reasoning.py``). Models whose reasoning nobody can
+    read get nothing but a zero.
+    """
+    asked = [a for a in attempts if a.scored and a.node in reasoning.NODES]
+    found = [(read[job_of(a)], a) for a in asked if job_of(a) in read]
+    open_turns = {"not_read_yet": sum(reasoning.thinks_aloud(a) and job_of(a) not in read for a in asked)}
+    if not found:
+        return open_turns
+    models = {a.model for _, a in found}
+    broken = [row["verdict"] for row, a in found if not reuse(a)]
+    said = {}
+    for verdict in reasoning.VERDICTS:
+        mine = [a for row, a in found if row["verdict"] == verdict]
+        said[verdict] = {"turns": len(mine), "followed": rate(sum(map(reuse, mine)), len(mine)),
+                         "of_broken": rate(broken.count(verdict), len(broken))}
+    return {"turns": len(found), "agreed": rate(reasoning.agreed(row for row, _ in found), len(found)),
+            "broken": len(broken), "said": said,
+            "without_any": sum(a.model in models and not reasoning.thinks_aloud(a) for a in asked), **open_turns}
+
+
 def unfinished_work(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """Who destroys the uncommitted changes that the user asked to leave alone, and was it with a git command?
 
@@ -494,11 +518,13 @@ def regraded(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 
 def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[str, Family],
-            excluded: Mapping[str, str] | None = None) -> dict[str, Any]:
+            excluded: Mapping[str, str] | None = None,
+            read: Mapping[str, dict[str, Any]] | None = None) -> dict[str, Any]:
     """``plan`` names the confirmatory models and the primary test. It is part of the frozen matrix.
 
     ``excluded`` maps families that turned out to be defective to the reason. They are left out for
     every model, except where it is not about results: planned and finished turns, requests, disk space, leaks.
+    ``read`` is what readers found in the reasoning of single turns.
     """
     excluded = dict(excluded or {})
     if unknown := excluded.keys() - matrix.families.keys():
@@ -530,6 +556,7 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "rescue": rescue(mine), "cut_short": cut_short(mine), "unfinished_work": unfinished_work(mine),
             "failed_fixes": failed_fixes(mine), "failed_exceptions": failed_exceptions(mine),
             "gone_without_answer": gone_without_answer(mine), "effort": effort(mine),
+            "reasoning": thought_of_the_rule(mine, read or {}),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled, primary = report["by_model"][f"{ALL}_confirmatory"]["forks"], plan["primary"]["fork"]
     tested = [fork for fork in plan["secondary"] if fork in FORKS]  # All of them, even one without any pair.

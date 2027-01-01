@@ -604,7 +604,7 @@ def test_the_funnel_in_the_paper_keeps_all_and_sample_apart(tmp_path):
     upper, first, second, lower, third = contents.TABLES["funnel"](tmp_path).markdown("x", tmp_path).splitlines()[2:]
     assert upper.startswith("| **All conversations") and lower.startswith("| **The random sample")
     assert "| has a recorded session | 100<!--t.x.2.2--> | 900<!--" in first
-    assert "| people asked at least twice | 300<!--" in second, "a gate of both studies is shown for everything"
+    assert "| two or more sessions by people | 300<!--" in second, "a gate of both studies is shown for everything"
     assert "| a follow-up corrects the agent | 200<!--" in third and "| 400<!--" in third
     upper, lower = contents.FIGURES["funnel"](tmp_path).axes
     assert [text.get_text() for text in lower.texts if text.get_text()] == ["600", "400", "\u2212200"]

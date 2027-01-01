@@ -85,6 +85,7 @@ $s$ without the conversation.
 holds for this feature too. (In one family, `sensor_units`, it only repeats the rule.) The other one ends with neutral
 words of similar length, in all families but one a single sentence. The outcome is Reuse. A lower value without the
 reminder does not say why the rule was not followed. The agent may have lost it, or may not have seen that it applies.
+For two models we also read what they wrote (Section 7.6).
 
 **Placebo.** Both branches get the same message, the one without the reminder. Any difference is chance, or comes from a
 change in the service between the two runs. Gains and losses cancel out, so the average difference should be near zero

@@ -461,12 +461,17 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         # Families found to be defective after the start, each with its reason. The matrix itself stays frozen.
         notes = path.with_suffix(".exclusions.json")
         excluded = read_json(notes) if notes.exists() else {}
-        report = analyze(matrix, plan, folder, families, excluded)
+        thoughts = results / "reasoning" / f"{matrix.name}.json"
+        read = {row["job"]: row for row in read_json(thoughts)["rows"]} if thoughts.exists() else {}
+        report = analyze(matrix, plan, folder, families, excluded, read)
         write_json(results / "analysis" / f"{matrix.name}.json", report)
         if excluded:
             write_json(results / "analysis" / f"{matrix.name}.all-families.json",
-                       analyze(matrix, plan, folder, families))
+                       analyze(matrix, plan, folder, families, read=read))
         print(f"{matrix.name}: {report['scored_turns']} scored turns")
+        if left := sum(r["reasoning"].get("not_read_yet", 0) for r in map(report["by_model"].get, matrix.models)):
+            print(f"turns whose reasoning nobody has read yet: {left}; "
+                  f"run: swefork reasoning {matrix.name} hand-out <folder>", file=sys.stderr)
         if matrix.name == "pilot-v1":
             if (results / "benchmark.json").exists():
                 write_json(results / "analysis" / "scaling.json", scaling(results, report))
@@ -520,6 +525,18 @@ def cmd_second_look(args: argparse.Namespace) -> int:
               VAR / "second_look" / f"{args.experiment}.key.json",
               ROOT / "results" / "second_look" / f"{args.experiment}.json",
               ROOT / "configs" / "experiments" / f"{args.experiment}.exclusions.json"))
+    return 0
+
+
+def cmd_reasoning(args: argparse.Namespace) -> int:
+    """Did agents think of the rule? Hand out what they wrote to themselves, or collect what readers say."""
+    from swefork.analysis.reasoning import run
+
+    if not (folder := _folder_with_turns(args.experiment)):
+        return 2
+    print(run(args.action, _stored_turns(folder), args.seed, args.folder.resolve(),
+              VAR / "reasoning" / f"{args.experiment}.key.json",
+              ROOT / "results" / "reasoning" / f"{args.experiment}.json"))
     return 0
 
 
@@ -668,6 +685,13 @@ def build_parser() -> argparse.ArgumentParser:
     look.add_argument("folder", type=Path, help="gets one folder per family; judges add a verdicts.json to each")
     look.add_argument("--seed", type=int, default=20270101)
     look.set_defaults(run=cmd_second_look)
+    thoughts = commands.add_parser("reasoning", help=cmd_reasoning.__doc__)
+    thoughts.add_argument("experiment", help="name of a folder in results/live")
+    thoughts.add_argument("action", choices=("hand-out", "collect"))
+    thoughts.add_argument("folder", type=Path, help="gets one folder per family; two readers add verdicts-a.json and "
+                                                    "verdicts-b.json, a third one verdicts-c.json where they differ")
+    thoughts.add_argument("--seed", type=int, default=20270101)
+    thoughts.set_defaults(run=cmd_reasoning)
     bench = commands.add_parser("bench", help=cmd_bench.__doc__)
     bench.add_argument("families", nargs="*")
     bench.add_argument("--write", action="store_true", help="store the report in results/benchmark.json")

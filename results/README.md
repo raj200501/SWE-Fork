@@ -16,6 +16,7 @@ Everything the paper reports is computed from these files. `swefork analyze` wri
 | `mutation_labels.json` | what two judges said about every change that no check noticed | AI agents, with the [instructions](../docs/INSTRUCTIONS.md) |
 | `authoring/` | time and tokens of the agents that wrote, reviewed and solved each family, and what they reported | `scripts/authoring_record.py`, from transcripts that are not published |
 | `second_look/` | what judges said about single submissions of the experiment, without knowing the model or the branch | AI agents; `swefork second-look pilot-v1 hand-out` and `collect` |
+| `reasoning/` | what readers said about the thoughts of the Gemma models: did the agent think of the rule? `known.json` is a trial with twelve pages whose right answer was clear | AI agents; `swefork reasoning pilot-v1 hand-out` and `collect` |
 | `traces/` | the study of public agent sessions: counts, and for 350 judged places the public id and the answers of the readers. No text from the sessions | `python -m swefork.traces all`; the readers were AI agents |
 | `probe/` | which models answered on the free tier | `swefork probe` |
 | `benchmark.json` | how fast one machine grades and forks | `swefork bench --write`, while nothing else runs |

@@ -12,6 +12,7 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 .venv/bin/swefork mutation <family>                    # how many small changes of the reference the checks notice
 .venv/bin/swefork play <name> <file.py>:<function> <family>   # an agent of one's own, see docs/OWN_AGENT.md
 .venv/bin/swefork second-look <experiment> hand-out|collect <folder>   # were failed checks fair? judged blind
+.venv/bin/swefork reasoning <experiment> hand-out|collect <folder>     # did the agent think of the rule? read blind
 .venv/bin/swefork analyze                              # every number in results/analysis
 scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json   # the same with the code of the frozen plan
 .venv/bin/swefork paper                                # figures, tables, numbers, report.tex and report.pdf

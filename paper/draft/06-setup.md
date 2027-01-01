@@ -45,10 +45,11 @@ Section 7.4 gives the main result of the old program too.
 
 - *New counts.* They describe the data, and no verdict and no test depends on them: how often the place that the user
   had shown is right although the correction failed, how often an agent destroys unfinished work of the user, how often
-  a turn ends at a limit, how often the user is satisfied although a new fault has just been made, why turns with the
-  exception fail, how often replaced behavior counts as gone although nothing answered, and the order fork without the
-  checks that need the small addition. We thought of the first three only when we had seen the first turns. We also list
-  every single pair and say when the turns were played.
+  a turn ends at a limit, what the Gemma models write about the rule while they build the new feature, how often the
+  user is satisfied although a new fault has just been made, why turns with the exception fail, how often replaced
+  behavior counts as gone although nothing answered, and the order fork without the checks that need the small addition.
+  We thought of the first four only when we had seen the first turns. We also list every single pair and say when the
+  turns were played.
 - *Corrections.* The ends of the intervals are now exact. Before, they could be wrong by one in the last digit that we
   print. If the files of a turn cannot be taken over, later turns are now compared with the files from which they really
   started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all

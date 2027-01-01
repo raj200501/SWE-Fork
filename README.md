@@ -120,6 +120,14 @@ unsure, and at the end it writes the list of task families that the analysis has
 .venv/bin/swefork second-look <name> hand-out /tmp/second-look
 ```
 
+Some models return what they think as text. This hands out what they wrote while they built the new feature, without the
+code, the model and the grade, so that readers can say whether the agent thought of the rule. It works the same way, and
+the instructions are in the same file, under "Readers of what an agent wrote".
+
+```bash
+.venv/bin/swefork reasoning <name> hand-out /tmp/reasoning
+```
+
 ## Run your own agent
 
 A model on your own machine, behind Ollama, llama.cpp, vLLM or another server with a chat-completions API:
