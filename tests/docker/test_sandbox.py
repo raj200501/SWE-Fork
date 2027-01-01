@@ -164,6 +164,20 @@ def test_the_fast_way_for_our_own_code_sees_the_same():
     assert broken["value"].status == "crashed"
 
 
+def test_submitted_code_reaches_no_network_and_cannot_change_the_system_while_it_is_probed():
+    code = """
+import socket
+def attempt(action):
+    try: action()
+    except OSError as error: return error.strerror
+    return "worked"
+def f(x):
+    return [attempt(lambda: socket.create_connection(("1.1.1.1", 53), 3)), attempt(lambda: open("/usr/x", "w")),
+            attempt(lambda: open("/tmp/x", "w"))]
+"""
+    assert submit(code)["value"].value == {"value": ["Network is unreachable", "Read-only file system", "worked"]}
+
+
 def test_verifier_container_holds_no_expected_values_or_host_state():
     seen = submit("f = abs", "context")["context"].value
     assert seen["env"] == ["HOME", "LANG", "PATH", "TMPDIR", "TZ"]

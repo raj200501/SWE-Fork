@@ -1,0 +1,23 @@
+"""Find and replace in all documents of a project."""
+from draftroom.project import Project
+
+
+def replace_all(project: Project, old: str, new: str) -> dict[str, int]:
+    """Replace ``old`` with ``new`` in titles and lines. Returns how often, for each document id.
+
+    Published documents are left alone.
+    """
+    if not old:
+        raise ValueError("the text to look for is empty")
+    found = {}
+    for document in project.documents():
+        count = sum(text.count(old) for text in [document.title, *document.lines])
+        if count and not document.published:
+            found[document.id] = count
+    if not found or old == new:
+        return found
+    for document_id in found:
+        document = project.document(document_id)
+        document.title = document.title.replace(old, new)
+        document.lines = [line.replace(old, new) for line in document.lines]
+    return found

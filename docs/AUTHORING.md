@@ -49,7 +49,7 @@ An overlay holds whole files. To delete files, list their paths in a file named 
 | `small_part` | a small addition to the t4 feature | with t4, or as the last turn of the monotonic branch |
 | `exception` | replaces the standing rule in some scopes (`overrides`) | t5, or with t4 in the monotonic branch |
 | `bugfix` | repair of the bug planted in `repo/` | bug branches |
-| `detail` | something the user would only say if asked (`after`, `keywords`, `answer`) | when the agent asks |
+| `detail` | something the user would only say if asked (`after`, `keywords`, `answer`; a keyword counts where a word begins with it) | when the agent asks |
 
 - `transfer_scopes`: the scopes of the t4 feature in which the standing rule applies. The exception may cover all of
   them or, better, only some (for example only managed customers), so that the boundary can be checked. **Reuse** is
@@ -110,7 +110,8 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
   optionally `needs` (rules that must be active before the check makes sense, for example the t4 feature).
 - Judges: `equals`, `equals_unordered`, `approx` (`{"value", "tolerance"}`), `text` (`{"contains": [...],
   "excludes": [...]}`, at least one `contains`), `matches` (regular expression on the whole string), `one_of`.
-  Comparison is strict: `1`, `1.0` and `True` are different.
+  Comparison is strict: `1`, `1.0` and `True` are different. Only line breaks at the end of a text are ignored, also
+  inside lists. If they matter, let the probe make them visible, for example by replacing `\n` with `|`.
 - A check that could be satisfied by a constant, an empty result or any common exception needs company: each rule must
   have at least one check that only a real implementation passes. Mark pure error checks with `"weak": true`.
 - Checks on the t4 feature also run in the monotonic branch, where the small part is not there yet, and in branches
