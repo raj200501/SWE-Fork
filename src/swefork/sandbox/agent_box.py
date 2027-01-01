@@ -146,6 +146,10 @@ class AgentBox:
         return Output(output.exit_code, output.stdout, output.stderr, output.stdout_bytes, output.stderr_bytes,
                       timed_out, output.overflowed, output.seconds)
 
+    def python(self, source: str, stdin: bytes = b"", seconds: int = 60) -> bytes:
+        """Run our own script as the agent user. For audits, never for agent commands."""
+        return must(self._exec(["python", "-I", "-c", source], stdin=stdin, timeout=seconds), "audit script").stdout
+
     def file(self, **request: Any) -> dict[str, Any]:
         """Run one file operation inside the container, so that it has only the agent's rights."""
         output = self._exec(["python", "-I", "-c", _FILE_HELPER], stdin=json.dumps(request).encode(), timeout=30,
