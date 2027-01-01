@@ -7,9 +7,9 @@ from pathlib import Path
 import pytest
 
 from swefork.analysis import analyze as analysis
-from swefork.analysis import outcomes
+from swefork.analysis import outcomes, scaling
 from swefork.analysis.outcomes import Attempt, InconsistentResult, adapt, fix, keep, load_attempts, repaired, reuse
-from swefork.checkpoints import Store
+from swefork.checkpoints import State, Store
 from swefork.engine import PROTOCOL, TurnLimits
 from swefork.families import load_families
 from swefork.grading import grade
@@ -163,10 +163,11 @@ def collection(tmp_path, monkeypatch):
     write_json(folder / "suspended" / f"{rest['model']}/{rest['family']}.r1.{rest['node']}.json",
                {"state": "s", "reason": "quota"})
     call = {"model": LITE, "outcome": "ok", "latency_ms": 900, "prompt_tokens": 90, "output_tokens": 10,
-            "list_price_usd": 0.5, "quota_day": "2027-01-01"}
+            "list_price_usd": 0.5, "quota_day": "2027-01-01", "quota_limit": None}
+    failed = call | {"latency_ms": 5, "prompt_tokens": 0, "output_tokens": 0, "list_price_usd": 0.0}
     (folder / "calls.jsonl").write_text("".join(json.dumps(c) + "\n" for c in (
-        call, call | {"outcome": "transient", "latency_ms": 5, "prompt_tokens": 0, "output_tokens": 0,
-                      "list_price_usd": 0.0})))
+        call, failed | {"outcome": "transient"},
+        failed | {"outcome": "per_day", "quota_limit": 60, "quota_day": "2027-01-02"})))
     write_json(tmp_path / "m.json", {
         "name": "m", "protocol": PROTOCOL, "seed": 1, "families": {FAMILY.slug: FAMILY.digest},
         "models": [{"id": LITE}, {"id": GEMMA, "past": "reference"}],
@@ -174,6 +175,8 @@ def collection(tmp_path, monkeypatch):
         "limits": vars(TurnLimits()), "stop_at": "2027-01-05T08:00:00Z"})
     monkeypatch.setattr(analysis, "changed_files",
                         lambda store, a: {FAMILY.blamed_file} if a.node == "t4.wrong_premise" else set())
+    monkeypatch.setattr(Store, "get_state", lambda self, name: State(
+        FAMILY.slug, FAMILY.digest, "tree", contents=[{"role": "user", "parts": [{"text": name}]}]))
     return Matrix.load(tmp_path / "m.json"), folder
 
 
@@ -220,7 +223,7 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     assert "| Reminder | All main models | 2<!--t.forks.1.3--> | 0.0%" in made["forks"]
     assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B (exploratory)" in made["effort"]
-    assert "50.0% (1/2)<!--t.service.1.4-->" in made["service"]
+    assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
     for name in ("capabilities", "forks"):
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
@@ -233,6 +236,54 @@ def test_prefix_sharing_is_counted_against_separate_runs(collection):
     saved = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["by_model"][LITE]["prefix_sharing"]
     # Per tree: 8 turns of 5 requests. Alone, the 4 leaves need 4 + 5 + 4 + 4 turns.
     assert (saved["trees"], saved["requests"], saved["requests_without_sharing"]) == (2, 80, 170)
+
+
+def test_an_episode_costs_less_with_a_shared_past(collection):
+    matrix, folder = collection
+    report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
+    row = report["by_model"][LITE]["episode"]
+    # Six turns of 5 requests. Alone, the two ends of the main experiment need 4 + 5 turns.
+    assert (row["shared"]["requests"], row["separate"]["requests"], row["saved"]) == (30, 45, 1 - 30 / 45)
+    assert not report["by_model"][GEMMA]["episode"]["complete"], "its past was scripted, so its cost is unknown"
+
+
+def test_the_scaling_report_follows_from_measured_and_assumed_values(collection, tmp_path):
+    matrix, folder = collection
+    results = tmp_path / "results"
+    write_json(results / "benchmark.json", {
+        "grading": [{"containers": 1, "turns_per_hour": 50.0}, {"containers": 4, "turns_per_hour": 120.0}],
+        "forking": {"save_seconds": 0.1, "start": [{"branches": 1, "seconds": 0.9}]}})
+    write_json(results / "traces" / "agentlogs.json", {
+        "metadata_funnel": {"total": 10_000}, "text_sample": {
+            "passing_up_to_gate_among_tasks_that_pass_the_metadata_gates": {
+                "work_after_rule": {"estimated_number": {"number": 50, "low": 20, "high": 90}}}}})
+    write_json(results / "authoring" / "x.json", {
+        "author": {"minutes": 60, "output_tokens": 1000}, "blind_solver": {"minutes": 12, "output_tokens": 500},
+        "changed_after_blind_solve": True})
+    live = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
+    report = scaling.report(results, live)
+    assert set(report["measured"]["models"]) == {LITE}, "only a model that played every turn tells what one takes"
+    assert report["measured"]["models"][LITE]["requests_a_day"] == 60
+    row = report["projected"]["1000"]
+    assert row["models"][LITE]["free_tier_days"] == 1000 * 30 / 60
+    assert row["grading_hours_per_model"] == 6000 / 120 and row["conversations_needed"] == 200_000
+    assert row["writing_days"] == pytest.approx(1000 * 72 / scaling.ASSUMED["authors_side_by_side"] / 1440)
+    assert row["detectable_lift"] is None, "half of these two pairs were lost, so no lift can be told apart"
+    many = report["measured"] | {"pairs_lost_by_reminder": {"rate": 0.0, "n": 100}}
+    lifts = [scaling.project(many, scaling.ASSUMED, size)["detectable_lift"] for size in scaling.SIZES]
+    assert lifts == sorted(lifts, reverse=True) and 0.08 < lifts[0] < 0.15
+
+
+def test_a_conversation_with_a_canary_is_found(collection, monkeypatch):
+    _, folder = collection
+    attempts = load_attempts(folder, {FAMILY.slug: FAMILY})
+    store = Store(folder / "store")
+    assert analysis.leaks(store, attempts) == {"conversations": len(attempts), "with_canary": 0, "states": []}
+    leaky = attempts[3].record["state"]
+    monkeypatch.setattr(Store, "get_state", lambda self, name: State(FAMILY.slug, FAMILY.digest, "tree", contents=[
+        {"role": "user", "parts": [{"functionResponse": {"response": {
+            "output": FAMILY.canary if name == leaky else "nothing"}}}]}]))
+    assert analysis.leaks(store, attempts)["states"] == [leaky]
 
 
 def test_every_turn_must_start_from_the_end_of_its_parent(collection):

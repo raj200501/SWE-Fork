@@ -27,6 +27,7 @@ from swefork.util.jsonio import read_json
 SEED = 20270101
 DRAWS = 10_000
 ALL = "all"  # Every model of a group together.
+EPISODE = ("t1", "t2", "t3", "t4.no_reminder", "t4.explicit_reminder", "t5.superseded")  # The main experiment.
 Measure = Callable[[Attempt], bool]
 
 
@@ -181,23 +182,40 @@ def rescue(attempts: Sequence[Attempt]) -> dict[str, Any]:
             "fixed_after_complaint": rate(sum(bool(a.last.approved) for a in complained), len(complained))}
 
 
+def _cost(a: Attempt) -> dict[str, float]:
+    """What one turn took. Nothing was billed."""
+    steps, model = a.record["steps"], require_allowed(a.model)
+    return {"requests": a.record["spent"]["requests"], "tool_calls": a.record["spent"]["tool_calls"],
+            "prompt_tokens": sum(s["prompt"] for s in steps), "output_tokens": sum(s["output"] for s in steps),
+            "model_seconds": sum(s["latency_ms"] for s in steps) / 1000,
+            "list_price_usd": sum(list_price_usd(model, s["prompt"], s["cached"], s["output"]) for s in steps)}
+
+
 def effort(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Requests, tokens, model time and list price per turn. Nothing was billed."""
-    played = [a for a in attempts if not a.scripted]
-    if not played:
-        return {}
-    steps = [a.record["steps"] for a in played]
-    columns = {
-        "requests": [a.record["spent"]["requests"] for a in played],
-        "tool_calls": [a.record["spent"]["tool_calls"] for a in played],
-        "prompt_tokens": [sum(s["prompt"] for s in row) for row in steps],
-        "output_tokens": [sum(s["output"] for s in row) for row in steps],
-        "model_seconds": [sum(s["latency_ms"] for s in row) / 1000 for row in steps],
-        "list_price_usd": [sum(list_price_usd(require_allowed(a.model), s["prompt"], s["cached"], s["output"])
-                               for s in row) for a, row in zip(played, steps, strict=True)]}
-    return {"turns": len(played)} | {
-        name: {"median": statistics.median(values), "mean": statistics.fmean(values), "total": sum(values)}
-        for name, values in columns.items()}
+    """Requests, tokens, model time and list price per turn."""
+    costs = [_cost(a) for a in attempts if not a.scripted]
+    table: dict[str, Any] = {"turns": len(costs)} if costs else {}
+    for name in costs[0] if costs else ():
+        values = [cost[name] for cost in costs]
+        table[name] = {"median": statistics.median(values), "mean": statistics.fmean(values), "total": sum(values)}
+    return table
+
+
+def episode(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Mean cost of the main turns of one family: with one shared past, and if every branch started from scratch."""
+    costs: dict[str, list[dict[str, float]]] = {node: [] for node in EPISODE}
+    for a in attempts:
+        if a.node in costs and not a.scripted:
+            costs[a.node].append(_cost(a))
+    row: dict[str, Any] = {"complete": all(costs.values()), "turns": {node: len(c) for node, c in costs.items()}}
+    if row["complete"]:
+        mean = {node: {name: statistics.fmean(c[name] for c in many) for name in many[0]}
+                for node, many in costs.items()}
+        ends = [node for node in EPISODE if not any(NODES[other].parent == node for other in EPISODE)]
+        for way, nodes in (("shared", EPISODE), ("separate", [step.id for end in ends for step in path_to(end)])):
+            row[way] = {name: sum(mean[node][name] for node in nodes) for name in mean["t1"]}
+        row["saved"] = 1 - row["shared"]["requests"] / row["separate"]["requests"]
+    return row
 
 
 def prefix_sharing(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -249,15 +267,29 @@ def calls(folder: Path) -> dict[str, Any]:
         mine = [row for row in rows if row["model"] == model]
         good = [row for row in mine if row["outcome"] == "ok"]
         outcomes = Counter(row["outcome"] for row in mine)
+        days = Counter(row["quota_day"] for row in mine)
         table[model] = {
             "requests": len(mine), "answered": rate(len(good), len(mine)), "outcomes": dict(sorted(outcomes.items())),
             "overloaded": rate(outcomes["transient"], len(mine)), "daily_quota_stops": outcomes["per_day"],
-            "quota_days": len({row["quota_day"] for row in mine}),
+            "daily_limit": max((row["quota_limit"] for row in mine if row["outcome"] == "per_day"), default=None),
+            "quota_days": len(days), "most_requests_in_a_day": max(days.values()),
             "median_latency_s": statistics.median(row["latency_ms"] for row in good) / 1000 if good else None,
             "prompt_tokens": sum(row["prompt_tokens"] for row in good),
             "output_tokens": sum(row["output_tokens"] for row in good),
             "list_price_usd": sum(row["list_price_usd"] for row in good), "billed_usd": 0}
     return table
+
+
+def storage(folder: Path, attempts: Sequence[Attempt]) -> dict[str, int]:
+    """Everything that is kept: records, conversations and workspaces."""
+    return {"turns": len(attempts), "bytes": sum(p.stat().st_size for p in folder.rglob("*") if p.is_file())}
+
+
+def leaks(store: Store, attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Did anything hidden reach a model? Every conversation is searched for the canary of its family."""
+    found = [a.record["state"] for a in attempts
+             if a.family.canary in json.dumps(store.get_state(a.record["state"]).contents)]
+    return {"conversations": len(attempts), "with_canary": len(found), "states": found}
 
 
 def simpler_graders(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -280,13 +312,14 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
         "experiment": matrix.name, "matrix_sha256": matrix.sha256, "families": len(matrix.families), "groups": groups,
         "turns": len(attempts), "scored_turns": sum(a.scored for a in attempts),
         "completion": completion(matrix, folder, attempts), "calls": calls(folder),
-        "graders": simpler_graders(attempts)}
+        "graders": simpler_graders(attempts), "episode_turns": len(EPISODE), "storage": storage(folder, attempts),
+        "leaks": leaks(store, attempts)}
     for name, mine in chosen.items():
         report.setdefault("by_model", {})[name] = {
             "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),
             "premise": premise_details(mine, store),
             "taxonomy": taxonomy(mine), "approvals": approvals(mine), "rescue": rescue(mine), "effort": effort(mine),
-            "prefix_sharing": prefix_sharing(mine)}
+            "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled = report["by_model"][f"{ALL}_confirmatory"]["forks"]
     secondary = {fork: row["p_family"] for fork, row in pooled.items() if fork != "reminder" and row["pairs"]}
     report["tests"] = {"primary": pooled["reminder"].get("p_family"), "secondary_holm": stats.holm(secondary)}

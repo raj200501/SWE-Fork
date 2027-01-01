@@ -279,6 +279,7 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_analyze(args: argparse.Namespace) -> int:
     """Compute every number in results/analysis again from stored files. Works offline and at any time."""
     from swefork.analysis.analyze import analyze
+    from swefork.analysis.scaling import report as scaling
     from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_controls
     from swefork.families import load_families
     from swefork.runner.matrix import Matrix
@@ -304,6 +305,9 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         report = analyze(matrix, read_json(path)["analysis_plan"], _live_folder(matrix.name), families)
         write_json(results / "analysis" / f"{matrix.name}.json", report)
         print(f"{matrix.name}: {report['scored_turns']} scored turns")
+        if matrix.name == "pilot-v1" and (results / "benchmark.json").exists():
+            write_json(results / "analysis" / "scaling.json", scaling(results, report))
+            print("scaling: projected from measured and assumed values")
     return 0
 
 
