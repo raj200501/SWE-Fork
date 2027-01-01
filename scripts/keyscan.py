@@ -24,6 +24,7 @@ import sys
 import tarfile
 import zipfile
 from collections.abc import Iterable, Iterator
+from pathlib import Path
 
 MAX_BLOB_BYTES = 45 * 1024 * 1024      # GitHub warns at 50 MB; refuse earlier.
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024  # Bound decompression work per archive.
@@ -154,8 +155,9 @@ def outgoing(stdin: Iterable[str]) -> Iterable[tuple[str, bytes]]:
         for sha in git("rev-list", *spec).decode().split():
             yield f"message of {sha[:10]}", git("log", "-1", "--format=%B", sha)
             tree = git("diff-tree", "-r", "-z", "--root", "--no-commit-id",
-                       "--diff-filter=ACMRT", "-m", sha).split(b"\0")
-            for meta, raw in zip(tree[0::2], tree[1::2]):
+                       "--diff-filter=ACMRT", "-m", sha).split(b"\0")[:-1]
+            # strict: an odd field count means git said something unexpected, so block.
+            for meta, raw in zip(tree[0::2], tree[1::2], strict=True):
                 blob = meta.split()[3].decode()
                 if blob in seen or meta.split()[1] == b"160000":
                     continue
@@ -180,7 +182,7 @@ def main(argv: list[str] | None = None) -> int:
         source = outgoing(sys.stdin)
     else:
         names = [args.message] if args.message else args.paths
-        source = ((n, open(n, "rb").read()) for n in names)
+        source = ((n, Path(n).read_bytes()) for n in names)
     for path, data in source:
         count += 1
         findings.extend(scan_blob(path, data))
