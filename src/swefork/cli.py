@@ -253,7 +253,7 @@ def cmd_run(args: argparse.Namespace) -> int:
     collector = Collector(
         matrix, families, lambda m: GeminiAgent(client, m, matrix.models[m].thinking, replies=matrix.limits.requests,
                                                 purpose=matrix.name),
-        folder, Queue(VAR / f"{matrix.name}.sqlite3"), calls, healthy=self_test)
+        folder, Queue(VAR / f"{matrix.name}.sqlite3"), calls, healthy=self_test, stop=client.stop)
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, lambda *_: collector.stop.set())
     fatal = collector.run(commit=commit)

@@ -71,14 +71,14 @@ class _Stoppable:
 class Collector:
     def __init__(self, matrix: Matrix, families: dict[str, Family], agents: Callable[[str], Agent], folder: Path,
                  queue: Queue, calls: CostLedger, *, healthy: Callable[[], bool],
-                 now: Callable[[], datetime] = utc_now) -> None:
+                 now: Callable[[], datetime] = utc_now, stop: threading.Event | None = None) -> None:
         for slug, expected in matrix.families.items():
             if families[slug].digest != expected:
                 raise MatrixError(f"{slug} has changed since the matrix was frozen")
         self.matrix, self.families, self.folder = matrix, families, folder
         self.queue, self.calls, self.healthy, self.now = queue, calls, healthy, now
         self.store = Store(folder / "store")
-        self.stop = threading.Event()
+        self.stop = stop or threading.Event()
         self.models = {model: _Stoppable(agents(model), self.stop) for model in matrix.models}
         self.fatal: str | None = None
         self._lock = threading.Lock()

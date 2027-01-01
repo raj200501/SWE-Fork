@@ -21,6 +21,7 @@ from swefork.llm.errors import (
     AttemptCapReached,
     BadRequest,
     DailyQuotaExhausted,
+    Interrupted,
     NoFreeQuota,
     PaidTierSuspected,
     PromptTooLarge,
@@ -98,6 +99,7 @@ class GeminiClient:
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
     max_transient_retries: int = 6
+    stop: threading.Event = field(default_factory=threading.Event)  # Once set, no further request leaves.
     rng: random.Random = field(default_factory=random.Random)
     _pacers: dict[str, Pacer] = field(default_factory=dict)
     _tokens_per_byte: dict[str, float] = field(default_factory=dict)  # Learned from every reply.
@@ -145,7 +147,9 @@ class GeminiClient:
             if estimate > spec.tpm * 0.97:
                 raise PromptTooLarge(f"about {estimate} input tokens, but only {spec.tpm} a minute are free")
             self.pacer(spec).wait(estimate)
-            # The halt file may have appeared while this thread was waiting for its slot.
+            # The operator or the guard may have said stop while this thread was waiting for its slot.
+            if self.stop.is_set():
+                raise Interrupted("stop requested")
             key = self.guard.key()
             started = time.monotonic()
             status, text = self.transport(f"{BASE_URL}/models/{spec.id}:generateContent",

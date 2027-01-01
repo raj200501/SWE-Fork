@@ -14,6 +14,7 @@ from swefork.llm.errors import (
     BadRequest,
     DailyQuotaExhausted,
     GuardViolation,
+    Interrupted,
     NoFreeQuota,
     PaidTierSuspected,
     PromptTooLarge,
@@ -211,6 +212,20 @@ def test_models_with_a_tiny_daily_quota_are_never_retried_at_once(tmp_path):
     server = FakeServer((503, "overloaded"), (200, ok()))
     with pytest.raises(ServiceUnavailable):
         call(make(server, tmp_path), "gemini-3.8-flash")
+    assert len(server.urls) == 1
+
+
+def test_a_stop_request_also_ends_the_retries(tmp_path):
+    server = FakeServer((503, "overloaded"), (200, ok()))
+    client = make(server, tmp_path)
+
+    def stop_while_waiting(seconds: float) -> None:
+        server.sleep(seconds)
+        client.stop.set()
+
+    client.sleep = stop_while_waiting
+    with pytest.raises(Interrupted):
+        call(client)
     assert len(server.urls) == 1
 
 

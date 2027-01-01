@@ -17,7 +17,8 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 
 - **Nothing may ever cost money.** Live calls go through `FreeTierGuard` and the exact-id allowlist in
   `src/swefork/llm/models.py`. Do not add a model unless Google's price page says "Free of charge" for it. Do not
-  loosen the guard, the hard block or the stop after a reply without a free-tier label.
+  loosen the guard, the hard block, or the stop after a quota message without a free-tier label or an answer from a
+  model that was not asked for.
 - **Never write an API key anywhere.** The hooks in `.githooks` scan commits, messages and pushes. Do not skip them.
 - **Results are append-only.** Never edit or delete files in `results/live`. If a grade is wrong, fix the grader and run
   `swefork analyze`; stored observations can be graded again offline.
@@ -26,8 +27,8 @@ scripts/bootstrap.sh                                   # environment, git hooks,
   are generated. `report.tex`, `report.pdf` and `claims.json` come from `swefork paper`.
 - **A started experiment is frozen.** Its file must be committed first. Changing a family changes its digest, and the
   runner then refuses to continue.
-- **Hidden material stays on the host.** Nothing from `hidden/` or `reference/` may enter an agent's container, and
-  expected values may not enter any container.
+- **Hidden material stays on the host.** Nothing from `hidden/` may enter an agent's container, and from `reference/`
+  only turns that a script has already played for it ("past": "reference"). Expected values may not enter any container.
 - If you change how a turn is played or what is said, raise `PROTOCOL` in `src/swefork/engine.py`.
 
 ## Design in one paragraph
