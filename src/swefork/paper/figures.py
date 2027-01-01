@@ -141,28 +141,31 @@ def grader_errors(policies: Sequence[tuple[str, str]], graders: Sequence[tuple[s
         return figure
 
 
-def funnel(rows: Sequence[tuple[str, int]]) -> Figure:
+def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
     """What is left after each gate. Dots on a log axis, because bars would have no honest baseline there."""
+    sizes = [len(rows) for _, rows in panels]
+    most = max(count for _, rows in panels for _, count in rows)
     with mpl.rc_context(STYLE):
-        figure, axis = _canvas(0.5 + 0.215 * len(rows))
-        left = [count for _, count in rows]
-        places = range(len(rows))
-        shown = [max(count, 0.7) for count in left]
-        axis.plot(shown, places, color=BLUE, linewidth=1, alpha=0.45, zorder=2)
-        axis.scatter(shown, places, s=42, color=BLUE, edgecolors="white", linewidths=1.2, zorder=3)
-        for y, count in enumerate(left):
-            lost = f"\u2212{left[y - 1] - count:,}" if y and left[y - 1] != count else ""
-            axis.annotate(f"{count:,}", (shown[y], y), (7, 0), textcoords="offset points", va="center")
-            axis.text(1.0, y, lost, transform=axis.get_yaxis_transform(), ha="right", va="center", color=SOFT,
-                      fontsize=7)
-        axis.set_xscale("log")
-        axis.set_xlim(0.5, max(left) * 14)
+        figure, grid = plt.subplots(len(panels), 1, figsize=(WIDTH, 0.45 + 0.28 * len(panels) + 0.2 * sum(sizes)),
+                                    layout="constrained", sharex=True, squeeze=False, height_ratios=sizes)
+        for axis, (title, rows) in zip(grid[:, 0], panels, strict=True):
+            left = [count for _, count in rows]
+            places = range(len(rows))
+            shown = [max(count, 0.7) for count in left]
+            axis.plot(shown, places, color=BLUE, linewidth=1, alpha=0.45, zorder=2)
+            axis.scatter(shown, places, s=42, color=BLUE, edgecolors="white", linewidths=1.2, zorder=3)
+            for y, count in enumerate(left):
+                lost = f"\u2212{left[y - 1] - count:,}" if y and left[y - 1] != count else ""
+                axis.annotate(f"{count:,}", (shown[y], y), (7, 0), textcoords="offset points", va="center")
+                axis.text(1.0, y, lost, transform=axis.get_yaxis_transform(), ha="right", va="center", color=SOFT,
+                          fontsize=7)
+            axis.set(title=title, xscale="log", xlim=(0.5, most * 150))  # Room for two columns of numbers.
+            axis.grid(axis="y", visible=False)
+            _row_labels(axis, [label for label, _ in rows])
         axis.xaxis.set_major_locator(mpl.ticker.LogLocator(numticks=12))
-        axis.xaxis.set_major_formatter(lambda v, _: f"{v:,.0f}" if 1 <= v <= max(left) * 3 else "")
+        axis.xaxis.set_major_formatter(lambda v, _: f"{v:,.0f}" if 1 <= v <= most * 3 else "")
         axis.xaxis.set_minor_locator(mpl.ticker.NullLocator())
-        axis.grid(axis="y", visible=False)
         axis.set_xlabel("Conversations left (log scale); in gray: removed by this gate")
-        _row_labels(axis, [label for label, _ in rows])
         return figure
 
 
@@ -226,11 +229,14 @@ def scaling(panels: Sequence[tuple[str, Sequence[tuple[str, Sequence[tuple[float
     with mpl.rc_context(STYLE):
         figure, axes = _canvas(2.3, len(panels))
         for axis, (title, lines) in zip(axes, panels, strict=True):
+            ends = sorted(points[-1][1] for _, points, _ in lines)
             for name, points, solid in lines:
                 xs, ys = zip(*points, strict=True)
                 axis.plot(xs, ys, color=BLUE if solid else GRAY, linewidth=1.8, marker="o", markersize=4.5,
                           markeredgecolor="white", markeredgewidth=0.8, solid_capstyle="round", zorder=2 + solid)
-                axis.annotate(name, (xs[-1], ys[-1]), (5, 0), textcoords="offset points", va="center", fontsize=6.8)
+                # Lines that end close together get their names further apart.
+                place = (ends.index(ys[-1]) - (len(ends) - 1) / 2) * 7
+                axis.annotate(name, (xs[-1], ys[-1]), (6, place), textcoords="offset points", va="center", fontsize=6.8)
             axis.set(title=title, xscale="log", yscale="log")
             axis.set_xlim(70, 10_000 * (2.2 if all(not name for name, *_ in lines) else 14))
             axis.set_xticks([100, 1000, 10_000], ["100", "1,000", "10,000"])

@@ -213,7 +213,7 @@ def test_the_completion_table_accounts_for_every_planned_turn(collection):
         "planned": 16, "scripted": 3, "scored": 4, "quota_exhausted": 1, "not_started": 8}
 
 
-def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_path):
+def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_path, monkeypatch):
     matrix, folder = collection
     write_json(tmp_path / contents.LIVE, analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}))
     made = {name: contents.TABLES[name](tmp_path).markdown(name, tmp_path)
@@ -224,7 +224,8 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B (exploratory)" in made["effort"]
     assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
-    for name in ("capabilities", "forks"):
+    monkeypatch.setattr(contents, "TURNS_FOR_EFFORT", 1)
+    for name in ("capabilities", "forks", "effort"):
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
@@ -272,6 +273,33 @@ def test_the_scaling_report_follows_from_measured_and_assumed_values(collection,
     many = report["measured"] | {"pairs_lost_by_reminder": {"rate": 0.0, "n": 100}}
     lifts = [scaling.project(many, scaling.ASSUMED, size)["detectable_lift"] for size in scaling.SIZES]
     assert lifts == sorted(lifts, reverse=True) and 0.08 < lifts[0] < 0.15
+    write_json(tmp_path / contents.SCALING, report | {
+        "projected": {str(size): scaling.project(many, scaling.ASSUMED, size) for size in scaling.SIZES}})
+    text = contents.TABLES["scaling"](tmp_path).markdown("scaling", tmp_path)
+    assert "| 1,000<!--t.scaling.3.1--> | 6.2<!--" in text
+    assert text.count("<!--t.scaling.") == 9 * len(scaling.SIZES)
+    assert contents.FIGURES["scaling"](tmp_path).axes[1].get_title(loc="left") == "Days on the free tier"
+
+
+def test_the_funnel_in_the_paper_keeps_all_and_sample_apart(tmp_path):
+    def study(*gates):
+        left, rows = 1000, []
+        for gate, lost in gates:
+            left -= lost
+            rows.append({"gate": gate, "rejected": lost, "remaining": left})
+        return {"total": 1000, "gates_in_order": rows,
+                "multi_flag": [{"gate": gate, "fails": lost + 1, "fails_no_other_gate": 1} for gate, lost in gates]}
+
+    write_json(tmp_path / contents.AGENTLOGS, {
+        "metadata_funnel": study(("has_session", 100), ("two_human_requests", 300)),
+        "text_sample": {"funnel": study(("has_session", 90), ("two_human_requests", 310), ("correction", 200))}})
+    first, second, third = contents.TABLES["funnel"](tmp_path).markdown("funnel", tmp_path).splitlines()[2:]
+    assert "| has a recorded session | 100<!--t.funnel.1.2--> | 900<!--" in first
+    assert "| people asked at least twice | 300<!--" in second, "a gate of both studies is shown for everything"
+    assert "| a follow-up corrects the agent | 200<!--" in third and "| 400<!--" in third
+    upper, lower = contents.FIGURES["funnel"](tmp_path).axes
+    assert [text.get_text() for text in lower.texts if text.get_text()] == ["600", "400", "\u2212200"]
+    assert upper.get_xlim() == lower.get_xlim()
 
 
 def test_a_conversation_with_a_canary_is_found(collection, monkeypatch):

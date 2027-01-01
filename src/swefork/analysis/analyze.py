@@ -201,6 +201,12 @@ def effort(attempts: Sequence[Attempt]) -> dict[str, Any]:
     return table
 
 
+def transfer_turn(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Success and effort in the one turn that every model plays under the same conditions."""
+    at = [a for a in attempts if a.node == "t4.no_reminder" and a.scored]
+    return {"solved": clustered_rate(at, lambda a: a.attribution == "passed"), **effort(at)}
+
+
 def episode(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """Mean cost of the main turns of one family: with one shared past, and if every branch started from scratch."""
     costs: dict[str, list[dict[str, float]]] = {node: [] for node in EPISODE}
@@ -319,7 +325,7 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),
             "premise": premise_details(mine, store),
             "taxonomy": taxonomy(mine), "approvals": approvals(mine), "rescue": rescue(mine), "effort": effort(mine),
-            "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
+            "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled = report["by_model"][f"{ALL}_confirmatory"]["forks"]
     secondary = {fork: row["p_family"] for fork, row in pooled.items() if fork != "reminder" and row["pairs"]}
     report["tests"] = {"primary": pooled["reminder"].get("p_family"), "secondary_holm": stats.holm(secondary)}

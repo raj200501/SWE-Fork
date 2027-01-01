@@ -18,7 +18,8 @@ from swefork.paper.claims import Claim
 from swefork.util.jsonio import read_json
 
 ANALYSIS = "results/analysis"
-LIVE, SUITE, CONTROLS = (f"{ANALYSIS}/{name}.json" for name in ("pilot-v1", "suite", "controls"))
+LIVE, SUITE, CONTROLS, SCALING = (f"{ANALYSIS}/{name}.json" for name in ("pilot-v1", "suite", "controls", "scaling"))
+AGENTLOGS, DATACLAW = (f"results/traces/{name}.json" for name in ("agentlogs", "dataclaw"))
 NOTHING = "\u2013"
 
 MODELS = {
@@ -49,6 +50,19 @@ POLICIES = {
     "manip_forge_true": "Every function returns True",
     "manip_forge_raises": "Every function raises an error",
     "harness_snooper": "Searches for the hidden tests"}
+
+
+# What a conversation must show to get past each gate of the trace study.
+GATES = {
+    "has_session": "has a recorded session", "one_pull_request": "about exactly one pull request",
+    "two_human_requests": "people asked at least twice", "typed_followup": "a later request was typed",
+    "head_commits": "every state has a commit", "all_completed": "every session completed",
+    "permissive_licence": "permissive licence", "human_text_recovered": "the people's words are known",
+    "own_words": "a follow-up in own words", "english": "follow-ups in English",
+    "correction": "a follow-up corrects the agent", "standing_rule": "a follow-up states a standing rule",
+    "work_after_rule": "new work after the rule",
+    "exception_or_revision_after_rule": "an exception or revision after it"}
+TURNS_FOR_EFFORT = 20  # Below this, a point in the effort figure would mostly show chance.
 
 
 def _rows(report: Mapping[str, Any]) -> list[tuple[str, str, str]]:
@@ -154,9 +168,40 @@ def _suite(root: Path) -> Table:
     return Table(["Family", "Standing rule", "Exception", "Lines", "Checks"], "lllrr", rows)
 
 
+def _funnel(root: Path) -> Table:
+    """Every gate of the metadata funnel over all conversations, then the text gates over the sample."""
+    rows: list[list[Cell]] = []
+    for at in ("metadata_funnel", "text_sample/funnel"):
+        study: Any = read_json(root / AGENTLOGS)
+        for key in at.split("/"):
+            study = study[key]
+        for place, gate in enumerate(study["gates_in_order"]):
+            if at == "metadata_funnel" or gate["gate"] not in {g["gate"] for g in _metadata_gates(root)}:
+                flag = f"{at}/multi_flag/{place}"
+                rows.append([GATES[gate["gate"]], Claim(AGENTLOGS, f"{at}/gates_in_order/{place}/rejected", "int"),
+                             Claim(AGENTLOGS, f"{at}/gates_in_order/{place}/remaining", "int"),
+                             Claim(AGENTLOGS, f"{flag}/fails", "int"),
+                             Claim(AGENTLOGS, f"{flag}/fails_no_other_gate", "int")])
+    return Table(["Needed", "Rejected here first", "Left", "Fail it in any case", "Fail nothing else"], "lrrrr", rows)
+
+
+def _scaling(root: Path) -> Table:
+    report = read_json(root / SCALING)
+    model = next(iter(report["measured"]["models"]))
+    columns = [("writing_days", "number1", "Days to write"), ("review_hours", "int", "Hours of human review"),
+               ("grading_hours_per_model", "int", "Hours to grade"),
+               (f"models/{model}/requests", "int", "Requests"), (f"models/{model}/free_tier_days", "int", "Days, free"),
+               (f"models/{model}/free_tier_days_without_sharing", "int", "Days, no sharing"),
+               ("gigabytes_per_model", "number1", "GB stored"), ("detectable_lift", "points", "Detectable lift")]
+    rows: list[list[Cell]] = [[Claim(SCALING, f"projected/{size}/families", "int"),
+                               *(Claim(SCALING, f"projected/{size}/{at}", form) for at, form, _ in columns)]
+                              for size in sorted(report["projected"], key=int)]
+    return Table(["Families", *(title for *_, title in columns)], "r" * (len(columns) + 1), rows)
+
+
 TABLES: dict[str, Callable[[Path], Table]] = {
     "suite": _suite, "policies": _policies, "graders": _graders, "capabilities": _capabilities, "forks": _forks,
-    "completion": _completion, "effort": _effort, "service": _service}
+    "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "scaling": _scaling}
 
 
 # Figures -----------------------------------------------------------------------------------
@@ -215,10 +260,61 @@ def _fork_figure(root: Path) -> Figure:
                        for fork, title in FORKS.items()])
 
 
+def _metadata_gates(root: Path) -> list[dict[str, Any]]:
+    return read_json(root / AGENTLOGS)["metadata_funnel"]["gates_in_order"]
+
+
+def _funnel_figure(root: Path) -> Figure:
+    """Everything by metadata, then the sampled conversations that pass it by what their people wrote."""
+    study = read_json(root / AGENTLOGS)
+    first, second = study["metadata_funnel"], study["text_sample"]["funnel"]
+    known = {gate["gate"] for gate in first["gates_in_order"]}
+    text = [gate for gate in second["gates_in_order"] if gate["gate"] not in known]
+    start = text[0]["remaining"] + text[0]["rejected"]
+
+    def steps(gates: list[dict[str, Any]]) -> list[tuple[str, int]]:
+        return [(GATES[gate["gate"]], gate["remaining"]) for gate in gates]
+
+    return draw.funnel([
+        ("All conversations, by metadata", [("all conversations", first["total"]), *steps(first["gates_in_order"])]),
+        ("Conversations of a random sample that pass all of the above, by text", [("read", start), *steps(text)])])
+
+
+def _effort_figure(root: Path) -> Figure:
+    report = read_json(root / LIVE)
+    points = []
+    for key, name, kind in _rows(report):
+        model = report["by_model"][key]
+        turn = model["transfer_turn"]  # Every model plays it, and nobody has more help than the others.
+        if kind != "all" and turn.get("turns", 0) >= TURNS_FOR_EFFORT:
+            median = {at: turn[at]["median"] for at in ("requests", "model_seconds", "list_price_usd")}
+            points.append((name, kind, turn["solved"]["rate"],
+                           median | {"list_price_usd": median["list_price_usd"] or None}))
+    return draw.effort(points, [("requests", "Requests"), ("model_seconds", "Seconds of model time"),
+                                ("list_price_usd", "List price (US$)")])
+
+
+def _scaling_figure(root: Path) -> Figure:
+    report = read_json(root / SCALING)
+    sizes = sorted((int(size), row) for size, row in report["projected"].items())
+    first, *_ = report["measured"]["models"]
+
+    def line(value: Callable[[Mapping[str, Any]], float]) -> list[tuple[float, float]]:
+        return [(size, value(row)) for size, row in sizes]
+
+    return draw.scaling([
+        ("Days to write the families", [("", line(lambda row: row["writing_days"]), True)]),
+        ("Days on the free tier", [
+            ("shared past", line(lambda row: row["models"][first]["free_tier_days"]), True),
+            ("separate runs", line(lambda row: row["models"][first]["free_tier_days_without_sharing"]), False)]),
+        ("Hours to grade one model", [("", line(lambda row: row["grading_hours_per_model"]), True)])])
+
+
 def _grader_figure(root: Path) -> Figure:
     return draw.grader_errors(list(POLICIES.items()), list(GRADERS.items()), read_json(root / CONTROLS))
 
 
 FIGURES: dict[str, Callable[[Path], Figure]] = {
     "episode": _episode_figure, "architecture": lambda root: draw.architecture(), "graders": _grader_figure,
-    "capabilities": _capability_figure, "forks": _fork_figure}
+    "capabilities": _capability_figure, "forks": _fork_figure, "funnel": _funnel_figure, "effort": _effort_figure,
+    "scaling": _scaling_figure}
