@@ -64,10 +64,14 @@ UNRECOGNISED = "Other"  # There is a licence, but GitHub could not tell which. I
 CANNED = re.compile(
     r"(?:open a new pull request to )?apply changes based on (?:the comments in )?this (?:feedback|thread)"
     r"|(?:resolve the merge conflicts|debug workflow failures) in this pull request"
-    r"|fix the code for all comments in this review thread .*beyond what is described in the linked review thread\.",
+    r"|fix the code for all comments in this review (?:thread|comment) ?\..*"
+    r"beyond what is described in the linked review (?:thread|comment)\.",
     re.I | re.S)
-_NEW_COMMENT = re.compile(r"<comment_new>\s*(?:<comment_id>(.*?)</comment_id>)?\s*<author>(.*?)</author>(.*?)"
-                          r"</comment_new>", re.S)
+# The platform sometimes loses the tag that ends a comment. Then the next tag ends it, and the line of dashes before.
+_NEXT_TAG = (r"<comment_(?:new|old|thread)\b|</(?:comment_new|comment_thread|comment_thread_resolved|pr_reviews"
+             r"|pr_comments|comments|problem_statement)>")
+_NEW_COMMENT = re.compile(r"<comment_new>\s*(?:<comment_id>(.*?)</comment_id>)?\s*<author>(.*?)</author>"
+                          rf"((?:(?!{_NEXT_TAG}).)*)(</comment_new>)?", re.S)
 _REVIEW_ZONE = re.compile(r"<(pr_reviews|comment_thread|comment_thread_resolved)>.*?</\1>", re.S)
 _STEERING = re.compile(r"<new_requirement>(.*?)</new_requirement>", re.S)
 
@@ -150,7 +154,8 @@ def comments_to_agent(prompt: str, event: str) -> list[tuple[str, str]]:
     found, addressed = [], []
     zones = [match.span() for match in _REVIEW_ZONE.finditer(prompt)] if event in REVIEW_EVENTS else []
     for match in _NEW_COMMENT.finditer(prompt):
-        comment, author, text = match[1] or "", match[2].strip(), html.unescape(match[3]).strip()
+        said = match[3] if match[4] else match[3].rpartition("\n----")[0] or match[3]
+        comment, author, text = match[1] or "", match[2].strip(), html.unescape(said).strip()
         if not author.startswith("@") or AGENT.match(author):
             continue  # Apps have no leading @.
         found.append((comment or text, text))

@@ -46,9 +46,10 @@ class RemoteFile:
 
 AGENTLOGS = Source("risenlab/agentlogs", "25549ec57745fdf174620c1e75d7fd02d9c4dc22", "cc-by-4.0")
 
-# Every personal upload with this tag on 2027-01-01, oldest first, so that a copy comes after its original. One more
-# tagged dataset is left out because it is a collection of other people's uploads. The ids of personal uploads are the
-# names of people's accounts. They are not written here: each pin is the start of the SHA-256 of the id, and the commit.
+# The personal uploads with this tag on 2027-01-01, oldest first, so that a copy comes after its original. Left out are
+# three that only copy uploads in this list, and a collection of other people's uploads. The ids of personal uploads are
+# the names of people's accounts. They are not written here: each pin is the start of the SHA-256 of the id, and the
+# commit.
 DATACLAW_TAG = "dataclaw"
 DATACLAW_PINS = {
     "7f66abd4cf5a7178": "b925056b0539a8bd28a06417dca464aac6ba7bdb",

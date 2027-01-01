@@ -340,6 +340,24 @@ def test_only_new_comments_of_people_to_the_agent_start_a_session():
     assert agentlogs.comments_to_agent(plain, "pull_request_review") == [("4", "the <title> is wrong")]
 
 
+def test_a_comment_whose_end_got_lost_ends_at_the_next_tag():
+    cut = comment(5, "@ada", "@copilot the total is wrong").removesuffix("\n</comment_new>")
+    last = f"<problem_statement>\n{cut}\n{'-' * 40}\n</problem_statement>"
+    assert agentlogs.comments_to_agent(last, "pull_request_comment") == [("5", "@copilot the total is wrong")]
+    old = "<comment_old>\n<author>@bob</author>\n@copilot never do this\n</comment_old>"
+    both = f"{cut}\n{old}\n{comment(6, '@ada', '@copilot and add a test')}"
+    assert agentlogs.comments_to_agent(both, "pull_request_comment") == [
+        ("5", "@copilot the total is wrong"), ("6", "@copilot and add a test")]
+
+
+@pytest.mark.parametrize("place", ["thread", "comment"])
+def test_the_text_of_a_button_is_nobodys_words(place):
+    button = (f"@copilot Fix the code for all comments in this review {place}. Keep the change small and do not change "
+              f"anything beyond what is described in the linked review {place}.")
+    rows = {"s": [(None, comment(1, "@ada", button))]}
+    assert [turn.words for turn in agentlogs.build_talk([("s", "pull_request_comment", None)], rows).turns] == [""]
+
+
 def test_a_conversation_is_built_from_the_logs():
     sessions = [("s1", "agents_page", "Add a parser."), ("s2", "pull_request_comment", None),
                 ("s3", "fix_failed_workflow", None), ("s4", "pull_request_comment", None)]
@@ -411,8 +429,18 @@ def test_text_of_programs_is_not_a_human_message():
         message("user", "This session is being continued from before"), message("user", "[Request interrupted by x]"),
         message("user", "<command-message>review</command-message><command-args>the parser</command-args>", "t1"),
         message("user", "You are a reviewer. Always be strict.", "t1"),
-        message("user", "look at @a.py\n--- Content from referenced files ---\nnever = 1")]))
+        message("user", "look at @a.py\n--- Content from referenced files ---\nnever = 1"),
+        message("user", "<<autonomous-loop-dynamic>>"),
+        message("user", "Continue if you have next steps, or stop and ask for clarification if you are unsure.")]))
     assert [text for _, text in got] == ["add a test", "the parser", "look at @a.py"]
+
+
+@pytest.mark.parametrize(("later", "typed"), [
+    ("2026-01-01T00:00:00.001Z", False), ("2026-01-01T00:00:09Z", True), ("2026-[gone]", True)])
+def test_a_stored_prompt_comes_right_after_its_command(later, typed):
+    got = dataclaw.human_messages([
+        message("user", "<command-message>review</command-message>"), message("user", "Always be strict.", later)])
+    assert [text for _, text in got] == ["", "Always be strict."][:1 + typed]
 
 
 def test_facts_about_a_session_come_from_its_tools():
@@ -425,6 +453,16 @@ def test_facts_about_a_session_come_from_its_tools():
     assert found.main and found.edits and found.repository and found.commit and found.donor == "ada"
     bare = dataclaw.read_session(row | {"messages": row["messages"][:1]}, "ada__up")
     assert not (bare.edits or bare.repository or bare.commit)
+
+
+@pytest.mark.parametrize(("printed", "named"), [
+    ("From https://github.com/ada/tool\n * branch main -> FETCH_HEAD", True), ("To github.com:ada/tool.git", True),
+    ("From github.com:ada/tool", True), ("See https://github.com/ada/tool for help", False),
+    ("From https://github.com/ada/tool we took one idea", False)])
+def test_a_repository_is_known_if_git_names_it(printed, named):
+    call = {"tool": "Bash", "input": {"command": "git fetch origin main"}, "output": {"text": printed}}
+    row = {"session_id": "x", "messages": [message("user", "hi"), message("assistant", "", tool_uses=[call])]}
+    assert dataclaw.read_session(row, "u").repository == named
 
 
 def test_logs_of_sub_agents_are_not_main_sessions():
@@ -598,8 +636,12 @@ def test_answers_are_joined_with_the_key_but_no_words_are_kept(tmp_path):
     disputed, doubtful = [name for name in key["items"] if name not in settled][:2]
     answer_file(tmp_path, "one", first)
     answer_file(tmp_path, "two", first | {disputed: {"answer": "no"}, doubtful: {"answer": "unclear"}})
-    answer_file(tmp_path, "settled", settled | {disputed: {"answer": "no"}, doubtful: {"answer": "yes"}})
+    late, *again = [name for name in key["items"] if name not in settled][2:5]
+    answer_file(tmp_path, "settled", settled | {
+        disputed: {"answer": "no"}, doubtful: {"answer": "yes"}, late: {"round": 2}, again[0]: {"again": "yes"},
+        again[1]: {"again": "no"}})
     labels = audit.collect(tmp_path)
+    assert audit.second_round(labels["items"]) == {"items": 1, "same_answer_as_the_first": {"count": 1, "of": 2}}
     assert audit.fits(labels, key) and no_names_and_no_words(labels["items"]) and "AI agents" in labels["readers"]
     found = {f"item-{row['item']:03d}": (row["reader_two"], row["settled"]) for row in labels["items"]}
     assert (found.pop(disputed), found.pop(doubtful)) == (("no", "no"), ("unclear", "yes"))
@@ -748,11 +790,23 @@ def test_the_main_sentences_of_the_page_show_the_results():
     more = looser["estimated_number"]
     loosely = {corpus: percent(study["share_of_conversations_with_sequence"]["whole_pattern_in_looser_order"])
                for corpus, study in told.items()}
-    (mean, worst), (claw_mean, claw_worst), (rare_mean, rare_worst) = (held(told[corpus], unit) for corpus, unit in (
-        ("agentlogs", "conversations"), ("dataclaw", "conversations"), ("dataclaw", "messages")))
+    (mean, worst), (said_mean, said_worst), (claw_mean, claw_worst), (rare_mean, rare_worst) = (
+        held(told[corpus], unit) for corpus in ("agentlogs", "dataclaw") for unit in ("conversations", "messages"))
     caught = {label: two_digits(result["caught_at_face_value"])
               for label, result in audited["detectors"]["agentlogs"].items()}
+    wilson = audited["check_of_intervals"]["coverage"]["wilson"]
+    missed = {label: result["miss_rate"]["count"] for label, result in audited["detectors"]["agentlogs"].items()}
+    alone = {corpus: [f"{100 * share['share']:.0f}%"
+                      for share in found["correction"]["corrected_share_by_one_reader"].values()]
+             for corpus, found in audited["detectors"].items()}
+    seen = {part: "{} of {}".format(*(sum(found[f"share_if_{part}_marked"][field]
+                                          for found in audited["reuse_opportunity"].values())
+                                      for field in ("count", "of"))) for part in ("later_work", "no_later_work")}
     real = [found["share_if_rule_confirmed"] for found in audited["reuse_opportunity"].values()]
+    rows = int(claw["deduplication"]["rows"].rpartition(" = ")[2])
+    distinct, branches = counts(claw["deduplication"]["rows"])[0], counts(claw["deduplication"]["sessions"])[1]
+    later, same = audited["second_round"]["items"], audited["second_round"]["same_answer_as_the_first"]
+    against = sum(one["one_yes_and_one_no"] for one in audited["agreement"].values())
     sentences = [
         f"{corrected['agentlogs', 'correction']} of the follow-up messages in AgentLogs and "
         f"{corrected['dataclaw', 'correction']} in DataClaw correct the agent.",
@@ -761,27 +815,41 @@ def test_the_main_sentences_of_the_page_show_the_results():
         f"and in {whole['dataclaw']} in DataClaw.",
         f"An estimated {number['number']} [{number['low']}, {number['high']}] of these also pass the gates on words",
         f"In DataClaw {parts['accepted']} of the {everything['total']:,} sessions that were read have all parts and",
-        f"Only {everything['accepted']} also shows a repository and a commit",
-        f"with {two_digits(claw['deduplication']['share_of_bytes_left_out'])}% of the bytes, were left out",
-        f"In {counts(agent['requests_of_people'])[1]} conversations (14%) no session counts as a person's request.",
+        f"Only {everything['accepted']} also show a repository and a commit",
+        f"with {two_digits(claw['deduplication']['share_of_bytes_left_out'])}% of the bytes of these 29, were left out",
+        f"so {rows:,} rows give {distinct} sessions. {branches} of these begin with the same two messages",
+        f"In {counts(agent['requests_of_people'])[1]} conversations (14%) sessions are recorded, but none of them "
+        "counts as a person's request.",
         f"{without} are about repositories without a license, and {unknown} about repositories whose license GitHub",
         f"{last['of']} of the {last['of'] + others['of']:,} are last ones. {last['count']} of these miss words, "
         f"but only {others['count']} of the other {others['of']:,}.",
-        f"These counts include {served['sessions']:,} sessions of projects that served to write the expressions.",
-        f"{served['accepted_if_repository_and_commit_are_not_asked_for']} of the {parts['accepted']} are among them",
+        f"These counts include the {served['sessions']:,} sessions of these projects.",
+        f"{served['accepted_if_repository_and_commit_are_not_asked_for']} of the {parts['accepted']} are among them, "
+        f"and so is {served['accepted']} of the {everything['accepted']} that pass all gates.",
         f"For conversations they held the true share {mean} of the time on average.",
-        f"{claw_worst} in DataClaw and {worst} in AgentLogs. For messages it was the same in AgentLogs.",
+        f"{claw_worst} in DataClaw and {worst} in AgentLogs. For messages it was {said_mean} on average and "
+        f"{said_worst} in the worst case in AgentLogs.",
         f"where one person wrote {two_digits(told['dataclaw']['share_of_the_largest_cluster']['messages'])}% of them, "
         f"it was only {rare_mean} on average and {rare_worst} in the worst case.",
         f"they catch {caught['standing_rule']}% of the rules, {caught['scoped_exception']}% of the exceptions and "
-        f"{caught['revision']}% of the revisions in AgentLogs",
+        f"{caught['revision']}% of the revisions in AgentLogs, but these numbers hang on {missed['standing_rule']}, "
+        f"{missed['scoped_exception']} and {missed['revision']} misses among 20 messages each.",
+        f"it would be {alone['agentlogs'][0]} or {alone['agentlogs'][1]} corrections in AgentLogs, and "
+        f"{alone['dataclaw'][0]} or {alone['dataclaw'][1]} in DataClaw.",
+        f"With Wilson limits it would have been {two_digits(wilson['lowest'])}% in the worst case.",
+        f"Where the expressions see new work after the rule it is {seen['later_work']}, elsewhere "
+        f"{seen['no_later_work']}.",
         f"found a real rule in {real[0]['of'] + real[1]['of']} of the 30. Among these it is "
         f"{real[0]['count']} of {real[0]['of']} and {real[1]['count']} of {real[1]['of']}.",
+        f"{audited['items'] - later} of the {audited['items']} items stayed the same and kept their answers.",
+        f"The other {later} were judged by three new readers, who also got {same['of']} of the first ones without "
+        f"being told. On {same['count']} of these {same['of']} they came to the same answer as the first readers.",
+        f"A third settled {audited['settled_by_third_reader']} of them: {against} contradictions and "
+        f"{audited['settled_by_third_reader'] - against} with an \"unclear\".",
         f"Many of the {number['number']} conversations would probably not survive a reading.",
         f"With the looser order, {looser['count']} conversations of the sample pass all gates instead of "
         f"{steps['exception_or_revision_after_rule']['count']}, an estimated {more['number']} [{more['low']}, "
         f"{more['high']}] in AgentLogs, and the whole pattern is found in {loosely['agentlogs']} of the AgentLogs "
         f"conversations with follow-ups and in {loosely['dataclaw']} in DataClaw."]
     assert [sentence for sentence in sentences if sentence not in " ".join(page.split())] == []
-    assert served["accepted"] == everything["accepted"] == 1  # "So is the only one that passes all gates."
-    assert held(told["agentlogs"], "messages") == (mean, worst) and claw_mean == mean  # "It was the same."
+    assert claw_mean == mean  # The page gives one number for both collections.

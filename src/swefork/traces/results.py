@@ -42,16 +42,17 @@ DATACLAW_GATES: tuple[Gate[dataclaw.Session], ...] = (
     Gate("main_session", "Is it a person's session, not the log of a sub-agent or a benchmark run?", lambda s: s.main),
     Gate("two_human_messages", "Are there two or more messages of the person?", lambda s: len(s.talk.turns) >= 2),
     Gate("edits_files", "Does the agent edit a file?", lambda s: s.edits),
-    Gate("names_repository", "Does a command or its output name a repository on a public host?",
+    Gate("names_repository", "Does a git or gh command, or what git prints, name a repository on a public host?",
          lambda s: s.repository),
     Gate("shows_commit", "Does the output of a git command show a commit id?", lambda s: s.commit),
 )
 RECOVERED = Gate("human_text_recovered", "Are the words behind every request of a person known?",
                  lambda u: u.talk is not None and u.talk.complete)
 TEXT_GATES = (
-    Gate("own_words", "Is anything of a follow-up left after templates, quotes, code and links are removed?",
+    Gate("own_words", "Is anything of a follow-up left after templates and quotes are removed? Links, code and failing "
+                      "output leave a placeholder, which counts.",
          lambda u: bool(u.talk and u.talk.followups)),
-    Gate("english", "Are the follow-ups in English?", lambda u: bool(u.talk and u.talk.english)),
+    Gate("english", "Are more than half of the follow-ups in English?", lambda u: bool(u.talk and u.talk.english)),
     Gate("correction", "Does a follow-up correct the agent?", lambda u: bool(u.talk and u.talk.parts >= 1)),
     Gate("standing_rule", "Does the same or a later one state a standing rule?",
          lambda u: bool(u.talk and u.talk.parts >= 2)),

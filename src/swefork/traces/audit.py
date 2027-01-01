@@ -26,7 +26,9 @@ Row = Mapping[str, Any]
 REUSE = "reuse_opportunity"
 READERS = ("Three AI agents of the same kind. No person judged these items. The first two worked independently and "
            "without the decisions of the detectors. The third settled what they left open, before it looked at the "
-           "decisions.")
+           "decisions. Later a correction of the code changed the sample. Answers for items that stayed the same were "
+           "kept. Three new agents judged the others (round 2) in the same way. They also got some of the earlier "
+           "items, without being told which.")
 INSTRUCTION = ("Apply the definitions literally. The text may be in any language. Judge only what the human wrote, not "
                "quoted or pasted material.")
 DEFINITIONS = {  # All three readers were given these.
@@ -52,7 +54,10 @@ COLUMNS = {
     "reader_one": "answer of the first reader: yes, no or unclear",
     "reader_two": "answer of the second reader: yes, no or unclear",
     "settled": "their answer if it was the same yes or no, otherwise the answer of the third reader",
-    "rule_confirmed": "whether the third reader, alone, sees a standing rule in the person's own later messages"}
+    "rule_confirmed": "whether the third reader, alone, sees a standing rule in the person's own later messages",
+    "round": "2 if the item was judged in the second round",
+    "read_again": "what the second round said about an item that the first one had judged. It counts nowhere else"}
+FROM_THIRD = {"rule": "rule_confirmed", "round": "round", "again": "read_again"}
 FROM_KEY = ("corpus", "label", "conversation", "session", "message", "detector", "weight")
 METHOD = ("Each judged message counts for as many messages as it stands for, and the distances to the exact binomial "
           "limits for marked and for unmarked messages are combined as the root of the sum of their squares (MOVER: "
@@ -89,7 +94,9 @@ def collect(folder: Path) -> dict[str, Any]:
     """Join the key of the sample with the answers of the three readers, without the reasons they gave.
 
     Every line of ``labels_one.jsonl``, ``labels_two.jsonl`` and ``labels_settled.jsonl`` has an ``item`` and an
-    ``answer``. In the last file, conversations also have a ``rule``: true if they contain a real standing rule.
+    ``answer``. In the last file, conversations also have a ``rule``: true if they contain a real standing rule. It can
+    also say that an item was judged in a second ``round``, or what that round said about an item of the first one
+    (``again``).
     """
     key = read_json(folder / "key.json")
     one, two, third = (_answers(folder / f"labels_{reader}.jsonl") for reader in ("one", "two", "settled"))
@@ -99,8 +106,8 @@ def collect(folder: Path) -> dict[str, Any]:
         settled = last.get("answer", first)
         if _open(first, second) != ("answer" in last) or settled not in ("yes", "no"):
             raise ValueError(f"{name}: the third reader has to answer what the others left open, and nothing else")
-        row = place | {"reader_one": first, "reader_two": second, "settled": settled}
-        rows.append(row | ({"rule_confirmed": last["rule"]} if "rule" in last else {}))
+        rows.append(place | {"reader_one": first, "reader_two": second, "settled": settled}
+                    | {column: last[name] for name, column in FROM_THIRD.items() if name in last})
     return {"schema_version": 1, "readers": READERS, "instruction": INSTRUCTION, "definitions": DEFINITIONS,
             "columns": COLUMNS, "items": rows}
 
@@ -223,6 +230,13 @@ def reuse(rows: Sequence[Row]) -> dict[str, Any]:
             "share_if_later_work_marked": _share(later_work), "share_if_no_later_work_marked": _share(none)}
 
 
+def second_round(rows: Sequence[Row]) -> dict[str, Any]:
+    """How many items were judged later, and whether the later readers agree with the earlier ones."""
+    again = [row["read_again"] == row["settled"] for row in rows if "read_again" in row]
+    return {"items": sum(row.get("round") == 2 for row in rows),
+            "same_answer_as_the_first": {"count": sum(again), "of": len(again)}}
+
+
 def analyse(labels: Mapping[str, Any]) -> dict[str, Any]:
     """Everything that is reported about the audit, from the label file alone."""
     rows = labels["items"]
@@ -234,6 +248,7 @@ def analyse(labels: Mapping[str, Any]) -> dict[str, Any]:
 
     return {"schema_version": 1, "readers": labels["readers"], "method": METHOD, "caveats": CAVEATS,
             "items": len(rows), "settled_by_third_reader": agreement(rows)["settled_by_third_reader"],
+            "second_round": second_round(rows),
             "agreement": {name: agreement([row for row in rows if row["label"] == name]) for name in names},
             "detectors": {corpus: {name: detector(cell(corpus, name)) for name in audited} for corpus in corpora},
             REUSE: {corpus: reuse(cell(corpus, REUSE)) for corpus in corpora},

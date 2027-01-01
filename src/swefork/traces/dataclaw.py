@@ -6,6 +6,7 @@ history of the one it came from. All of that is merged before anything is counte
 from __future__ import annotations
 
 import json
+import math
 import re
 from collections.abc import Iterable, Iterator
 from dataclasses import dataclass, replace
@@ -31,6 +32,7 @@ INJECTED = re.compile(
     r"|# AGENTS\.md instructions|Please analyze this codebase and create a|A session-scoped Stop hook"
     r"|(?:Pre|Post)ToolUse:|The user stepped away|The following is the Codex agent history|The remote ultraplan session"
     r"|Another language model started|No response requested|CRITICAL: Respond with TEXT ONLY|Warning: The maximum"
+    r"|<<autonomous-loop|Continue if you have next steps, or stop and ask for clarification"
     r"|(?:Warmup|Tool loaded\.?|Continue from where you left off\.?)\s*$)", re.I)
 _INLINE = re.compile(r"<(system-reminder|local-command-caveat|ide_opened_file|ide_selection)>.*?</\1>", re.S | re.I)
 _ARGUMENTS = re.compile(r"<command-args>(.*?)</command-args>", re.S)
@@ -43,6 +45,7 @@ _ATTACHED = re.compile(r"(?:--- Content from referenced files ---|Called the \w+
 DOWNLOAD_LIMIT = 3_000_000_000
 DEVELOPMENT_SHARE = 4  # One project in four.
 PROMPT_CHARS = 200     # Nobody types two messages of this length within one second.
+SAME_MOMENT = 0.01     # Seconds between a command and the stored prompt that it stands for.
 EDIT_TOOLS = frozenset({"Edit", "Write", "MultiEdit", "NotebookEdit", "apply_patch", "edit", "write", "replace",
                         "write_file", "edit_file_v2", "create_file", "str_replace_editor", "search_replace"})
 SHELL_TOOLS = frozenset({"Bash", "bash", "exec_command", "run_shell_command", "shell_command", "exec", "shell",
@@ -50,7 +53,9 @@ SHELL_TOOLS = frozenset({"Bash", "bash", "exec_command", "run_shell_command", "s
 _HOST = r"(?:github|gitlab|gitee|bitbucket|codeberg)\.(?:com|org)"
 _NAME = r"[\w.-]+/[\w.-]+"
 _REMOTE = re.compile(rf"(?:^|[\s\"'])(?:(?:origin|upstream|fork)\s+|url\s*=\s*)"
-                     rf"(?:https?://(?:[^@\s/]+@)?|git@|ssh://git@){_HOST}[/:]{_NAME}")
+                     rf"(?:https?://(?:[^@\s/]+@)?|git@|ssh://git@){_HOST}[/:]{_NAME}"
+                     # What git prints when it fetches, pulls or pushes.
+                     rf"|^\s*(?:From|To) (?:https?://(?:[^@\s/]+@)?|git@|ssh://git@)?{_HOST}[/:]{_NAME}\s*$", re.M)
 _CLONE = re.compile(rf"git clone[^\n]*?{_HOST}[/:]{_NAME}|\bgh (?:pr|issue|repo|run|api|release)\b[^\n]*?"
                     rf"(?:-R |--repo[ =]|repos/){_NAME}")
 _COMMIT = re.compile(r"(?:\bcommit |HEAD is now at |HEAD detached at |\[[\w./#-]+(?: \(root-commit\))? )"
@@ -112,9 +117,10 @@ def human_messages(messages: Iterable[dict[str, Any]]) -> Iterator[tuple[str, st
         if message.get("role") != "user":
             continue
         time, text = str(message.get("timestamp")), _INLINE.sub("", message.get("content") or "").strip()
-        if expansion_at == time:  # The stored prompt that the command before it stands for.
+        if expansion_at is not None and (
+                time == expansion_at or 0 <= _seconds(time) - _seconds(expansion_at) < SAME_MOMENT):
             expansion_at = None
-            continue
+            continue  # This is the stored prompt that the command before it stands for.
         expansion_at = None
         if text.startswith("<command-message>"):
             expansion_at = time
@@ -123,6 +129,14 @@ def human_messages(messages: Iterable[dict[str, Any]]) -> Iterator[tuple[str, st
         elif text and not INJECTED.match(text):
             text = _ATTACHED.sub("", _STEERING.sub(r"\1", text.rpartition(_IDE_REQUEST)[2]))
             yield time, text.replace(_MARK, ".").strip().removeprefix("❯").strip()
+
+
+def _seconds(time: str) -> float:
+    """Not a number if the time was redacted or is missing, so that every comparison with it fails."""
+    try:
+        return datetime.fromisoformat(time).timestamp()
+    except ValueError:
+        return math.nan
 
 
 def read_session(row: dict[str, Any], upload: str) -> Session:
@@ -144,15 +158,9 @@ def read_session(row: dict[str, Any], upload: str) -> Session:
 
 def _parallel_prompts(said: tuple[tuple[str, str], ...]) -> bool:
     """Is this the log of sub-agents, whose prompts an agent wrote? Only long messages, two of them within a second."""
-    def seconds(time: str) -> float:
-        try:
-            return datetime.fromisoformat(time).timestamp()
-        except ValueError:
-            return 0.0
-
-    times = [seconds(time) for time, _ in said]
+    times = [_seconds(time) for time, _ in said]
     return all(len(text) >= PROMPT_CHARS for _, text in said) and any(
-        before and after - before < 1 for before, after in pairwise(times))
+        after - before < 1 for before, after in pairwise(times))
 
 
 def merge_parts(sessions: Iterable[Session]) -> list[Session]:

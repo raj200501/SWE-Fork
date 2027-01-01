@@ -12,10 +12,11 @@ real conversations.
 **AI agents wrote this.** Coding agents wrote the harness, the task families and this text under the direction of one
 person, and other agents reviewed them. We did what we could to make that checkable: gates that run code, a solve of
 every family by an agent that had seen neither the checks nor a solution, and numbers that a program compares with the
-result files. But the author, the reviewer and the solver were agents of the same kind. They can share a blind spot, and
-a message that is clear to them need not be clear to the models we test. No person has solved or tried out a finished
-family. And our checks have gaps: we know some from small changes of the right code that no check noticed (Section 5.3),
-and the second look found one that led us to leave out a family (Section 7.2). There can be more.
+result files. Other agents also computed these numbers again from the raw records, with programs that they wrote before
+they saw ours. But the author, the reviewer and the solver were agents of the same kind. They can share a blind spot,
+and a message that is clear to them need not be clear to the models we test. No person has solved or tried out a
+finished family. And our checks have gaps: we know some from small changes of the right code that no check noticed
+(Section 5.3), and the second look found one that led us to leave out a family (Section 7.2). There can be more.
 
 **The user is a program.** It is clear, patient and consistent. Real people are not always like this. It states the rule
 once, but if it sees the rule broken in T2 or T3, it complains and so points to the rule again. An agent that makes this
