@@ -5,7 +5,13 @@ from pathlib import Path
 
 import pytest
 
-from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_blind_solves, summarize_controls
+from swefork.analysis.suite import (
+    OutdatedReport,
+    describe_suite,
+    summarize_blind_solves,
+    summarize_controls,
+    summarize_mutation_tests,
+)
 from swefork.families import load_families
 from swefork.grading import GRADERS
 from swefork.paper import contents
@@ -92,3 +98,26 @@ def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"now": report["first"]})
     with pytest.raises(OutdatedReport, match="another version"):
         summarize_blind_solves([FAMILY], tmp_path)
+
+
+def test_every_unnoticed_change_has_a_meaning(tmp_path):
+    def change(line: int, *failed: str) -> dict:
+        return {"file": "helpdesk/digest.py", "line": line, "before": "<", "after": "<=", "failed": list(failed)}
+
+    def judged(line: int, *said: str) -> dict:
+        row = change(line)
+        del row["failed"]
+        return row | {"label": said[-1], "judges": list(said), "reason": "tried"}
+
+    write_json(tmp_path / "mutation" / f"{FAMILY.slug}.json", {
+        "digest": FAMILY.digest, "changes": [change(3, "digest.day"), change(5), change(8), change(9, "notes.digest")]})
+    with pytest.raises(OutdatedReport, match="is not about the unnoticed changes of helpdesk_portal"):
+        summarize_mutation_tests([FAMILY], tmp_path)
+    write_json(tmp_path / "mutation_labels.json", {"changes": {FAMILY.slug: [
+        judged(5, "no difference", "no difference"),
+        judged(8, "no difference", "a check is missing", "a check is missing")]}})
+    found = summarize_mutation_tests([FAMILY], tmp_path)
+    assert found["noticed"] == {"hits": 2, "n": 4, "rate": 0.5} and found["lowest"] == found["highest"] == 0.5
+    assert found["unnoticed"] == {
+        "changes": 2, "no difference": 1, "nobody asked for it": 0, "a check is missing": 1,
+        "first_two_judges_agree": {"hits": 1, "n": 2, "rate": 0.5}}

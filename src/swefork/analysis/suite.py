@@ -14,6 +14,7 @@ from swefork.util.jsonio import read_json
 
 # Scripted agents whose work is right as far as they were told. All others have a known flaw.
 CORRECT = (GOLD, "other_detail")
+MEANINGS = ("no difference", "nobody asked for it", "a check is missing")  # Of a change that no check noticed.
 
 
 class OutdatedReport(ValueError):
@@ -99,10 +100,25 @@ def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[st
 
 def summarize_mutation_tests(families: Sequence[Family], results: Path) -> dict[str, Any]:
     """How many small changes of the reference solutions the hidden checks notice."""
-    noticed = {family.slug: [bool(row["failed"]) for row in
-                             _report(results / "mutation", family, itemgetter("digest"))["changes"]]
+    changes = {family.slug: _report(results / "mutation", family, itemgetter("digest"))["changes"]
                for family in families}
+    noticed = {slug: [bool(row["failed"]) for row in rows] for slug, rows in changes.items()}
     shares = sorted(sum(rows) / len(rows) for rows in noticed.values())
     return {"noticed": _share(row for rows in noticed.values() for row in rows),
             "lowest": shares[0], "highest": shares[-1],
-            "by_family": {slug: _share(rows) for slug, rows in noticed.items()}}
+            "by_family": {slug: _share(rows) for slug, rows in noticed.items()},
+            "unnoticed": _meanings(changes, results / "mutation_labels.json")}
+
+
+def _meanings(changes: dict[str, list[dict[str, Any]]], path: Path) -> dict[str, Any]:
+    """Judges have said what every unnoticed change means. Their list must be about exactly these changes."""
+    place = itemgetter("file", "line", "before", "after")
+    judged = read_json(path)["changes"] if path.exists() else {}
+    labels: list[dict[str, Any]] = []
+    for slug, rows in changes.items():
+        mine = judged.get(slug, [])
+        if [place(row) for row in rows if not row["failed"]] != [place(row) for row in mine]:
+            raise OutdatedReport(f"{path} is not about the unnoticed changes of {slug}")
+        labels += mine
+    return {"changes": len(labels), **{label: sum(row["label"] == label for row in labels) for label in MEANINGS},
+            "first_two_judges_agree": _share(row["judges"][0] == row["judges"][1] for row in labels)}

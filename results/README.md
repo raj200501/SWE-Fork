@@ -10,7 +10,10 @@ Everything the paper reports is computed from these files. `swefork analyze` wri
 | `validation/` | the eight gates, one report for each task family |
 | `controls/` | scripted agents with known behavior, every turn with its grade |
 | `blind/` | solutions by an agent that knew only the messages: the first grade, and the grade after repairs |
+| `mutation/` | tiny changes of the reference solutions, one at a time, and which checks noticed them |
+| `mutation_labels.json` | what two judges said about every change that no check noticed |
 | `authoring/` | time and tokens of the agents that wrote, reviewed and solved each family, and what they reported |
+| `second_look/` | what judges said about single submissions of the experiment, without knowing the model or the branch |
 | `traces/` | the study of public agent sessions: counts only, no text from the sessions |
 | `probe/` | which models answered on the free tier |
 | `ledger.json` | all model calls of the project: list price, what was billed, and the limits that the service named |

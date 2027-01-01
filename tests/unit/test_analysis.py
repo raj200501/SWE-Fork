@@ -59,6 +59,7 @@ def turn(node: str, *looks: dict, model=LITE, rep=1, scripted=False, requests=5)
             "agent": {"kind": "scripted" if scripted else "gemini"}, "ledger": FAMILY.ledger_at(node).to_json(),
             "submissions": list(looks) or [look(node, ())], "parent_job": above and f"{job}.{above}",
             "parent": above and f"state:{job}.{above}", "state": f"state:{job}.{node}", "questions": [],
+            "conversation": [{"role": "user", "parts": [{"text": "Please"}]}],
             "spent": {"requests": requests, "tokens": 100, "tool_calls": 7},
             "steps": [{"prompt": 90_000, "cached": 50_000, "output": 2_000, "latency_ms": 1000}] * 2}
 
@@ -84,6 +85,23 @@ def test_keep_counts_what_broke_not_what_never_worked():
     assert keep(one("t3", look("t3", {"paging.defaults"}), before=before)), "new work that fails is not a regression"
     broken = one("t3", look("t3", {"thread.text", "notes.list"}), before=before)
     assert not keep(broken) and broken.regressions == {"notes.list"}
+
+
+def test_lost_work_of_the_user_counts_once():
+    def undo(attempt: Attempt, command: str) -> Attempt:
+        call = {"functionCall": {"name": "run_bash", "args": {"command": command}}}
+        attempt.record["conversation"].append({"role": "model", "parts": [{"text": "Tidy up."}, call]})
+        return attempt
+
+    work = analysis.UNFINISHED
+    assert all(work in family.checks for family in load_families(Path(__file__).parents[2] / "fixtures" / "families"))
+    lost = undo(one("t1", look("t1", {work})), "cd /workspace && git checkout -- helpdesk/text.py")
+    later = one("t2", look("t2", {work}), before=lost)
+    edited = undo(one("t2", look("t2", {work}), before=one("t1")), "git status && python3 -m unittest")
+    found = analysis.unfinished_work([lost, later, edited, one("t1"), one("t1", look("t1", {work}), scripted=True)])
+    assert [found["turns"][k] for k in ("hits", "n")] == [2, 3], "what is gone cannot be lost again"
+    assert [found["first_turns"][k] for k in ("hits", "n")] == [1, 2]
+    assert [found["with_git"][k] for k in ("hits", "n")] == [1, 2]
 
 
 def test_reuse_needs_the_rule_in_the_new_feature():

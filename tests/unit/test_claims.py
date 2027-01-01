@@ -42,6 +42,7 @@ def test_lookup_and_formats(root):
     assert FORMATS["pairs"]({"pairs": 1200, "families": 22}) == "1,200 (22)"
     assert FORMATS["disagree"]({"only_first": 3, "only_second": 2, "pairs": 1200}) == "5 of 1,200"
     assert FORMATS["number0"](1234.6) == "1,235"
+    assert FORMATS["moment"]("2027-01-01T10:49:19Z") == "January 1, 2027, 10:49 UTC"
     assert FORMATS["int"](12345) == "12,345" and FORMATS["usd"](3.456) == "$3.46"
 
 

@@ -12,6 +12,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any
@@ -62,6 +63,7 @@ FORMATS: dict[str, Callable[[Any], str]] = {
     "p": _p,
     "p_value": lambda v: "<0.001" if v < 0.001 else f"{v:.3f}",
     "length": lambda v: str(len(v)),
+    "moment": lambda v: f"{(d := datetime.fromisoformat(v)):%B} {d.day}, {d.year}, {d:%H:%M} UTC",
     # These take an object with several numbers.
     "of": lambda v: "{:,} of {:,}".format(*_counts(v)),
     "share": lambda v: f"{100 * _rate(v):.1f}% " + "({}/{})".format(*_counts(v)),
