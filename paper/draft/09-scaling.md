@@ -37,6 +37,7 @@ and one machine for grading.
   added. Cost and gain do not grow at the same pace (Figure @scaling@): the days rise in step with the number of
   families, but the limit falls much more slowly.
 - **Leaks.** In every family, the file with the hidden probes carries a marker string. We searched the conversation
-  after each of {{leaks.conversations}} turns for it, those of the script included, and found it in {{leaks.found}}.
-  (The expected values are in another file without a marker, which never enters a container.) The same strings can show
-  later whether a model has learned from the repository. A larger suite should keep a part of its families unpublished.
+  after each of {{leaks.conversations}} turns for it, those of the script and of all families included, and found it in
+  {{leaks.found}}. (The expected values are in another file without a marker, which never enters a container.) The same
+  strings can show later whether a model has learned from the repository. A larger suite should keep a part of its
+  families unpublished.

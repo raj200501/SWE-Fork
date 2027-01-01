@@ -189,11 +189,12 @@ with 10,446 in DataClaw. Precision and misses have Wilson intervals. How the oth
 - Passing all gates means having the parts. Nobody checked whether code, tests and surroundings can be restored.
 - The three readers are the same kind of AI agent and may share mistakes that agreement cannot reveal.
 - **A recount found errors in our code.** An AI agent counted everything again from the public data and the words of
-  this page, before it saw the code. Five small things were wrong. Some comments were lost or ran into the next one,
-  because the platform had lost the tag that ends them. The lists missed one text of a button and two texts of
-  programs. Five stored prompts counted as typed, because they came a millisecond after their command. And lines in
-  which git names the repository while it fetches or pushes did not count. We corrected this. In AgentLogs all counts
-  changed by less than 2%. In DataClaw 32 more sessions show a repository, and 2 instead of 1 now pass all gates.
+  this page, before it saw the code ([`recount/traces.py`](../recount/traces.py)). Five small things were wrong. Some
+  comments were lost or ran into the next one, because the platform had lost the tag that ends them. The lists missed
+  one text of a button and two texts of programs. Five stored prompts counted as typed, because they came a
+  millisecond after their command. And lines in which git names the repository while it fetches or pushes did not
+  count. We corrected this. In AgentLogs all counts changed by less than 2%. In DataClaw 32 more sessions show a
+  repository, and 2 instead of 1 now pass all gates.
 - **Part of the audit was judged later.** The groups from which it is drawn had changed as well, so we drew it again in
   the same way. 228 of the 350 items stayed the same and kept their answers. The other 122 were judged by three new
   readers, who also got 28 of the first ones without being told. On 25 of these 28 they came to the same answer as the

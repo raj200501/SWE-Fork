@@ -6,7 +6,7 @@
 scripts/bootstrap.sh                                   # environment, git hooks, Docker images
 .venv/bin/pytest -n 3 tests/unit                       # seconds, no Docker
 .venv/bin/pytest tests/docker                          # minutes, real containers
-.venv/bin/ruff check src tests examples scripts
+.venv/bin/ruff check src tests examples scripts recount
 .venv/bin/swefork validate <family>                    # gates E1-E8; --isolated --write for reported runs
 .venv/bin/swefork controls <family>                    # scripted agents with known flaws
 .venv/bin/swefork mutation <family>                    # how many small changes of the reference the checks notice
@@ -17,6 +17,7 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json   # the same with the code of the frozen plan
 .venv/bin/swefork paper                                # figures, tables, numbers, report.tex and report.pdf
 .venv/bin/swefork verify-claims                        # must print "0 problems"
+python3 recount/check.py                               # the same numbers, counted again by programs of others
 ```
 
 ## Rules
@@ -33,6 +34,8 @@ scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json   # the same with
   `41.7%<!--name-->`, which `paper/claims.spec.json` connects to a result file. Tables between `begin table` and `end`
   are generated, and so are quotes from runs (`begin quote`, described in `paper/quotes.json`). `report.tex`,
   `report.pdf` and `claims.json` come from `swefork paper`.
+- **`recount/` shares no code with the analysis.** If a number of the paper gets another meaning, change it there as well,
+  from the words of the paper and not by copying.
 - **A started experiment is frozen.** Its file, its families and the code must be committed first. Start it with
   `scripts/collect.sh <matrix>`, which works in a checkout of its own under `var/checkouts`.
 - **Hidden material stays on the host.** Nothing from `hidden/` may enter an agent's container, and from `reference/`

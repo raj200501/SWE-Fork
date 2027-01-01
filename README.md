@@ -166,6 +166,14 @@ somebody can read it:
 .venv/bin/swefork verify-claims --to-read
 ```
 
+AI agents that had no part in the analysis wrote programs of their own, which count these numbers again from the raw
+records. They need nothing but Python. [`recount/README.md`](recount/README.md) says how this was done and which mistakes
+it found.
+
+```bash
+python3 recount/check.py
+```
+
 How every file in `results/` was made is written in [`results/README.md`](results/README.md).
 
 Some of the analysis code is newer than the frozen plan. So the paper also gives the main result of the code as it was
@@ -187,6 +195,7 @@ scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json
 | `src/swefork/validate.py`, `controls.py`, `mutation.py` | what every task has to pass: eight gates, scripted agents with known flaws, and a count of the small mistakes that the checks notice |
 | `src/swefork/runner/` | frozen experiments, job queue, quota-aware collection |
 | `src/swefork/analysis/`, `paper/` | statistics, tables, figures and the claim checker |
+| `recount/` | other programs that count the numbers of the paper again, and what they found |
 | `src/swefork/traces/` | the study of public conversations; [what it found](docs/TRACE_FUNNEL.md) |
 | `src/swefork/harbor/` | export of tasks to Harbor; [what is different there](docs/HARBOR.md) |
 | `src/swefork/play.py`, `examples/` | playing tasks with [an agent of your own](docs/OWN_AGENT.md) |
