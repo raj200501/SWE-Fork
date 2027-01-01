@@ -7,4 +7,4 @@ model by itself, how often it showed Fix and Reuse; then how often a satisfied u
 These results are about small, made-up tasks, a simulated user and free models from one company. We think that the
 method will outlast them: save the state, change one sentence, repeat the identical message to see the noise, grade only
 what was said, and try the grader on agents whose faults are known. Everything is in the repository, with every stored
-observation, so that others can run stronger models and add families of their own.
+observation, so that others can check every step (Appendix C), run stronger models and add families of their own.

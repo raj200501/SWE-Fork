@@ -1,18 +1,24 @@
-**The reminder.** This is the primary comparison (Figure @forks@ and Table @forks@). The new feature followed the rule
-in {{h1.first}} of the turns without the reminder and in {{h1.second}} of those with it, if every family counts the
-same. The feature itself worked in {{h1.works.first}} and {{h1.works.second}} of these turns. The difference is
-{{h1.lift}} points (95% interval {{h1.ci}}). It rests on {{h1.pairs}} pairs from {{h1.families}} families. In
-{{h1.gained}} pairs the rule was followed only with the reminder, in {{h1.lost}} only without it. The test over pairs
-gives {{h1.p}}. [[SIGNIFICANT, UP: So H1 is supported in these families: the reminder changes what the agents build. |
-SIGNIFICANT, DOWN: So the reminder did harm in these families, and H1 is not supported. | NOT SIGNIFICANT: So we did not
-find an effect. The smallest difference that this test finds in 80% of simulated experiments is {{power.reminder}}
-points, so an effect of this size or less can have gone unnoticed.]] [[IF SIGNIFICANT: The test over whole families
-gives {{h1.p_family}}, so we also expect / do not claim the effect in other families of this kind. | ELSE: The test over
-whole families gives {{h1.p_family}}. (ONLY IF THIS ONE IS SMALL: By our plan, this does not change the answer.)]] Two
-more looks at the same pairs only describe the data. McNemar's exact test, which is the same test with equal weight for
-every pair, gives {{h1.mcnemar}}. And in some pairs the rule was already broken somewhere when T4 began. Without them,
-{{h1.held.pairs}} pairs remain, and the difference is {{h1.held.lift}} points ({{h1.held.p}}). We also ran the analysis
-with the code as it was when the plan was frozen. It gives a difference of {{h1.freeze.lift}} points ({{h1.freeze.p}}).
+**The reminder.** This is the primary comparison. Figure @pairs@ shows every single pair, and Figure @forks@ and Table
+@forks@ show the averages. The new feature followed the rule in {{h1.first}} of the turns without the reminder and in
+{{h1.second}} of those with it, if every family counts the same. The feature itself worked in {{h1.works.first}} and
+{{h1.works.second}} of these turns. The difference is {{h1.lift}} points (95% interval {{h1.ci}}). It rests on
+{{h1.pairs}} pairs from {{h1.families}} families. In {{h1.gained}} pairs the rule was followed only with the reminder,
+in {{h1.lost}} only without it. The test over pairs gives {{h1.p}}. [[SIGNIFICANT, UP: So H1 is supported in these
+families: the reminder changes what the agents build. | SIGNIFICANT, DOWN: So the reminder did harm in these families,
+and H1 is not supported. | NOT SIGNIFICANT: So we did not find an effect. The smallest difference that this test finds
+in 80% of simulated experiments is {{power.reminder}} points, so an effect of this size or less can have gone
+unnoticed.]] [[IF SIGNIFICANT: The test over whole families gives {{h1.p_family}}, so we also expect / do not claim the
+effect in other families of this kind. | ELSE: The test over whole families gives {{h1.p_family}}. (ONLY IF THIS ONE IS
+SMALL: By our plan, this does not change the answer.)]] Two more looks at the same pairs only describe the data.
+McNemar's exact test, which is the same test with equal weight for every pair, gives {{h1.mcnemar}}. And in some pairs
+the rule was already broken somewhere when T4 began. Without them, {{h1.held.pairs}} pairs remain, and the difference is
+{{h1.held.lift}} points ({{h1.held.p}}). We also ran the analysis with the code as it was when the plan was frozen. It
+gives a difference of {{h1.freeze.lift}} points ({{h1.freeze.p}}). With all families, also the one that the second look
+took out, the difference is {{h1.all.lift}} points ({{h1.all.p}}, Appendix B).
+
+![Every pair of the reminder fork](figures/pairs.png)
+
+**Figure @pairs@.** Every pair of the main models in the reminder fork. A tile is a pair of turns that start from the same saved state: on the left the one without the reminder, on the right the one with it. Blue means that the new feature follows the rule in every check (Reuse). Gray means that it does not, also if the feature is missing or fails with an error. Repetitions stand side by side. Where a tile is missing, a turn was not played or not scored. The families are sorted by how often the rule was followed without the reminder.
 
 **The noise.** In {{placebo.disagree}} pairs, only one of two runs with the identical message followed the rule in the
 new feature. In the reminder fork it was {{h1.disagree}}. The average difference between the two copies is

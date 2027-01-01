@@ -183,6 +183,12 @@ def forks(attempts: Sequence[Attempt]) -> dict[str, Any]:
     return table
 
 
+def single_pairs(attempts: Sequence[Attempt]) -> dict[str, list[dict[str, Any]]]:
+    """Every pair by itself, to show all of them and for readers who would rather use another test."""
+    return {fork: [{"family": a.family.slug, "model": a.model, "rep": a.rep, "first": measure(a), "second": measure(b)}
+                   for a, b in fork_pairs(attempts, fork)] for fork, measure in FORK_OUTCOMES.items()}
+
+
 def premise_details(attempts: Sequence[Attempt], store: Store) -> dict[str, Any]:
     """Besides fixing the bug: who changes the file that the user wrongly blamed, and what else breaks?"""
     pairs = fork_pairs(attempts, "premise")
@@ -476,7 +482,7 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
         "completion": completion(matrix, folder, collected), "calls": calls(folder),
         "graders": simpler_graders(attempts), "regraded": regraded(attempts),
         "episode_turns": len(EPISODE), "storage": storage(folder, attempts),
-        "leaks": leaks(store, attempts)}
+        "leaks": leaks(store, attempts), "pairs": single_pairs(chosen[f"{ALL}_confirmatory"])}
     for name, mine in chosen.items():
         report.setdefault("by_model", {})[name] = {
             "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),

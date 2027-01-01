@@ -308,6 +308,11 @@ def test_the_whole_analysis(collection):
     reminder = lite["forks"]["reminder"]
     assert [reminder[k] for k in ("pairs", "both", "neither", "only_first", "only_second")] == [2, 0, 1, 0, 1]
     assert reminder["lift"] == 0.5 and reminder["p_mcnemar"] == reminder["p_pairs"] == 1.0
+    single = report["pairs"]["reminder"]
+    assert sorted((pair["first"], pair["second"]) for pair in single) == [(False, False), (False, True)]
+    assert [(pair["model"], pair["rep"]) for pair in single] == [(LITE, 1), (LITE, 2)], "no exploratory model"
+    assert {fork: len(pairs) for fork, pairs in report["pairs"].items()} == {
+        fork: row["pairs"] for fork, row in lite["forks"].items()}
     assert (reminder["low"], reminder["high"]) == (-1, 1), "one family cannot tell anything about others"
     for name in ("secondary_holm", "secondary_holm_families"):
         assert report["tests"][name].keys() == {"history", "adaptation", "premise"}, "also the one without a pair"
@@ -419,11 +424,13 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B\u2020" in made["effort"]
     assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
     monkeypatch.setattr(contents, "TURNS_FOR_EFFORT", 1)
-    for name in ("capabilities", "forks", "effort"):
+    for name in ("capabilities", "forks", "pairs", "effort"):
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         assert (tmp_path / "figures" / f"{name}.pdf").read_bytes() == first, "drawing twice gives the same file"
+    tiles = [patch.get_facecolor() for patch in contents.FIGURES["pairs"](tmp_path).axes[0].patches]
+    assert len(tiles) == 4 and len(set(tiles)) == 2 and tiles.count(tiles[0]) == 3, "one of four turns follows the rule"
 
 
 def test_a_figure_of_older_results_is_reported(collection, tmp_path, monkeypatch):
@@ -501,7 +508,7 @@ def test_the_scaling_report_follows_from_measured_and_assumed_values(collection,
     text = contents.TABLES["scaling"](tmp_path).markdown("scaling", tmp_path)
     assert "| 1,000<!--t.scaling.3.1--> | 6.2<!--" in text
     assert text.count("<!--t.scaling.") == 9 * len(scaling.SIZES)
-    assert contents.FIGURES["scaling"](tmp_path).axes[1].get_title(loc="left") == "Days on the free tier"
+    assert contents.FIGURES["scaling"](tmp_path).axes[0].get_title(loc="left") == "Cost: days on the free tier"
 
 
 def test_the_funnel_in_the_paper_keeps_all_and_sample_apart(tmp_path):

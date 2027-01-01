@@ -9,6 +9,8 @@ wrong, [[in {{look.unfair}} that the check was unfair, in {{look.misleading}} th
 {{look.unsure}} they were unsure]]. The judges also looked at {{look.objections}} objections of the simulated user to
 work without a failed check [[...]]. Of {{look.accepted}} submissions in which no check had failed, {{look.right}} were
 right for the judges as well. {{look.other}} had another fault that our checks do not look for, and {{look.broken}}
-broke the rule. [[So no family is left out. | So {{look.left_out}} families are left out: …. All numbers below are
-without them, except in Table @completion@ and Table @service@, which count everything that was played. With all
-families, …]]
+broke the rule. So {{look.left_out}} family is left out for all models: `jsonl_pipeline`. Its rule wants every rejected
+record to be noted with the number of its line. After a cell with a line break, one submission noted the wrong line, and
+no check noticed. [[MORE FAMILIES, IF ANY, EACH WITH ITS REASON.]] All numbers below are without this family, except in
+Table @completion@ and Table @service@, which count everything that was played. Appendix B shows the comparisons with
+all families.

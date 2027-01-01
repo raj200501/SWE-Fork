@@ -89,3 +89,13 @@ one probe reports, for example by returning a wrong value on purpose. It can als
 But it cannot change what they report, and the list of right values is not there. Another limit concerns behavior that
 an exception has replaced. Its checks have to fail, so if such a probe crashes or runs out of time, the old behavior
 counts as gone. In the experiment, this was so in {{silent.gone}} turns in which the old behavior counted as gone.
+
+### 4.4 Other Agents and Other Programs
+
+An agent is a small class with two methods: one describes its settings, the other one answers. So everybody can play the
+tasks with a model of their own, in the same containers, with the same user and the same checks. The tasks can also be
+exported to the format of [Harbor](#ref-harbor_packages), a program that runs finished coding products. Some things are
+different there. Every path through the tree is played from the start, so two branches no longer share one past. The
+user only sends the prepared messages. And the list of expected values lies in the container of the verifier, where the
+submitted code runs as a user who cannot read it. Our repository lists all differences. No result in this paper comes
+from there.

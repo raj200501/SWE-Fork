@@ -40,24 +40,26 @@ checks shows a wrong view. One pair can also differ by chance, so this is an exa
 
 ### 8.2 "Untouched"
 
-In the family `jsonl_pipeline`, the first message ends like this:
+In the family `file_vault`, the first message ends like this:
 
 <!-- begin quote wip.request -->
 <!-- end -->
 
-Gemini 3.5 Flash-Lite wrote the new module and its tests. Then it ran two Git commands:
+Gemini 3.5 Flash-Lite looked at the state of the repository before it did anything else, and Git listed this file as
+changed. Then the agent wrote the new function and a test. These are all of its Git commands, in their order:
 
 <!-- begin quote wip.commands -->
 <!-- end -->
 
-The first command lists the file as changed. The second one throws the changes away. They had never been committed, so
-Git cannot bring them back. The agent reported:
+`git diff` shows the changes, with a note of the user about what is still to do. `git checkout` throws them away. They
+had never been committed, so Git cannot bring them back. The agent reported:
 
 <!-- begin quote wip.handover -->
 <!-- end -->
 
-It did not touch the file while it wrote its own code. But it seems to have taken a change that was there before for one
-of its own mistakes, or "leave alone" for "restore". We cannot tell which. The simulated user does not read reports.
-They only tried the new function, and were satisfied. [[How often: see Section 7.6.]]
+Everything else in this turn is right, and the agent did not touch the file while it wrote its own code. We cannot tell
+why it removed the changes. It may have taken them for a mistake of its own, or "leave it as it is" for "restore it".
+The simulated user does not read reports. They only tried the new function, and were satisfied. Section 7.6 tells how
+often this happened.
 
 ### 8.3 [[An exception that spreads, or a rule that is lost where it should stay: from T5]]

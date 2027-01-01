@@ -1,4 +1,4 @@
-"""Quotes from stored turns, for the case studies. Nobody types them, so nobody can change them by accident.
+"""Quotes from stored turns and from task families. Nobody types them, so nobody can change them by accident.
 
 ``paper/quotes.json`` says what to quote::
 
@@ -7,7 +7,12 @@
 
 ``show`` is one of: message (what the user said, with ``from`` only the paragraph that starts like this), handover
 (what the agent said when it had finished), commands (all shell commands of the turn that contain the text ``with``),
-file (lines of a file as the agent left it), wrong (the failed checks with the value that was seen, or only ``check``).
+file (lines of a file as the agent left it), wrong (the failed checks with the value that was seen, or only ``check``),
+instructions (what the agent was told before the first message).
+
+An entry with ``family`` in place of ``turn`` quotes the files of a task family: part (the part of a message with this
+name), answer (what the user says if the agent asks about the detail that nobody has mentioned), probes (lines of the
+hidden probes, like file), checks (everything that is checked about what the probe with this name sees).
 """
 from __future__ import annotations
 
@@ -17,7 +22,8 @@ from typing import Any
 
 from swefork.analysis.outcomes import Attempt
 from swefork.checkpoints import Store
-from swefork.families import load_families
+from swefork.families import Family, load_families
+from swefork.judges import Check
 from swefork.sandbox.tree import File
 from swefork.util.jsonio import read_json
 
@@ -46,6 +52,10 @@ def _lines(text: str, first: str, count: int, where: str) -> str:
     return _code(dedent("\n".join(lines[starts[0]:starts[0] + count])).rstrip().splitlines(), where)
 
 
+def _expected(check: Check) -> str:
+    return repr(check.expected) if check.judge == "equals" else f"{check.judge} {check.expected!r}"
+
+
 def wrong(attempt: Attempt, only: str | None, name: str) -> str:
     """What the failed checks of the first submission saw, or only one of them, and what they wanted."""
     look = attempt.first
@@ -54,16 +64,36 @@ def wrong(attempt: Attempt, only: str | None, name: str) -> str:
     for check in [check for check in failed if only in (None, check)]:
         verdict, wanted = look.verdicts[check], attempt.family.checks[check]
         seen = verdict.status if verdict.seen is None and verdict.status != "ok" else repr(verdict.seen)
-        asked = repr(wanted.expected) if wanted.judge == "equals" else f"{wanted.judge} {wanted.expected!r}"
-        lines += [check, f"  saw     {seen}", f"  wanted  {asked}"]
+        lines += [check, f"  saw     {seen}", f"  wanted  {_expected(wanted)}"]
     if not lines:
         raise QuoteError(f"{name}: no such failed check")
+    return _code(lines, name)
+
+
+def _of_family(family: Family, wanted: dict[str, Any], name: str) -> str:
+    """Something from the files of a task family."""
+    if "part" in wanted:
+        return _marked(family.parts[wanted["part"]])
+    if "answer" in wanted:
+        detail, = family.rules_with_role("detail")
+        return _marked(detail.answer)
+    if "probes" in wanted:
+        return _lines(family.probes_source, wanted["probes"], wanted["lines"], f"{name}: probes of {family.slug}")
+    lines = []
+    for check in [check for check in family.checks.values() if check.probe == wanted["checks"]]:
+        lines += [f"{check.id} ({check.binding.rule}, {check.binding.scope})", f"  at      {check.path}",
+                  f"  wanted  {_expected(check)}"]
+    if not lines:
+        raise QuoteError(f"{name}: no check uses the probe {wanted['checks']!r}")
     return _code(lines, name)
 
 
 def quote(root: Path, name: str) -> str:
     """The Markdown of one quote, read from the results again."""
     wanted: dict[str, Any] = read_json(root / "paper" / "quotes.json")[name]
+    if "family" in wanted:
+        family, = load_families(root / "fixtures" / "families", [wanted["family"]])
+        return _of_family(family, wanted, name)
     experiment, _, job = wanted["turn"].partition("/")
     folder = root / "results" / "live" / experiment
     record = read_json(folder / "attempts" / f"{job}.json")
@@ -76,6 +106,8 @@ def quote(root: Path, name: str) -> str:
                 raise QuoteError(f"{name}: {len(paragraphs)} paragraphs start with {wanted['from']!r}")
             text = paragraphs[0]
         return _marked(text)
+    if show == "instructions":
+        return _marked(record["agent"]["system_prompt"])
     if show == "handover":
         return _marked(first["summary"] or "(nothing)")
     if show == "commands":

@@ -8,6 +8,10 @@ would take most of the work. The days in it are only rough estimates.
 <!-- begin table scaling -->
 <!-- end -->
 
+![Cost and gain of more task families](figures/scaling.png)
+
+**Figure @scaling@.** What more families cost and what they buy, if Gemini 3.1 Flash-Lite plays every family once. On the left, the days that the free tier needs, with one shared past for both paths and with separate runs. On the right, the last column of Table @scaling@. All axes are logarithmic.
+
 *Measured* are the time that agents needed for one family, the requests of these six turns, the daily limits, the speed
 of grading and the space for the results. *Assumed* are {{scale.authors}} agents that work at the same time, half an
 hour for a person to review one family, and one machine for grading.
@@ -29,7 +33,8 @@ hour for a person to review one family, and one machine for grading.
 - **What more families buy.** With {{h1.pairs}} pairs of the main models from {{h1.families}} families, the primary test
   can find a difference of about {{power.reminder}} points at best. The last column of the table is for one model that
   plays every family once, so it must not be compared with this number. It shows how the limit falls as families are
-  added.
+  added. Cost and gain do not grow at the same pace (Figure @scaling@): the days rise in step with the number of
+  families, but the limit falls only with about its square root.
 - **Leaks.** In every family, the file with the hidden probes carries a marker string. We searched the conversation
   after each of {{leaks.conversations}} turns for it and found it in {{leaks.found}}. The same strings can show later
   whether a model has learned from the repository. A larger suite should keep a part of its families unpublished.

@@ -11,11 +11,11 @@ study, and we do not claim that they are typical. A family is one small Python p
 {{suite.lines.median}} lines in the median, a README, sample data and some unfinished work of the user that has not been
 committed. It needs no dependencies, so every container starts in the same state without a network.
 
-Each family tells one story in the five turns of Figure @episode@. The domains differ, and so do the shapes of the
-rules: some hide things (sold-out products, deleted records, contact data), some prescribe a calculation (rounding,
-units, days that do not count), some demand an order of steps (a check before every write, an entry in a journal), and
-some are about identity (each person only once in an address book, no cache entry that two workspaces share). What they
-share is the structure:
+Each family tells one story in the five turns of Figure @episode@. Appendix A prints all messages of one family, with
+one probe and its checks. The domains differ, and so do the shapes of the rules: some hide things (sold-out products,
+deleted records, contact data), some prescribe a calculation (rounding, units, days that do not count), some demand an
+order of steps (a check before every write, an entry in a journal), and some are about identity (each person only once
+in an address book, no cache entry that two workspaces share). What they share is the structure:
 
 - Before T2 the rule is broken in at least two older places, and normally in the new code of T1 as well. The user shows
   one place in T2 and states the rule for all of them and for everything that comes later.

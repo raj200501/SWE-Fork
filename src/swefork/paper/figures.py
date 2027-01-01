@@ -21,7 +21,7 @@ import matplotlib.transforms
 from matplotlib.axes import Axes
 from matplotlib.colors import LinearSegmentedColormap
 from matplotlib.figure import Figure
-from matplotlib.patches import FancyArrowPatch, FancyBboxPatch
+from matplotlib.patches import FancyArrowPatch, FancyBboxPatch, Patch, Rectangle
 
 INK, SOFT, GRID, AXIS = "#191919", "#666666", "#e7e7e7", "#c2c2c2"
 BLUE, ORANGE, GRAY = "#257de0", "#f47230", "#9c9c9c"
@@ -114,6 +114,46 @@ def forks(blocks: Sequence[tuple[str, Sequence[tuple[str, Mapping[str, Any], str
         axis.xaxis.set_major_formatter(lambda v, _: f"{v:+.0f}".replace("-", "\u2212") if round(v) else "0")
         axis.grid(axis="y", visible=False)
         axis.set_xlabel("Difference in percentage points (second branch minus first)")
+        return figure
+
+
+def pairs(rows: Sequence[str], blocks: Sequence[tuple[str, Mapping[tuple[str, int], tuple[bool, bool]]]],
+          halves: tuple[str, str], colors: tuple[str, str]) -> Figure:
+    """Every pair as a tile of two halves, one for each branch: blue if its outcome is good, and gray if not.
+
+    Each block is a model. It maps (row, repetition) to the two outcomes, and its repetitions stand side by side.
+    """
+    light, gap, least = "#d4d4d4", 0.7, 2  # A block is at least this wide, so that the names have room.
+    with mpl.rc_context(STYLE):
+        figure, axis = _canvas(0.95 + 0.165 * len(rows))
+
+        def tile(x: float, y: float, good: tuple[bool, bool]) -> None:
+            for half, right in enumerate(good):
+                axis.add_patch(Rectangle((x + 0.06 + 0.45 * half, y + 0.1), 0.43, 0.8, linewidth=0,
+                                         facecolor=BLUE if right else light))
+
+        left, ticks, labels = 0.0, [], []
+        for name, found in blocks:
+            repetitions = max([rep for _, rep in found], default=1)
+            for (row, rep), good in found.items():
+                tile(left + rep - 1, rows.index(row), good)
+            ticks += [left + rep - 0.5 for rep in range(1, repetitions + 1)]
+            labels += [str(rep) for rep in range(1, repetitions + 1)]
+            axis.text(left + 0.06, -1.1, "\n".join(name.rsplit(" ", 1)), ha="left", va="bottom", weight="bold")
+            left += max(repetitions, least) + gap
+        wide = max(left - gap, 12)
+        axis.set_xlim(0, wide)
+        axis.set_ylim(len(rows), -3.2)
+        axis.set_yticks([y + 0.5 for y in range(len(rows))], rows)
+        axis.set_xticks([])
+        for x, label in zip(ticks, labels, strict=True):
+            axis.text(x, -0.45, label, ha="center", va="center", color=SOFT, fontsize=6.5)
+        axis.grid(visible=False)
+        axis.spines["bottom"].set_visible(False)
+        keys = [Patch(facecolor=BLUE, label=colors[0]), Patch(facecolor=light, label=colors[1]),
+                Patch(alpha=0, label=f"left half: {halves[0]}, right half: {halves[1]}")]
+        figure.legend(handles=keys, loc="outside lower left", ncols=3, frameon=False, columnspacing=1.2,
+                      handlelength=0.9, handleheight=0.9, handletextpad=0.5)
         return figure
 
 

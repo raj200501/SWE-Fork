@@ -20,6 +20,7 @@ from swefork.util.jsonio import read_json, write_json
 
 ANALYSIS = "results/analysis"
 LIVE, SUITE, CONTROLS, SCALING = (f"{ANALYSIS}/{name}.json" for name in ("pilot-v1", "suite", "controls", "scaling"))
+ALL_FAMILIES = f"{ANALYSIS}/pilot-v1.all-families.json"  # Also the families that the second look took out.
 AGENTLOGS, DATACLAW, AUDIT = (f"results/traces/{name}.json" for name in ("agentlogs", "dataclaw", "audit"))
 RELATED = "paper/related_work.json"  # What other papers say, with the pages.
 NOTHING = "\u2013"
@@ -82,8 +83,8 @@ SIGNS = {"correction": "corrects the agent", "standing_rule": "states a standing
          "scoped_exception": "makes an exception", "revision": "changes an earlier wish"}
 TURNS_FOR_EFFORT = 20  # Below this, a point in the effort figure would mostly show chance.
 
-DRAWN_FROM = {"graders": CONTROLS, "capabilities": LIVE, "forks": LIVE, "funnel": AGENTLOGS, "effort": LIVE,
-              "scaling": SCALING}  # The other figures explain the design and show no results.
+DRAWN_FROM = {"graders": CONTROLS, "capabilities": LIVE, "forks": LIVE, "pairs": LIVE, "funnel": AGENTLOGS,
+              "effort": LIVE, "scaling": SCALING}  # The other figures explain the design and show no results.
 
 
 def _rows(report: Mapping[str, Any]) -> list[tuple[str, str, str]]:
@@ -148,18 +149,18 @@ def _failures(root: Path) -> Table:
                  rows)
 
 
-def _forks(root: Path) -> Table:
-    report = read_json(root / LIVE)
+def _forks(root: Path, file: str = LIVE) -> Table:
+    report = read_json(root / file)
     rows: list[list[Cell]] = []
     for fork, title in FORKS.items():
         rows.append([f"**{title}**", *[""] * 7])
         for key, name, _ in _rows(report):
             at = f"by_model/{key}/forks/{fork}"
             if report["by_model"][key]["forks"][fork]["pairs"]:
-                rows.append([name, Claim(LIVE, at, "pairs"), Claim(LIVE, f"{at}/mean_first", "percent"),
-                             Claim(LIVE, f"{at}/mean_second", "percent"), Claim(LIVE, at, "points_ci"),
-                             Claim(LIVE, at, "gained_lost"), Claim(LIVE, f"{at}/p_pairs", "p_value"),
-                             Claim(LIVE, f"{at}/p_family", "p_value")])
+                rows.append([name, Claim(file, at, "pairs"), Claim(file, f"{at}/mean_first", "percent"),
+                             Claim(file, f"{at}/mean_second", "percent"), Claim(file, at, "points_ci"),
+                             Claim(file, at, "gained_lost"), Claim(file, f"{at}/p_pairs", "p_value"),
+                             Claim(file, f"{at}/p_family", "p_value")])
     return Table(["Models", "Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost",
                   "p (pairs)", "p (families)"], "lrrrrrrr", rows)
 
@@ -289,6 +290,7 @@ def _scaling(root: Path) -> Table:
 TABLES: dict[str, Callable[[Path], Table]] = {
     "related": _related, "suite": _suite, "policies": _policies, "graders": _graders,
     "capabilities": _capabilities, "turns": _turns, "failures": _failures, "forks": _forks,
+    "forks_all": lambda root: _forks(root, ALL_FAMILIES),
     "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "prevalence": _prevalence,
     "scaling": _scaling}
 
@@ -351,6 +353,23 @@ def _fork_figure(root: Path) -> Figure:
                        for fork, title in FORKS.items()])
 
 
+def _pair_figure(root: Path) -> Figure:
+    """Every pair of the primary comparison. Above stand the families in which the rule was followed most often."""
+    report = read_json(root / LIVE)
+    pairs = report["pairs"]["reminder"]
+
+    def place(family: str) -> tuple[float, float, str]:
+        mine = [pair for pair in pairs if pair["family"] == family]
+        first, second = (sum(pair[branch] for pair in mine) / len(mine) for branch in ("first", "second"))
+        return -first, -second, family
+
+    return draw.pairs(
+        sorted({pair["family"] for pair in pairs}, key=place),
+        [(MODELS[model], {(pair["family"], pair["rep"]): (pair["first"], pair["second"])
+                          for pair in pairs if pair["model"] == model}) for model in report["groups"]["confirmatory"]],
+        halves=("without the reminder", "with the reminder"), colors=("follows the rule", "does not"))
+
+
 def _metadata_gates(root: Path) -> list[dict[str, Any]]:
     return read_json(root / AGENTLOGS)["metadata_funnel"]["gates_in_order"]
 
@@ -387,6 +406,7 @@ def _effort_figure(root: Path) -> Figure:
 
 
 def _scaling_figure(root: Path) -> Figure:
+    """What more families cost, and what they buy."""
     report = read_json(root / SCALING)
     sizes = sorted((int(size), row) for size, row in report["projected"].items())
     first, *_ = report["measured"]["models"]
@@ -395,11 +415,11 @@ def _scaling_figure(root: Path) -> Figure:
         return [(size, value(row)) for size, row in sizes]
 
     return draw.scaling([
-        ("Days to write the families", [("", line(lambda row: row["writing_days"]), True)]),
-        ("Days on the free tier", [
+        ("Cost: days on the free tier", [
             ("shared past", line(lambda row: row["models"][first]["free_tier_days"]), True),
             ("separate runs", line(lambda row: row["models"][first]["free_tier_days_without_sharing"]), False)]),
-        ("Hours to grade one model", [("", line(lambda row: row["grading_hours_per_model"]), True)])])
+        ("Gain: smallest detectable difference, in points",
+         [("", line(lambda row: 100 * row["detectable_lift"]), True)])])
 
 
 def _grader_figure(root: Path) -> Figure:
@@ -408,8 +428,8 @@ def _grader_figure(root: Path) -> Figure:
 
 FIGURES: dict[str, Callable[[Path], Figure]] = {
     "episode": _episode_figure, "architecture": lambda root: draw.architecture(), "graders": _grader_figure,
-    "capabilities": _capability_figure, "forks": _fork_figure, "funnel": _funnel_figure, "effort": _effort_figure,
-    "scaling": _scaling_figure}
+    "capabilities": _capability_figure, "forks": _fork_figure, "pairs": _pair_figure, "funnel": _funnel_figure,
+    "effort": _effort_figure, "scaling": _scaling_figure}
 
 
 def _source_versions(root: Path) -> dict[str, str]:

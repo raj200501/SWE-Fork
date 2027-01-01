@@ -10,6 +10,7 @@ from types import SimpleNamespace
 import pytest
 
 from swefork.checkpoints import Store
+from swefork.families import load_families
 from swefork.judges import Verdict
 from swefork.paper import build
 from swefork.paper.claims import Claim
@@ -210,6 +211,42 @@ def test_a_changed_quote_is_found_and_its_numbers_need_no_claim(root, stored_tur
     report.write_text(good)
     stored_turn.write_text(stored_turn.read_text().replace("20 lines", "50 lines"))
     assert "out of date" in "\n".join(problems_in_paper(root, TABLES))
+
+
+def test_quotes_from_a_task_family(root):
+    (root / "fixtures").symlink_to(PAPER.parent / "fixtures")
+    family, = load_families(root / "fixtures" / "families", ["helpdesk_portal"])
+    probe = "digest_notes"
+    (root / "paper" / "quotes.json").write_text(json.dumps({name: {"family": family.slug} | show for name, show in {
+        "rule": {"part": "t2_rule"}, "asked": {"answer": True}, "probe": {"probes": "PROBES = {", "lines": 1},
+        "checks": {"checks": probe}, "typo": {"checks": "typo"}}.items()}))
+    assert quote(root, "rule") == f"> {family.parts['t2_rule']}\n"
+    assert quote(root, "asked") == f"> {family.rules_with_role('detail')[0].answer}\n"
+    assert quote(root, "probe") == "```\nPROBES = {\n```\n"
+    shown = quote(root, "checks")
+    for check in family.checks.values():
+        assert (f"{check.id} ({check.binding.rule}, {check.binding.scope})\n" in shown) == (check.probe == probe)
+    with pytest.raises(QuoteError, match="no check uses the probe 'typo'"):
+        quote(root, "typo")
+
+
+@needs_pandoc
+def test_sections_after_the_references_are_an_appendix(root, monkeypatch):
+    monkeypatch.setattr(build, "pdf", lambda paper: [])
+    report, good = root / "paper" / "report.md", (root / "paper" / "report.md").read_text()
+    tex = (root / "paper" / "report.tex").read_text()
+    assert r"\bibliography{references}" in tex and r"\appendix" not in tex
+    report.write_text(good.replace("Section 2.", "Section 2 and Appendix A.") + "\n## Appendix A. Messages\n\nAll.\n")
+    write_paper(root, TABLES)
+    assert problems_in_paper(root, TABLES) == []
+    tex = (root / "paper" / "report.tex").read_text()
+    order = [tex.index(piece) for piece in (r"\section{End}", r"\bibliography{references}", r"\appendix",
+                                            r"\section{Messages}", "All.")]
+    assert order == sorted(order)
+    for old, new, complaint in [("and Appendix A", "", "never mentioned: ['A']"),
+                                ("and Appendix A", "and Appendix A or Appendix B", "never mentioned: ['B']"),
+                                ("## Appendix A", "## Appendix B", "appendices are named ['B']")]:
+        assert complaint in "\n".join(build.numbering_problems(report.read_text().replace(old, new)))
 
 
 def test_numbering():

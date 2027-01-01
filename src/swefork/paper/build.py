@@ -23,6 +23,10 @@ CITE = re.compile(r"\[((?:[^\[\]\n]|\n(?!\n))+)\]\(#ref-([\w-]+)\)")  # The word
 IMAGE = re.compile(r"^!\[[^\]]*\]\((?P<path>[^)\s]+)\)\n\n\*\*Figure \d+\.\*\* (?P<caption>.+)$", re.MULTILINE)
 TABLE = re.compile(r"^\*\*Table \d+\.\*\* (?P<caption>.+)\n\n(?P<table>(?:^\|.*\n)+)", re.MULTILINE)
 
+# LaTeX makes the list of references itself, and gives letters to the sections that follow it.
+WORKS = "```{=latex}\n\\bibliographystyle{plainnat}\n\\bibliography{references}\n```\n\n"
+APPENDIX = "```{=latex}\n\\appendix\n```\n\n"
+
 
 class PaperError(ValueError):
     """The text breaks a rule that the two output formats depend on."""
@@ -124,22 +128,27 @@ def numbering_problems(text: str) -> list[str]:
         problems.append(f"sections are numbered {sections}")
     if lost_sections := set(re.findall(r"\bSections? (\d+(?:\.\d+)?)", text)) - set(sections):
         problems.append(f"no such section: {sorted(lost_sections)}")
+    appendices = re.findall(r"^## Appendix ([A-Z])\. ", text, re.MULTILINE)
+    if appendices != [chr(ord("A") + n) for n in range(len(appendices))]:
+        problems.append(f"appendices are named {appendices}")
+    if odd := set(re.findall(r"(?<!## )\bAppendix ([A-Z])\b", text)) ^ set(appendices):
+        problems.append(f"appendices that do not exist or are never mentioned: {sorted(odd)}")
     if unlisted := set(re.findall(r"#ref-([\w-]+)", text)) - set(re.findall(r'id="ref-([\w-]+)"', text)):
         problems.append(f"not in the list of references: {sorted(unlisted)}")
     return problems
 
 
-def _section(text: str, title: str) -> tuple[str, str]:
+def _section(text: str, title: str, instead: str = "") -> tuple[str, str]:
     """Cut out one section. Returns its body and the text without it."""
     match = re.search(rf"^## {title}\n(.*?)(?=^## |\Z)", text, re.MULTILINE | re.DOTALL)
     if match is None:
         raise PaperError(f"no section {title!r}")
-    return match[1].strip(), text[:match.start()] + text[match.end():]
+    return match[1].strip(), text[:match.start()] + instead + text[match.end():]
 
 
 def for_pandoc(text: str) -> str:
-    """Our Markdown in the form that pandoc turns into the LaTeX we want."""
-    _, text = _section(text, "References")
+    """Our Markdown in the form that pandoc turns into the LaTeX we want. What follows the references is an appendix."""
+    _, text = _section(text, "References", WORKS + APPENDIX if "\n## Appendix A. " in text else WORKS)
     abstract, text = _section(text, "Abstract")
     title = re.search(r"\A# (.+)\n", text)
     if title is None:

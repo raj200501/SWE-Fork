@@ -2,7 +2,7 @@
 import re, sys
 from pathlib import Path
 here = Path(__file__).resolve().parent
-order = ["01-intro", "02-related", "03-problem", "04-architecture", "05-tasks", "06-setup", "07a-controls", "07b-live", "08-cases", "09-scaling", "10-limits", "99-references"]
+order = ["01-intro", "02-related", "03-problem", "04-architecture", "05-tasks", "06-setup", "07a-controls", "07b-live", "08-cases", "09-scaling", "10-limits", "99-references", "appendix"]
 text = "\n\n".join((here / f"{n}.md").read_text().strip() for n in order if (here / f"{n}.md").exists()) + "\n"
 text = text.replace("FUNNEL\n", (here / "05a-funnel.md").read_text().split("\n", 2)[2].strip() + "\n") if "\nFUNNEL\n" in text else text
 for name in ("ABSTRACT", "BLIND", "COLLECTED", "CAPABILITIES", "TURNS", "FORKS", "APPROVALS", "GRADERS", "FAILURES", "EFFORT", "SERVICE", "CONCLUSION"):

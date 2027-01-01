@@ -9,7 +9,7 @@ for name in sys.argv[1:]:
     out = []
     for block in re.split(r"\n{2,}", path.read_text().rstrip("\n")):
         first = block.lstrip()
-        if re.match(r"(\||!\[|#|\*\*(Table|Figure) @|<!--|\$\$|[A-Z]+$)", first):
+        if re.match(r"(\||!\[|#|\*\*(Table|Figure) @|<!--|```|\$\$|[A-Z]+$)", first):
             out.append(block)
             continue
         items = re.split(r"\n(?=(?:- |\d+\. ))", block)
