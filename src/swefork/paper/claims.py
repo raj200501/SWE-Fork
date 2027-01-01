@@ -96,6 +96,11 @@ def _document(path: Path) -> Any:
     return read_json(path)
 
 
+def forget_results() -> None:
+    """Read every result file again the next time it is needed."""
+    _document.cache_clear()
+
+
 def load_spec(path: Path) -> dict[str, Claim]:
     claims = {}
     for name, row in read_json(path).items():
@@ -128,8 +133,10 @@ def wrong_claims(text: str, claims: Mapping[str, str]) -> list[str]:
 _NO_RESULT = (
     re.compile(r"```.*?```", re.DOTALL),                         # Code blocks,
     re.compile(r"`[^`\n]*`"),                                    # code in a sentence,
+    re.compile(r"<!-- begin references -->.*?<!-- end -->", re.DOTALL),  # the generated list of references,
     re.compile(r"<[^>]*>"), re.compile(r"\]\([^)\s]*\)"),        # HTML, link targets,
     re.compile(r"^#+ .*$", re.MULTILINE),                        # headings,
+    re.compile(r"^ *\d+\. ", re.MULTILINE),                      # numbers of list items,
     re.compile(r"\b(?:Figure|Table|Section|Appendix)s? [A-Z]?\d+(?:\.\d+)*(?:(?:,| and| to) \d+(?:\.\d+)*)*"),
     re.compile(r"\b[THE]\d\b"),                                  # turns, hypotheses and gates,
     re.compile(r"\b(?:19|20)\d\d\b(?![.,]?\d|%)"),              # years.

@@ -74,7 +74,8 @@ def test_numbers_without_a_claim_are_found(text):
 @pytest.mark.parametrize("text", [
     "## 3.2 Design", "as Figure 3 and Tables 2 and 4 show", "`max=20`", "```\n1 2 3\n```", "from T1 to T3, and H1",
     "[paper](https://arxiv.org/abs/2606.30573) of 2026", '<img width="40">', "One rule in one place",
-    "Gemini 3.1 wrote"])
+    "Gemini 3.1 wrote", "1. first\n2. second",
+    "<!-- begin references -->\n1. Some 100 tasks (2026).\n<!-- end -->"])
 def test_what_is_not_a_result_is_left_alone(text):
     assert unbacked_numbers(text, CLAIMS, ["Gemini 3.1"]) == []
 
