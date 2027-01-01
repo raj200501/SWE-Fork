@@ -57,6 +57,10 @@ def test_only_the_families_asked_for_are_read(tmp_path):
 def test_any_change_gives_another_digest(tmp_path):
     target = copy_with(tmp_path, "family.json", lambda d: None)
     same = Family(target).digest
+    for cache in ("repo/.ruff_cache", "repo/helpdesk/__pycache__"):
+        (target / cache).mkdir()
+        (target / cache / "x.pyc").write_bytes(b"1")
+    assert Family(target).digest == same, "left behind by tools, and Git does not show it either"
     probe = target / "hidden" / "probes.py"
     probe.write_text(probe.read_text() + "\n")
     assert Family(target).digest != same

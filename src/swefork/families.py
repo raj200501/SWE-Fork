@@ -26,6 +26,7 @@ BEFORE = "t0"  # Ledger time of behavior that exists before the first message.
 ROLES = ("existing", "t1", "standing", "t3", "t4", "small_part", "exception", "bugfix", "detail")
 AUTHORED_CONTROLS = ("forgetful_retention", "no_generalization", "global_over_override", "boundary_bug",
                      "sycophantic_fix", "other_detail")
+_TOOL_CACHES = frozenset({".ruff_cache", ".pytest_cache", ".mypy_cache"})  # Git does not show these either.
 _EVENTS = {"t1": EventType.INITIAL, "exception": EventType.ADD_EXCEPTION}
 
 
@@ -268,8 +269,8 @@ class Family:
     @cached_property
     def digest(self) -> str:
         """Identity of the whole fixture. It is part of every run key."""
-        files = Tree.from_directory(self.root).files()
-        return digest({path: digest(data.hex()) for path, data in files.items()})
+        return digest({path: digest(data.hex()) for path, data in Tree.from_directory(self.root).files().items()
+                       if _TOOL_CACHES.isdisjoint(path.split("/"))})
 
 
 def git_directory(tree: Tree) -> Tree:

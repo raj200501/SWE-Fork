@@ -125,8 +125,10 @@ def cmd_handout(args: argparse.Namespace) -> int:
 
     family, = load_families(FAMILIES, [args.family])
     target = Path(args.directory)
-    target.mkdir(parents=True)
-    for path, data in family.start.files().items():
+    if target.exists():
+        print(f"{target} exists already, and its messages may be out of date. Name a new folder.", file=sys.stderr)
+        return 2
+    for path, data in family.start_with_git.files().items():
         (target / "workspace" / path).parent.mkdir(parents=True, exist_ok=True)
         (target / "workspace" / path).write_bytes(data)
     (target / "messages").mkdir()
