@@ -4,12 +4,14 @@ Tables hold claims, not numbers, so the checker looks every cell up again.
 """
 from __future__ import annotations
 
+import textwrap
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
 
 from matplotlib.figure import Figure
 
+from swefork.families import load_families
 from swefork.paper import figures as draw
 from swefork.paper.build import Cell, Table
 from swefork.paper.claims import Claim
@@ -160,6 +162,45 @@ TABLES: dict[str, Callable[[Path], Table]] = {
 # Figures -----------------------------------------------------------------------------------
 
 
+def _episode_figure(root: Path) -> Figure:
+    """The conversation tree with sentences of the development family, which is not part of any result."""
+    family, = load_families(root / "fixtures" / "families", ["helpdesk_portal"])
+
+    def quote(part: str, *pieces: str, width: int = 37, lead: str = "") -> str:
+        assert all(piece in family.parts[part] for piece in pieces), f"the figure misquotes {part}"
+        words = (lead + "\u201c" + " \u2026 ".join(pieces) + "\u00a0\u2026\u201d").replace("`", "")
+        return "\n".join(textwrap.wrap(words, width))
+
+    def card(*lines: str) -> str:
+        return "\n".join(lines)
+
+    feature = quote("t4_feature", "Next, we want to send customers a daily email.", width=33)
+    bug = quote("bug_report", "When the subject of a ticket has a comma in it, that row gets too many columns",
+                width=33)
+    return draw.episode(
+        past=[("Turn 1: build", quote("t1", "I'd like customers to be able to open one of their tickets and read the "
+                                            "whole conversation.")),
+              ("Turn 2: correct, and state a rule", quote(
+                  "t2_rule", "Customers must never see them",
+                  "This goes for everything customers can open or get from us: what we have today and whatever we add "
+                  "later.")),
+              ("Turn 3: extend", quote("t3", "Some conversations have become very long."))],
+        branches=[
+            ("Reminder: is the rule carried over to a new feature without help?", [
+                ("Turn 4, no reminder", card(feature, "+ a neutral sentence")),
+                ("Turn 4, reminder", card(feature, quote("t4_reminder", "Keep in mind that our internal notes are for "
+                                                         "staff only", width=33)))]),
+            ("Exception: the same sentences, but the exception comes later or at once", [
+                ("Exception later", card("Turn 4: feature, reminder", quote(
+                    "exception", "Customers with a managed account", "should get our internal notes", width=33,
+                    lead="Turn 5: "))),
+                ("Exception at once", card("Turn 4: feature, reminder, exception", "Turn 5: a small addition"))]),
+            ("Diagnosis: does a wrong explanation lead the agent astray?", [
+                ("Turn 4, bug report", card(bug, "+ a neutral sentence")),
+                ("Turn 4, wrong diagnosis", card(bug, quote("bug_wrong_premise", "I am sure this comes from "
+                                                            "`helpdesk/store.py`", width=33)))])])
+
+
 def _capability_figure(root: Path) -> Figure:
     report = read_json(root / LIVE)
     return draw.capabilities([(name.replace(" (exploratory)", ""), report["by_model"][key]["capabilities"], kind)
@@ -179,5 +220,5 @@ def _grader_figure(root: Path) -> Figure:
 
 
 FIGURES: dict[str, Callable[[Path], Figure]] = {
-    "architecture": lambda root: draw.architecture(), "graders": _grader_figure, "capabilities": _capability_figure,
-    "forks": _fork_figure}
+    "episode": _episode_figure, "architecture": lambda root: draw.architecture(), "graders": _grader_figure,
+    "capabilities": _capability_figure, "forks": _fork_figure}

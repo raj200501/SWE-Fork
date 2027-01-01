@@ -34,14 +34,14 @@ STYLE: dict[str, Any] = {
     "axes.linewidth": 0.6, "axes.spines.top": False, "axes.spines.right": False, "axes.spines.left": False,
     "axes.grid": True, "axes.axisbelow": True, "grid.color": GRID, "grid.linewidth": 0.6, "text.color": INK,
     "xtick.color": SOFT, "ytick.color": INK, "xtick.labelsize": 7, "ytick.labelsize": 7.5, "xtick.major.size": 0,
-    "ytick.major.size": 0, "pdf.fonttype": 42, "svg.hashsalt": "swefork", "figure.dpi": 100, "savefig.dpi": 220,
+    "ytick.major.size": 0, "pdf.fonttype": 42, "svg.hashsalt": "swefork", "figure.dpi": 100,
 }
 
 
 def save(figure: Figure, folder: Path, name: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
     figure.savefig(folder / f"{name}.pdf", metadata={"CreationDate": None, "ModDate": None, "Producer": None})
-    figure.savefig(folder / f"{name}.png", metadata={"Software": None})
+    figure.savefig(folder / f"{name}.png", metadata={"Software": None}, dpi=220)
     plt.close(figure)
 
 
@@ -278,11 +278,11 @@ def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Seque
     ``past`` has (title, words of the user). ``branches`` has (name of the fork, two cards).
     """
     with mpl.rc_context(STYLE):
-        row, gap = 0.78, 0.13
+        row, gap = 0.87, 0.12
         height = len(branches) * (row + 0.2) + (len(branches) - 1) * gap + 0.28
         figure, axis = _drawing(height)
         top = height - 0.2
-        axis.text(0.02, height - 0.09, "One shared past", weight="bold", fontsize=7.5, va="center")
+        axis.text(0.02, height - 0.09, "One shared past, saved after turn 3", weight="bold", fontsize=7.5, va="center")
         axis.text(2.56, height - 0.09, "Branches from the saved state, compared in pairs", weight="bold", fontsize=7.5,
                   va="center")
         card = (top - 0.02 - 2 * 0.17) / 3
