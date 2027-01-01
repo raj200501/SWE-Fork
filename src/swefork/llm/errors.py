@@ -70,6 +70,10 @@ class BadRequest(GeminiError):
         self.status = status
 
 
+class PromptTooLarge(GeminiError):
+    """The conversation alone exceeds the free input tokens per minute, so it can never be sent."""
+
+
 class AttemptCapReached(GeminiError):
     """The per-attempt request or token cap was reached."""
 

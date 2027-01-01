@@ -30,6 +30,9 @@ class ModelSpec:
     list_price: ListPrice | None  # None: no paid price exists (Gemma is free-only).
     thinking_levels: tuple[str, ...]
     default_rpm: float  # Conservative client-side pace until the server tells us its limit.
+    # Input tokens per minute. Google does not publish free limits. 16,000 for Gemma comes from
+    # a 429 that this project received; 250,000 is what users report for the others.
+    tpm: int = 250_000
 
 
 _ALL = ("minimal", "low", "medium", "high")
@@ -44,8 +47,8 @@ ALLOWLIST: dict[str, ModelSpec] = {
         ModelSpec("gemini-3.5-flash-lite", ListPrice(0.30, 2.50, 0.03), _ALL, 8),
         ModelSpec("gemini-3.1-flash-lite", ListPrice(0.25, 1.50, 0.025), _ALL, 8),
         ModelSpec("gemini-3-flash-preview", ListPrice(0.50, 3.00, 0.05), _ALL, 4),
-        ModelSpec("gemma-4-31b-it", None, (), 8),
-        ModelSpec("gemma-4-26b-a4b-it", None, (), 8),
+        ModelSpec("gemma-4-31b-it", None, (), 8, tpm=16_000),
+        ModelSpec("gemma-4-26b-a4b-it", None, (), 8, tpm=16_000),
     )
 }
 

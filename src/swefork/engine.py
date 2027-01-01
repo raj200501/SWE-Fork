@@ -16,7 +16,7 @@ from swefork.director import Director, user_view
 from swefork.families import Family
 from swefork.grading import grade, observe_hidden, verdicts_for
 from swefork.ledger import Ledger
-from swefork.llm.errors import AttemptCapReached, DailyQuotaExhausted, ServiceUnavailable
+from swefork.llm.errors import AttemptCapReached, DailyQuotaExhausted, PromptTooLarge, ServiceUnavailable
 from swefork.llm.gemini import AttemptBudget, Reply
 from swefork.sandbox.agent_box import AgentBox
 from swefork.sandbox.tree import Tree, WorkspaceRejected
@@ -154,6 +154,8 @@ class TurnEngine:
                 reply = self.agent.reply(state.contents, step, budget, run_key)
             except AttemptCapReached:
                 return "budget_cap", None
+            except PromptTooLarge:
+                return "context_cap", None
             self._account(turn, reply)
             calls = reply.function_calls
             if calls:

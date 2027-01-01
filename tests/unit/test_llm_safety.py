@@ -16,6 +16,7 @@ from swefork.llm.errors import (
     GuardViolation,
     NoFreeQuota,
     PaidTierSuspected,
+    PromptTooLarge,
     QuotaKind,
     ServiceUnavailable,
     UnexpectedModelServed,
@@ -54,11 +55,11 @@ PER_MINUTE = quota_body("GenerateRequestsPerMinutePerProjectPerModel-FreeTier", 
 PAID = quota_body("GenerateRequestsPerMinutePerProjectPerModel-PaidTier", "1000")
 
 
-def ok(version: str = MODEL, text: str = "hello") -> str:
+def ok(version: str = MODEL, text: str = "hello", prompt: int = 1000) -> str:
     return json.dumps({
         "candidates": [{"content": {"role": "model", "parts": [{"text": text, "thoughtSignature": "sig=="}]},
                         "finishReason": "STOP"}],
-        "usageMetadata": {"promptTokenCount": 1000, "cachedContentTokenCount": 400,
+        "usageMetadata": {"promptTokenCount": prompt, "cachedContentTokenCount": 400,
                           "candidatesTokenCount": 50, "thoughtsTokenCount": 150},
         "modelVersion": version, "responseId": "r1"})
 
@@ -277,6 +278,19 @@ def test_pacer_spaces_requests_and_respects_the_token_window():
         starts.append(now[0])
     assert starts[:2] == [0.0, 10.0]
     assert starts[2] >= 60.0  # A third 400-token request would exceed 1000 tokens in the window.
+
+
+def test_client_learns_token_sizes_and_never_sends_what_cannot_fit(tmp_path):
+    gemma = "gemma-4-31b-it"
+    server = FakeServer((200, ok(gemma, prompt=15_000)))
+    client = make(server, tmp_path)
+    body = {"contents": [{"role": "user", "parts": [{"text": "x" * 30_000}]}],
+            "generationConfig": {"maxOutputTokens": 64}}
+    call(client, gemma, body)  # The first guess is about 7,500 tokens.
+    body["contents"][0]["parts"][0]["text"] += "x" * 3_000  # Now known to be about 16,500 tokens.
+    with pytest.raises(PromptTooLarge):
+        call(client, gemma, body)
+    assert len(server.urls) == 1
 
 
 def test_backoff_never_undercuts_the_server_hint():

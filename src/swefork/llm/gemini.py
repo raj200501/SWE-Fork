@@ -23,6 +23,7 @@ from swefork.llm.errors import (
     DailyQuotaExhausted,
     NoFreeQuota,
     PaidTierSuspected,
+    PromptTooLarge,
     QuotaKind,
     ServiceUnavailable,
     UnexpectedModelServed,
@@ -100,12 +101,14 @@ class GeminiClient:
     max_transient_retries: int = 6
     rng: random.Random = field(default_factory=random.Random)
     _pacers: dict[str, Pacer] = field(default_factory=dict)
+    _tokens_per_byte: dict[str, float] = field(default_factory=dict)  # Learned from every reply.
     _lock: threading.Lock = field(default_factory=threading.Lock)
 
     def pacer(self, spec: ModelSpec) -> Pacer:
         with self._lock:
             if spec.id not in self._pacers:
-                self._pacers[spec.id] = Pacer(spec.default_rpm, clock=self.clock, sleep=self.sleep)
+                self._pacers[spec.id] = Pacer(spec.default_rpm, int(spec.tpm * 0.95), clock=self.clock,
+                                              sleep=self.sleep)
             return self._pacers[spec.id]
 
     def list_models(self) -> list[dict[str, Any]]:
@@ -133,7 +136,10 @@ class GeminiClient:
         for attempt in range(retries + 1):
             spec = self.guard.check_request(model_id, body)
             budget.require_room()
-            self.pacer(spec).wait(len(payload) // 4)
+            estimate = int(len(payload) * self._tokens_per_byte.get(spec.id, 0.25))
+            if estimate > spec.tpm * 0.97:
+                raise PromptTooLarge(f"about {estimate} input tokens, but only {spec.tpm} a minute are free")
+            self.pacer(spec).wait(estimate)
             # The halt file may have appeared while this thread was waiting for its slot.
             key = self.guard.key()
             started = time.monotonic()
@@ -141,7 +147,10 @@ class GeminiClient:
                                           payload, key, self.timeout)
             latency = int((time.monotonic() - started) * 1000)
             if status == 200:
-                return self._accept(spec, text, latency, purpose, run_key, budget)
+                reply = self._accept(spec, text, latency, purpose, run_key, budget)
+                if reply.usage["prompt"]:
+                    self._tokens_per_byte[spec.id] = reply.usage["prompt"] / len(payload)
+                return reply
             hint = self._reject(spec, status, text, latency, purpose, run_key)
             if attempt < retries:
                 self.sleep(backoff_delay(attempt, server_hint=hint, rng=self.rng))
