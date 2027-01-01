@@ -15,6 +15,7 @@ from swefork.agents import SYSTEM_PROMPT, Step
 from swefork.engine import TurnLimits
 from swefork.families import load_families
 from swefork.llm.gemini import AttemptBudget
+from swefork.llm.guard import MAX_OUTPUT_TOKENS
 from swefork.play import CannotPlay, load_agent
 from swefork.tools import NAMES
 from swefork.util.jsonio import read_json
@@ -161,6 +162,7 @@ def test_the_example_sends_the_conversation_and_understands_the_answer(server):
     assert one["role"] == two["role"] == "tool" and json.loads(one["content"]) == {"content": "é"}
     assert last == {"role": "user", "content": "And now?"}
     assert {tool["function"]["name"] for tool in asked[0]["tools"]} == NAMES
+    assert asked[0]["max_tokens"] == MAX_OUTPUT_TOKENS
 
 
 @pytest.mark.parametrize("arguments", ['{"summary": ', "[1]"])

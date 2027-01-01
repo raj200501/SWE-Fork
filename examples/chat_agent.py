@@ -18,6 +18,7 @@ from urllib.parse import urlsplit
 
 from swefork.agents import SYSTEM_PROMPT, Step
 from swefork.llm.gemini import AttemptBudget, Reply
+from swefork.llm.guard import MAX_OUTPUT_TOKENS
 from swefork.tools import DECLARATIONS
 
 TOOLS = [{"type": "function", "function": {"parameters": {"type": "object", "properties": {}}, **tool}}
@@ -77,10 +78,12 @@ class ChatAgent:
         self.system_prompt = SYSTEM_PROMPT.format(replies=replies)
 
     def describe(self) -> dict[str, Any]:
-        return {"kind": "chat", "model": self.model, "system_prompt": self.system_prompt, "tools": DECLARATIONS}
+        return {"kind": "chat", "model": self.model, "system_prompt": self.system_prompt, "tools": DECLARATIONS,
+                "max_output_tokens": MAX_OUTPUT_TOKENS}
 
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
-        body = {"model": self.model, "messages": to_messages(self.system_prompt, contents), "tools": TOOLS}
+        body = {"model": self.model, "messages": to_messages(self.system_prompt, contents), "tools": TOOLS,
+                "max_tokens": MAX_OUTPUT_TOKENS}  # As in the paper. A small model that goes in circles would never end.
         request = urllib.request.Request(self.url, json.dumps(body).encode(), {"Content-Type": "application/json"})
         started = time.monotonic()
         try:

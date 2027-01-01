@@ -34,6 +34,11 @@ beginning. Ollama, for example, takes about 4,000 tokens on most machines. This 
 OLLAMA_CONTEXT_LENGTH=64000 ollama serve
 ```
 
+One reply may have up to 16,384 tokens, as in our experiments. We tried the example with the server of llama.cpp and two
+small Qwen3 models (0.6B and 4B) on a machine without a graphics card. Both could use the tools, and a turn took several
+minutes. This server also keeps old prompts in memory, by default up to 8 GB. If that is too much, start it with
+`--cache-ram 0`.
+
 ## An agent of your own
 
 `swefork play <name> <file.py>:<function>` calls the function with the number of replies that the agent has for each
