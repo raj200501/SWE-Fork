@@ -44,6 +44,9 @@ def repo(tmp_path: Path) -> Path:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes((ROOT / name).read_bytes())
         target.chmod(0o755)
+    # Stands in for the checks that the hook runs before a push to main. The real ones are tried in test_ci.py.
+    (work / "scripts/ci.sh").write_text('echo "$@" >> "$0.log"; exit "${CHECKS_END_WITH:-0}"\n')
+    (work / ".gitignore").write_text("*.log\n/var/\n/.venv/\n")
     git(work, "config", "user.name", "t")
     git(work, "config", "user.email", "t@example.invalid")
     git(work, "config", "core.hooksPath", ".githooks")

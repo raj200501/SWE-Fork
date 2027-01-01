@@ -7,6 +7,7 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 .venv/bin/pytest -n 3 tests/unit                       # seconds, no Docker
 .venv/bin/pytest tests/docker                          # minutes, real containers
 .venv/bin/ruff check src tests examples scripts recount
+scripts/ci.sh push                                     # all that GitHub checks, on a clean copy of HEAD, in minutes
 .venv/bin/swefork validate <family>                    # gates E1-E8; --isolated --write for reported runs
 .venv/bin/swefork controls <family>                    # scripted agents with known flaws
 .venv/bin/swefork mutation <family>                    # how many small changes of the reference the checks notice
@@ -28,6 +29,10 @@ python3 recount/check.py                               # the same numbers, count
   model that was not asked for. `examples/` may only talk to this machine.
 - **Never write an API key anywhere.** The hooks in `.githooks` scan commits, messages and pushes. Do not skip them.
   They only work after `scripts/bootstrap.sh`.
+- **No failed run on GitHub.** Its owner gets a mail for every one. Before a push to `main`, the hook runs the checks of
+  GitHub on a clean copy of the commit (`scripts/ci.sh push`) and refuses the push if one fails. What has passed is
+  remembered, so push again if the connection was lost meanwhile. Put new checks into `scripts/ci.sh`, not into the
+  workflow file. Versions of packages are fixed in `constraints.txt`.
 - **Results are append-only.** Never edit or delete files in `results/live`. If a grade is wrong, fix the grader and run
   `swefork analyze`; stored observations can be graded again offline.
 - **No number in the paper by hand.** `paper/report.md` is the only source. A number is followed by its claim tag,
