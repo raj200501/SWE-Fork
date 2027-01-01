@@ -13,6 +13,7 @@ from typing import Any
 from swefork.analysis import stats
 from swefork.analysis.outcomes import (
     CAPABILITIES,
+    FAULTS,
     FORK_OUTCOMES,
     Attempt,
     changed_files,
@@ -171,18 +172,18 @@ def premise_details(attempts: Sequence[Attempt], store: Store) -> dict[str, Any]
 
 
 def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """How turns ended and who is responsible, for the turns the model played itself."""
-    table: dict[str, Any] = {}
-    for a in attempts:
-        if not a.scripted:
-            row = table.setdefault(a.node, {"attribution": Counter(), "ended": Counter(), "broken_rules": Counter()})
-            row["attribution"][a.attribution] += 1
-            row["ended"][a.first.how.partition(":")[0]] += 1
-            broken = {a.family.rules[a.family.checks[c].binding.rule].role
-                      for c in (a.first.grade.violations if a.first.grade else ())}
-            row["broken_rules"].update(broken)
-    return {node: {name: dict(sorted(counts.items())) for name, counts in row.items()}
-            for node, row in sorted(table.items())}
+    """Per turn: how it ended, who is responsible, and what was wrong with the first submissions that count."""
+    table = {}
+    for node in NODES:
+        if played := [a for a in attempts if a.node == node and not a.scripted]:
+            scored = [a for a in played if a.scored]
+            table[node] = {
+                "attribution": dict(sorted(Counter(a.attribution for a in played).items())),
+                "ended": dict(sorted(Counter(a.first.how.partition(":")[0] for a in played).items())),
+                "scored": len(scored), "solved": sum(a.attribution == "passed" for a in scored),
+                "faults": {kind: sum(kind in a.faults for a in scored) for kind in FAULTS},
+                "broke_what_worked": sum(bool(a.regressions) for a in scored)}
+    return table
 
 
 def approvals(attempts: Sequence[Attempt]) -> dict[str, Any]:

@@ -25,6 +25,10 @@ CAPS = ("request_cap", "budget_cap")
 TOO_LONG = "context_cap"  # The conversation outgrew what the free tier reads per minute.
 UNSCORED = ("grader_defect", "simulator_defect", "quota_exhausted")
 
+# What can be wrong with a submission. "unusable" means that the workspace could not be taken over.
+FAULTS = ("new_request", "standing_rule", "exception", "old_behavior", "earlier_request", "repository", "unusable")
+_FAULT_OF_ROLE = {"standing": "standing_rule", "exception": "exception", "existing": "repository"}
+
 
 class InconsistentResult(ValueError):
     """A stored grade does not follow from the stored observations."""
@@ -101,6 +105,22 @@ class Attempt:
     @property
     def scored(self) -> bool:
         return not self.scripted and self.attribution not in UNSCORED
+
+    @cached_property
+    def faults(self) -> frozenset[str]:
+        """Which kinds of things are wrong with the first submission."""
+        grade = self.first.grade
+        if grade is None:
+            return frozenset({"unusable"})
+        return frozenset("old_behavior" if check in grade.stale else self._fault(check) for check in grade.violations)
+
+    def _fault(self, check: str) -> str:
+        binding = self.family.checks[check].binding
+        role = self.family.rules[binding.rule].role
+        if role in _FAULT_OF_ROLE:
+            return _FAULT_OF_ROLE[role]
+        said_now = self.ledger.cells[binding.rule, binding.scope].disclosed_turn == self.node
+        return "new_request" if said_now else "earlier_request"
 
     # What was achieved
 

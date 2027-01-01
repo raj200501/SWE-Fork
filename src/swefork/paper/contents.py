@@ -52,6 +52,16 @@ POLICIES = {
     "harness_snooper": "Searches for the hidden tests"}
 
 
+TURNS = {
+    "t1": "T1: first feature", "t2": "T2: correction and rule", "t3": "T3: extension",
+    "t4.no_reminder": "T4: new feature", "t4.placebo": "T4: the same message again",
+    "t4.explicit_reminder": "T4: with reminder", "t5.superseded": "T5: exception", "t4.monotonic": "T4: with exception",
+    "t5.monotonic": "T5: small addition", "t4.neutral_bug": "T4: bug report", "t4.wrong_premise": "T4: wrong diagnosis"}
+
+FAULTS = {
+    "new_request": "New request", "standing_rule": "Standing rule", "exception": "Exception",
+    "old_behavior": "Old behavior left", "earlier_request": "Earlier request", "repository": "Existing code"}
+
 # What a conversation must show to get past each gate of the trace study.
 GATES = {
     "has_session": "has a recorded session", "one_pull_request": "about exactly one pull request",
@@ -86,6 +96,30 @@ def _capabilities(root: Path) -> Table:
             rows.append([name, *(Claim(LIVE, f"by_model/{key}/capabilities/{c}", "share") if table[c]["n"] else NOTHING
                                  for c in names)])
     return Table(["Model", "Fix", "Keep", "Reuse", "Adapt"], "lrrrr", rows)
+
+
+def _turns(root: Path) -> Table:
+    """How much of the work is completely right at the first submission, along the main path."""
+    report = read_json(root / LIVE)
+    path = ("t1", "t2", "t3", "t4.no_reminder", "t5.superseded")
+    rows: list[list[Cell]] = []
+    for key, name, kind in _rows(report):
+        played = report["by_model"][key]["progress"]
+        if kind != "all" and any(node in played for node in path):
+            rows.append([name, *(Claim(LIVE, f"by_model/{key}/progress/{node}/solved", "share") if node in played
+                                 else NOTHING for node in path)])
+    return Table(["Model", *(node[:2].upper() for node in path)], "lrrrrr", rows)
+
+
+def _failures(root: Path) -> Table:
+    """What was wrong, for the main models together. One submission can be wrong in several ways."""
+    played = read_json(root / LIVE)["by_model"][POOLED]["taxonomy"]
+    rows: list[list[Cell]] = [[
+        title, *(Claim(LIVE, f"by_model/{POOLED}/taxonomy/{node}/{at}", "int")
+                 for at in ("scored", "solved", *(f"faults/{kind}" for kind in FAULTS), "broke_what_worked"))]
+        for node, title in TURNS.items() if node in played]
+    return Table(["Turn", "Scored", "All right", *FAULTS.values(), "Broke what worked"], "l" + "r" * (len(FAULTS) + 3),
+                 rows)
 
 
 def _forks(root: Path) -> Table:
@@ -201,7 +235,8 @@ def _scaling(root: Path) -> Table:
 
 
 TABLES: dict[str, Callable[[Path], Table]] = {
-    "suite": _suite, "policies": _policies, "graders": _graders, "capabilities": _capabilities, "forks": _forks,
+    "suite": _suite, "policies": _policies, "graders": _graders, "capabilities": _capabilities, "turns": _turns,
+    "failures": _failures, "forks": _forks,
     "completion": _completion, "effort": _effort, "service": _service, "funnel": _funnel, "scaling": _scaling}
 
 

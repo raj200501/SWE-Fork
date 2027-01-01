@@ -120,6 +120,17 @@ def test_attribution(kw, failing, reason, scored):
     assert (attempt.attribution, attempt.scored) == (reason, scored)
 
 
+def test_faults_tell_what_was_wrong():
+    def faults(node, *failing):
+        return one(node, look(node, failing)).faults
+    assert faults("t3") == frozenset()
+    assert faults("t3", "paging.defaults", "thread.text", "notes.list") == {
+        "new_request", "earlier_request", "standing_rule"}
+    assert faults("t3", "existing.search") == {"repository"}
+    assert faults("t5.superseded", STALE, "managed.marked_notes") == {"old_behavior", "exception"}
+    assert one("t3", {"how": "submitted", "rejected": "too large", "tree": "x"}).faults == {"unusable"}
+
+
 def test_an_episode_is_flawless_until_a_fault_stays_behind():
     helped = one("t1", look("t1", {"thread.text"}, approved=False), look("t1", ()))
     assert helped.flawless, "the user complained and the fault was repaired"
@@ -204,6 +215,9 @@ def test_the_whole_analysis(collection):
     assert report["groups"] == {"confirmatory": [LITE], "exploratory": [GEMMA]}
     for name, hits in (("solved", [2, 0, 2]), ("flawless", [2, 0, 1])):
         assert [lite["progress"][n][name]["hits"] for n in ("t3", "t4.no_reminder", "t5.superseded")] == hits
+    wrong = lite["taxonomy"]["t4.no_reminder"]
+    assert (wrong["scored"], wrong["solved"], wrong["faults"]["standing_rule"]) == (2, 0, 2)
+    assert set(wrong["faults"]) == set(outcomes.FAULTS), "nothing found is a zero, not a gap"
     # Two requests a turn, each with 40k fresh tokens at 0.25, 50k cached at 0.025 and 2k written at 1.50 per million.
     assert lite["effort"]["list_price_usd"]["median"] == pytest.approx(2 * (0.01 + 0.00125 + 0.003))
 
@@ -230,9 +244,11 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     matrix, folder = collection
     write_json(tmp_path / contents.LIVE, analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}))
     made = {name: contents.TABLES[name](tmp_path).markdown(name, tmp_path)
-            for name in ("capabilities", "forks", "completion", "effort", "service")}
+            for name in ("capabilities", "turns", "failures", "forks", "completion", "effort", "service")}
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.1.2-->" in made["capabilities"]
     assert "Gemma 4 26B (exploratory) | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
+    assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.turns.1.2-->" in made["turns"]
+    assert "| T4: new feature | 2<!--" in made["failures"]
     assert "| Reminder | All main models | 2<!--t.forks.1.3--> | 0.0%" in made["forks"]
     assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B (exploratory)" in made["effort"]
