@@ -55,7 +55,7 @@ Section 7.4 gives the main result of the old program too.
   started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all
   families, also those that are left out.
 - *The program that plays the turns.* It now sends more requests to the Gemma models, which may read only so many tokens
-  a minute. Before, it counted the tokens of the last minute, whenever that began. On January 1 we stopped the
+  a minute. Before, it counted the tokens of the last minute, whenever that began. On January 1, we stopped the
   collection for some minutes and measured how the service counts: in fixed minutes, which begin at another second for
   each model, and with a first estimate that is lower than the real number. The new program uses this, so the two models
   play more turns a day. Only the moment of a request changes, and nothing in what a model is told or in how a turn is
