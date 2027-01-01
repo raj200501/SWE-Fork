@@ -104,6 +104,18 @@ def test_an_encoding_does_not_hide_a_key(repo: Path, form) -> None:
         assert done.returncode != 0 and rule in done.stderr
 
 
+def test_a_signature_is_no_key_although_its_letters_may_look_like_one(repo: Path) -> None:
+    chance = "AI" + "za" + "7Qx" * 12  # The same letters, somewhere in a long base64 text.
+    (repo / "signature.json").write_text(f'{{"thoughtSignature": "Eo8BCowBAXLI2nw{chance}kT+Zq/w=="}}\n')
+    assert try_commit(repo).returncode == 0
+    # A real key is found anywhere, also after an escaped line break or within a word.
+    for number, before in enumerate(('{"text": "the key is\\n', '{"text": "a')):
+        (repo / f"said-{number}.json").write_text(before + "AI" + "zaSy" + "7Qx" * 11 + '"}\n')
+        done = try_commit(repo)
+        assert done.returncode != 0 and "google-api-key" in done.stderr + done.stdout
+        git(repo, "reset", "-q", "--hard")
+
+
 def test_an_archive_that_nobody_here_can_open_is_refused(repo: Path) -> None:
     (repo / "data.zst").write_bytes(b"\x28\xb5\x2f\xfd" + b"whatever")
     assert "cannot be scanned" in try_commit(repo).stderr

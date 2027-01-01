@@ -37,6 +37,8 @@ def test_an_agent_is_a_function_in_a_file(tmp_path):
     for wrong in ("nowhere.py:make", str(tmp_path / "json.py"), ""):
         with pytest.raises(CannotPlay, match=r"expected file\.py:function"):
             load_agent(wrong, 24)
+    with pytest.raises(CannotPlay, match="has no function 'mane'"):
+        load_agent(f"{tmp_path / 'json.py'}:mane", 24)
 
 
 class FakeEngine:

@@ -24,7 +24,9 @@ for image in (AGENT_IMAGE, VERIFIER_IMAGE):
 print("docker ready, verifier self-test:", "ok" if self_test() else "FAILED")
 PY
 else
-  echo "Docker is not running. Start it, then run this script again." >&2
+  echo "Docker does not answer: $(docker version 2>&1 | tail -n 1)" >&2
+  echo "Start it, or give this user access to it, then run this script again." >&2
+  exit 1
 fi
 
 [ -n "${GEMINI_API_KEY:-}" ] && echo "GEMINI_API_KEY is set" || echo "GEMINI_API_KEY is not set (only live runs need it)"

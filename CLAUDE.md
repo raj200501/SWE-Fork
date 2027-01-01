@@ -6,13 +6,15 @@
 scripts/bootstrap.sh                                   # environment, git hooks, Docker images
 .venv/bin/pytest -n 3 tests/unit                       # seconds, no Docker
 .venv/bin/pytest tests/docker                          # minutes, real containers
-.venv/bin/ruff check src tests examples
+.venv/bin/ruff check src tests examples scripts
 .venv/bin/swefork validate <family>                    # gates E1-E8; --isolated --write for reported runs
 .venv/bin/swefork controls <family>                    # scripted agents with known flaws
 .venv/bin/swefork mutation <family>                    # how many small changes of the reference the checks notice
 .venv/bin/swefork play <name> <file.py>:<function> <family>   # an agent of one's own, see docs/OWN_AGENT.md
 .venv/bin/swefork second-look <experiment> hand-out|collect <folder>   # were failed checks fair? judged blind
-.venv/bin/swefork analyze && .venv/bin/swefork figures && .venv/bin/swefork paper
+.venv/bin/swefork analyze                              # every number in results/analysis
+scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json   # the same with the code of the frozen plan
+.venv/bin/swefork paper                                # figures, tables, numbers, report.tex and report.pdf
 .venv/bin/swefork verify-claims                        # must print "0 problems"
 ```
 

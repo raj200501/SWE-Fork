@@ -71,7 +71,7 @@ CHECK_SEED, AUDITS, MISS_RATES = 20270104, 1000, (0, 0.005, 0.0075, 0.01, 0.02, 
 # The label file ----------------------------------------------------------------------------------
 
 def _answers(path: Path) -> dict[str, dict[str, Any]]:
-    return {row["item"]: row for row in map(json.loads, path.read_text(encoding="utf-8").splitlines())}
+    return {row["item"]: row for row in map(json.loads, path.read_bytes().splitlines())}
 
 
 def _open(one: str, two: str) -> bool:

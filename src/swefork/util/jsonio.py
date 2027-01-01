@@ -70,7 +70,8 @@ def append_line(path: Path | str, value: Any) -> None:
 def read_lines(path: Path | str) -> list[Any]:
     """The entries of a JSON Lines file, or nothing if there is no file yet."""
     path = Path(path)
-    return [json.loads(line) for line in path.read_text(encoding="utf-8").splitlines()] if path.exists() else []
+    # As bytes, because text would also break at a few rare characters that are written as they are.
+    return [json.loads(line) for line in path.read_bytes().splitlines()] if path.exists() else []
 
 
 def write_json(path: Path | str, value: Any, *, exclusive: bool = False) -> None:

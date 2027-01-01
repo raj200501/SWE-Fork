@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 import re
 import sys
 from pathlib import Path
@@ -85,12 +86,15 @@ def cmd_controls(args: argparse.Namespace) -> int:
 
     from swefork.controls import run_controls
     from swefork.families import FamilyError, load_families
+    from swefork.sandbox.docker import remove_leftovers
     from swefork.util.jsonio import write_json
 
     if not args.all and not args.families:
         print("name at least one family, or pass --all", file=sys.stderr)
         return 2
     wrong = 0
+    VAR.mkdir(exist_ok=True)
+    remove_leftovers()
     for family in load_families(FAMILIES, args.families):
         started = time.monotonic()
         try:
@@ -136,14 +140,23 @@ def cmd_check_dir(args: argparse.Namespace) -> int:
     """Grade the workspace in a directory as if it had been submitted at a given turn."""
     from swefork.families import load_families
     from swefork.grading import grade, observe_hidden, verdicts_for
-    from swefork.sandbox.tree import Tree
+    from swefork.sandbox.tree import Tree, WorkspaceRejected
 
     family, = load_families(FAMILIES, [args.family])
-    verdicts = verdicts_for(family, observe_hidden(family, Tree.from_directory(Path(args.directory))))
+    if not Path(args.directory).is_dir():
+        print(f"{args.directory} is not a folder", file=sys.stderr)
+        return 2
+    try:
+        workspace = Tree.as_submitted(Path(args.directory))
+    except WorkspaceRejected as error:
+        print(f"the files cannot be taken over, so an agent would fail this turn: {error}", file=sys.stderr)
+        return 1
+    verdicts = verdicts_for(family, observe_hidden(family, workspace))
     result = grade(family, family.ledger_at(args.turn), verdicts)
     for check in sorted(result.violations):
-        seen = verdicts[check]
-        what = "replaced behavior is still there" if check in result.stale else f"{seen.status}, saw {seen.seen!r}"
+        seen, wanted = verdicts[check], family.checks[check]
+        what = ("replaced behavior is still there" if check in result.stale else
+                f"wanted {wanted.judge} {wanted.expected!r}, saw {seen.seen!r}" if seen.status == "ok" else seen.status)
         print(f"FAIL {check}: {what[:600]}")
     for check, ok in result.inaccessible.items():
         print(f"(not disclosed, not counted) {check}: {'matches' if ok else 'differs'}")
@@ -232,6 +245,7 @@ def cmd_play(args: argparse.Namespace) -> int:
     from swefork.engine import TurnLimits
     from swefork.families import load_families
     from swefork.play import CannotPlay, load_agent, play, summary
+    from swefork.sandbox.docker import remove_leftovers
     from swefork.util.jsonio import read_json, write_json
 
     folder = VAR / "play" / args.name
@@ -240,6 +254,7 @@ def cmd_play(args: argparse.Namespace) -> int:
         if not re.fullmatch(r"\w[\w.-]*", args.name):
             raise CannotPlay(f"{args.name!r} cannot be a name; use letters, digits, '.', '-' and '_'")
         agent = load_agent(args.agent, limits.requests)
+        remove_leftovers()
         for rep in range(1, args.reps + 1):
             for family in load_families(FAMILIES, args.families, None if args.families else "main"):
                 for record in play(agent, args.name, family, folder, limits, rep, args.turns):
@@ -398,11 +413,15 @@ def cmd_status(args: argparse.Namespace) -> int:
 def cmd_ledger(args: argparse.Namespace) -> int:
     """Sum up every model call this project has made from this machine, and store it in results/ledger.json."""
     from swefork.llm.costs import CostLedger
-    from swefork.util.jsonio import write_json
+    from swefork.util.jsonio import read_json, write_json
 
-    summary = CostLedger(VAR / "calls.sqlite3").summary()
-    write_json(ROOT / "results" / "ledger.json", summary)
+    summary, target = CostLedger(VAR / "calls.sqlite3").summary(), ROOT / "results" / "ledger.json"
     total = summary["total"]
+    if target.exists() and total["requests"] < read_json(target)["total"]["requests"]:
+        print("results/ledger.json covers more requests than this machine has made. Only the machine that collected "
+              "the turns can write it again.", file=sys.stderr)
+        return 1
+    write_json(target, summary)
     print(f"{total['requests']} requests since {summary['first']}, list price ${total['list_price_usd']:.2f}, "
           f"billed ${total['billed_usd']:.2f}")
     return 0
@@ -423,7 +442,8 @@ def cmd_analyze(args: argparse.Namespace) -> int:
         for name, describe, command in (
                 ("suite", of_suite.describe_suite, "swefork validate --all --isolated --write"),
                 ("controls", of_suite.summarize_controls, "swefork controls --all --write"),
-                ("blind", of_suite.summarize_blind_solves, "scripts/blind_solve.py grade"),
+                ("blind", of_suite.summarize_blind_solves,
+                 ".venv/bin/python scripts/blind_solve.py grade <folder> <family>"),
                 ("mutation", of_suite.summarize_mutation_tests, "swefork mutation --all --write")):
             try:
                 write_json(results / "analysis" / f"{name}.json", describe(suite, results))
@@ -465,14 +485,23 @@ def _stored_turns(folder: Path) -> list:
     return load_attempts(folder, {family.slug: family for family in load_families(FAMILIES, sorted(slugs))})
 
 
+def _folder_with_turns(name: str) -> Path | None:
+    """Where the turns of an experiment or of a played agent are. Says what there is if the name is wrong."""
+    places = [_live_folder(name), VAR / "play" / name]
+    if found := next((folder for folder in places if (folder / "attempts").is_dir()), None):
+        return found
+    known = sorted(path.parent.name for place in places for path in place.parent.glob("*/attempts"))
+    print(f"no turns are stored under {name!r}; there are: {', '.join(known) or 'none'}", file=sys.stderr)
+    return None
+
+
 def cmd_show(args: argparse.Namespace) -> int:
     """Print one stored turn: conversation, changed files and failed checks."""
     from swefork.analysis.transcript import transcript
     from swefork.checkpoints import Store
 
-    folder = _live_folder(args.experiment)
-    if not folder.exists():
-        folder = VAR / "play" / args.experiment
+    if not (folder := _folder_with_turns(args.experiment)):
+        return 2
     found = [a for a in _stored_turns(folder) if args.job in f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}"]
     for attempt in found if args.all else found[:1]:
         print(transcript(attempt, Store(folder / "store"), args.limit))
@@ -485,7 +514,8 @@ def cmd_second_look(args: argparse.Namespace) -> int:
     from swefork.analysis.second_look import run
     from swefork.checkpoints import Store
 
-    folder = _live_folder(args.experiment)
+    if not (folder := _folder_with_turns(args.experiment)):
+        return 2
     print(run(args.action, _stored_turns(folder), Store(folder / "store"), args.seed, args.folder.resolve(),
               VAR / "second_look" / f"{args.experiment}.key.json",
               ROOT / "results" / "second_look" / f"{args.experiment}.json",
@@ -520,18 +550,26 @@ def cmd_figures(args: argparse.Namespace) -> int:
     """Draw every figure of the paper from results/analysis."""
     from swefork.paper.contents import FIGURES, draw_figures
 
+    if unknown := set(args.names) - set(FIGURES):
+        print(f"no such figures: {', '.join(sorted(unknown))}; there are: {', '.join(FIGURES)}", file=sys.stderr)
+        return 2
     draw_figures(ROOT, args.names or FIGURES)
     return 0
 
 
 def cmd_paper(args: argparse.Namespace) -> int:
     """Refresh the figures, tables and numbers of the paper, then write report.tex and report.pdf."""
+    from swefork.paper.build import PaperError
     from swefork.paper.contents import FIGURES, draw_figures
     from swefork.paper.verify import write_paper
 
     draw_figures(ROOT, FIGURES)
-    for warning in write_paper(ROOT, _paper_tables()):
-        print(f"LaTeX: {warning}", file=sys.stderr)
+    try:
+        for warning in write_paper(ROOT, _paper_tables()):
+            print(f"LaTeX: {warning}", file=sys.stderr)
+    except PaperError as error:
+        print(error, file=sys.stderr)
+        return 1
     return cmd_verify_claims(argparse.Namespace(to_read=False))
 
 
@@ -539,14 +577,14 @@ def cmd_verify_claims(args: argparse.Namespace) -> int:
     """Check every number in the paper against the result files. Fails on the smallest difference."""
     from swefork.paper.claims import numbers_to_read
     from swefork.paper.contents import old_figures
-    from swefork.paper.verify import old_ledger, problems_in_paper
+    from swefork.paper.verify import old_ledger, old_repetition, problems_in_paper
     from swefork.util.jsonio import read_json
 
     if args.to_read:
         known = {name: row["text"] for name, row in read_json(ROOT / "paper" / "claims.json").items()}
         print("\n".join(numbers_to_read((ROOT / "paper" / "report.md").read_text(encoding="utf-8"), known)))
         return 0
-    problems = problems_in_paper(ROOT, _paper_tables()) + old_figures(ROOT) + old_ledger(ROOT)
+    problems = problems_in_paper(ROOT, _paper_tables()) + old_figures(ROOT) + old_ledger(ROOT) + old_repetition(ROOT)
     for problem in problems:
         print(problem, file=sys.stderr)
     print(f"{len(problems)} problems")
@@ -644,15 +682,25 @@ def build_parser() -> argparse.ArgumentParser:
     verify.set_defaults(run=cmd_verify_claims)
     folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
     folder.add_argument("family")
-    folder.add_argument("turn")
+    folder.add_argument("turn", choices=list(NODES), metavar="turn", help=", ".join(NODES))
     folder.add_argument("directory")
     folder.set_defaults(run=cmd_check_dir)
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    from swefork.families import FamilyError
+    from swefork.judges import CheckError
+
     args = build_parser().parse_args(argv)
-    return args.run(args)
+    try:
+        return args.run(args)
+    except (FamilyError, CheckError) as error:
+        print(error, file=sys.stderr)
+        return 1
+    except BrokenPipeError:  # As in `swefork show ... | head`. Python would complain once more at its end.
+        os.dup2(os.open(os.devnull, os.O_WRONLY), sys.stdout.fileno())
+        return 1
 
 
 if __name__ == "__main__":

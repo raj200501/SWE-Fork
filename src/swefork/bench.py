@@ -52,11 +52,12 @@ def grading(families: Sequence[Family]) -> list[dict[str, Any]]:
 def forking(family: Family, branches: Sequence[int] = (1, 2, 4, 8)) -> dict[str, Any]:
     """Save a state, and start several independent branches from it at the same time."""
     with tempfile.TemporaryDirectory() as folder:
-        store = Store(Path(folder))
+        store = Store(Path(folder) / "store")
         tree = family.start_with_git.overlay(dict(family.reference(FORKED_AT).items())).nested("workspace")
-        saving = [_seconds(lambda: store.put_tree(tree)) for _ in range(5)]
+        # A store writes the same content only once, so every save gets a new one.
+        saving = [_seconds(lambda n=n: Store(Path(folder) / f"new{n}").put_tree(tree)) for n in range(5)]
         name = store.put_tree(tree)
-        size = sum(path.stat().st_size for path in Path(folder).rglob("*") if path.is_file())
+        size = sum(path.stat().st_size for path in (Path(folder) / "store").rglob("*") if path.is_file())
 
         def branch(_: int) -> None:
             with AgentBox(store.get_tree(name)) as box:

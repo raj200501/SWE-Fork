@@ -45,6 +45,17 @@ def test_malformed_families_are_refused(tmp_path, file, change, complaint):
         Family(copy_with(tmp_path, file, change))
 
 
+@pytest.mark.parametrize("file", ["family.json", "hidden/checks.json", "user/checks.json"])
+def test_an_unreadable_file_is_named(tmp_path, file):
+    copy = Path(shutil.copytree(FAMILY.root, tmp_path / FAMILY.slug))
+    (copy / file).write_text((copy / file).read_text().replace(",", "", 1))
+    with pytest.raises(FamilyError, match=rf"{file}: Expecting"):
+        Family(copy)
+    (copy / file).unlink()
+    with pytest.raises(FamilyError, match=rf"{file}: No such file"):
+        Family(copy)
+
+
 def test_only_the_families_asked_for_are_read(tmp_path):
     copy_with(tmp_path, "family.json", lambda d: None)
     (tmp_path / "half_written").mkdir()

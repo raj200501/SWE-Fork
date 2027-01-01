@@ -208,7 +208,8 @@ How to work:
 ## Judges of single checks, the second look
 
 `swefork second-look` prepared the folders. `try_case` copies the work of a case into a container without a network and runs
-a probe or a script next to it. If a judge finds a defect or is unsure, others get the same instructions for this case only.
+a probe or a script next to it; `scripts/try_case.py` does the same. If a judge finds a defect or is unsure, others get the
+same instructions for this case only.
 
 ```text
 You are asked for a second opinion on tests. A benchmark gives a coding agent a series of requests from a user, and

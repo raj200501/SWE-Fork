@@ -153,3 +153,23 @@ All eight gates must pass: consistent and leak-free messages (E1), correct refer
 (E2), nothing passes without work (E3), the exception flips exactly what it should (E4), wrong solutions fail exactly as
 declared (E5), no rule can be satisfied by constants (E6), repeated runs agree (E7), and the agent's container holds no
 trace of hidden material (E8).
+
+Three more tests follow. Every scripted agent has to be graded as declared:
+
+```bash
+.venv/bin/swefork controls <slug>
+```
+
+This changes the reference solutions in many small ways. Read every change that no check has noticed, and ask whether a
+user could complain about it:
+
+```bash
+.venv/bin/swefork mutation <slug>
+```
+
+Last, somebody who sees only the starting files and the messages solves the family. What they do differently shows where
+a message leaves something open or a check is unfair:
+
+```bash
+.venv/bin/python scripts/blind_solve.py hand-out <folder> <slug>
+```

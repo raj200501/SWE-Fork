@@ -11,7 +11,7 @@ Everything the paper reports is computed from these files. `swefork analyze` wri
 | `live/shakedown*/` | trials on the development task `helpdesk_portal`. They were made to find defects in the harness, while it was still changing. **The paper uses them only for the limits of the service, for totals, and for what we expected before the start.** | `swefork run <plan>`, which `scripts/collect.sh` also calls |
 | `validation/` | the eight gates, one report for each task family | `swefork validate --all --isolated --write` |
 | `controls/` | scripted agents with known behavior, every turn with its grade | `swefork controls --all --write` |
-| `blind/` | grades for the work of an agent that saw only the starting files and the messages, at the first and at the latest grading. The work itself is not stored | `scripts/blind_solve.py hand-out` and `grade` |
+| `blind/` | grades for the work of an agent that saw only the starting files and the messages, at the first and at the latest grading. The work itself is not stored | `.venv/bin/python scripts/blind_solve.py hand-out` and `grade` |
 | `mutation/` | tiny changes of the reference solutions, one at a time, and which checks noticed them | `swefork mutation --all --write` |
 | `mutation_labels.json` | what two judges said about every change that no check noticed | AI agents, with the [instructions](../docs/INSTRUCTIONS.md) |
 | `authoring/` | time and tokens of the agents that wrote, reviewed and solved each family, and what they reported | `scripts/authoring_record.py`, from transcripts that are not published |

@@ -8,10 +8,12 @@ from __future__ import annotations
 import json
 import os
 import re
+import shutil
 import subprocess
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 from swefork.paper.claims import TAG, Claim
 from swefork.paper.quotes import quote
@@ -29,7 +31,13 @@ APPENDIX = "```{=latex}\n\\appendix\n```\n\n"
 
 
 class PaperError(ValueError):
-    """The text breaks a rule that the two output formats depend on."""
+    """The text breaks a rule that the two output formats depend on, or a program for them is missing."""
+
+
+def _run(command: list[str], **options: Any) -> subprocess.CompletedProcess[str]:
+    if shutil.which(command[0]) is None:
+        raise PaperError(f"{command[0]} is not installed (README.md says what the paper needs)")
+    return subprocess.run(command, capture_output=True, text=True, **options)
 
 
 @dataclass(frozen=True)
@@ -57,8 +65,7 @@ class Table:
 
 def references(bib: Path, cited: list[str]) -> str:
     """The cited works, in order of first use."""
-    listed = subprocess.run(["pandoc", "-f", "bibtex", "-t", "csljson", str(bib)], check=True, capture_output=True,
-                            text=True).stdout
+    listed = _run(["pandoc", "-f", "bibtex", "-t", "csljson", str(bib)], check=True).stdout
     works = {row["id"]: row for row in json.loads(listed)}
     if missing := [key for key in cited if key not in works]:
         raise PaperError(f"not in {bib.name}: {missing}")
@@ -83,11 +90,10 @@ def fill_claims(text: str, before: Mapping[str, str], now: Mapping[str, str]) ->
         if match[1] not in now:
             raise PaperError(f"unknown claim {match[1]}")
         return f"{now[match[1]]}<!--{match[1]}-->"
-    text = PLACE.sub(new, text)
     for name, old in before.items():
         if name in now and now[name] != old:
             text = text.replace(f"{old}<!--{name}-->", f"{now[name]}<!--{name}-->")
-    return text
+    return PLACE.sub(new, text)  # Last, because a new "54" also ends with an old "4".
 
 
 def refresh(text: str, tables: Mapping[str, Callable[[], Table]], root: Path) -> str:
@@ -173,20 +179,17 @@ def for_pandoc(text: str) -> str:
 
 
 def latex(text: str, paper: Path) -> str:
-    run = subprocess.run(
+    return _run(
         ["pandoc", "-f", "markdown-auto_identifiers+pipe_tables+raw_attribute", "-t", "latex", "--natbib",
          "--number-sections", "--columns=10000", f"--template={paper / 'template.tex'}",
-         f"--lua-filter={paper / 'filter.lua'}"],
-        input=for_pandoc(text), check=True, capture_output=True, text=True)
-    return run.stdout
+         f"--lua-filter={paper / 'filter.lua'}"], input=for_pandoc(text), check=True).stdout
 
 
 def pdf(paper: Path) -> list[str]:
     """Compile report.tex. Returns warnings that a reader of the PDF would notice."""
     same_bytes = {"SOURCE_DATE_EPOCH": "1798761600", "FORCE_SOURCE_DATE": "1"}
-    done = subprocess.run(["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error", "-outdir=build",
-                           "report.tex"], cwd=paper, env=os.environ | same_bytes, capture_output=True, text=True,
-                          check=False)
+    done = _run(["latexmk", "-pdf", "-interaction=nonstopmode", "-halt-on-error", "-outdir=build", "report.tex"],
+                cwd=paper, env=os.environ | same_bytes, check=False)
     log = (paper / "build" / "report.log").read_text(encoding="utf-8", errors="replace")
     if done.returncode != 0:
         errors = [line for line in log.splitlines() if line.startswith("!")]

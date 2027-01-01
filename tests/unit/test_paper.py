@@ -15,7 +15,7 @@ from swefork.judges import Verdict
 from swefork.paper import build
 from swefork.paper.claims import Claim
 from swefork.paper.quotes import QuoteError, quote, wrong
-from swefork.paper.verify import all_claims, old_ledger, problems_in_paper, write_paper
+from swefork.paper.verify import all_claims, old_ledger, old_repetition, problems_in_paper, write_paper
 from swefork.sandbox.tree import File, Tree
 from swefork.util.jsonio import write_json
 
@@ -127,6 +127,26 @@ def test_numbers_in_the_prose_follow_the_results():
     assert build.fill_claims(by_hand, now, later) == by_hand, "left alone, so that the checker can complain"
     with pytest.raises(build.PaperError, match="unknown claim"):
         build.fill_claims("{{typo}}", {}, now)
+    assert build.fill_claims("{{pairs}}", {"pairs": "4"}, {"pairs": "54"}) == "54<!--pairs-->", "and not 554"
+
+
+def test_a_missing_program_is_named(monkeypatch):
+    monkeypatch.setenv("PATH", "/nowhere")
+    with pytest.raises(build.PaperError, match="pandoc is not installed"):
+        build.latex(TEXT, PAPER)
+
+
+def test_the_repetition_with_the_frozen_code_must_have_seen_the_same_turns(tmp_path):
+    def store(name: str, **row: object) -> None:
+        (tmp_path / "results" / "analysis").mkdir(parents=True, exist_ok=True)
+        (tmp_path / "results" / "analysis" / f"{name}.json").write_text(json.dumps(row))
+
+    store("pilot-v1", turns=74, excluded={"a": "unfair"}, scored_turns=70)
+    store("pilot-v1.at-freeze", turns=74, excluded={"a": "unfair"}, scored_turns=69)
+    assert old_repetition(tmp_path) == []
+    for other in ({"turns": 67, "excluded": {"a": "unfair"}}, {"turns": 74, "excluded": {}}, {"turns": 74}):
+        store("pilot-v1.at-freeze", **other)
+        assert "other turns or families" in old_repetition(tmp_path)[0]
 
 
 @needs_pandoc
@@ -168,6 +188,7 @@ def stored_turn(root):
     return live / "attempts" / "m" / "f.r1.t1.json"
 
 
+@needs_pandoc
 def test_quotes_are_copied_from_the_results(root, stored_turn):
     assert quote(root, "user") == "> Add a mail with 20 lines.\n>\n> Thanks!\n"
     assert quote(root, "agent") == "> Added the mail.\n"
@@ -214,6 +235,7 @@ def test_a_changed_quote_is_found_and_its_numbers_need_no_claim(root, stored_tur
     assert "out of date" in "\n".join(problems_in_paper(root, TABLES))
 
 
+@needs_pandoc
 def test_quotes_from_a_task_family(root):
     (root / "fixtures").symlink_to(PAPER.parent / "fixtures")
     family, = load_families(root / "fixtures" / "families", ["helpdesk_portal"])

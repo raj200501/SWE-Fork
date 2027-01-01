@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import io
+import os
 import tarfile
 
 import pytest
@@ -42,6 +43,15 @@ def test_round_trip_keeps_modes_links_and_empty_directories():
     tree = Tree({"run.sh": File(b"#!", True), "link": Link("run.sh"), "empty": Directory()})
     back = Tree.from_gzip(tree.to_gzip())
     assert dict(back) == dict(tree)
+
+
+def test_a_folder_in_which_somebody_worked_is_read_like_the_workspace_of_an_agent(tmp_path):
+    (tmp_path / "app.py").write_text("1")
+    (tmp_path / ".venv").mkdir()
+    (tmp_path / ".venv" / "python3").symlink_to("/usr/bin/python3")
+    os.mkfifo(tmp_path / "pipe")  # Reading it would wait for ever.
+    tree = Tree.as_submitted(tmp_path)
+    assert set(tree) == {".venv", "app.py"} and "absolute link" in tree.notes[0]
 
 
 def test_hard_linked_files_keep_every_name():

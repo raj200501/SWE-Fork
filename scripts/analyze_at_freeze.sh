@@ -28,6 +28,7 @@ from swefork.util.jsonio import read_json, write_json
 
 then, commit, target = read_json(Path(sys.argv[1])), sys.argv[2], Path(sys.argv[3])
 forks = then["by_model"]["all_confirmatory"]["forks"]
-write_json(target, {"commit": commit, "scored_turns": then["scored_turns"], "tests": then["tests"], "forks": forks})
+write_json(target, {"commit": commit, "forks": forks} | {
+    key: then[key] for key in ("turns", "scored_turns", "excluded", "tests")})
 print(f"{target}: forks and tests as the code of {commit[:7]} computes them")
 PY

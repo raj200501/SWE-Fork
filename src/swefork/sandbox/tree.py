@@ -163,9 +163,17 @@ class Tree(Mapping[str, Node]):
                 nodes[name] = Link(str(path.readlink()))
             elif path.is_dir():
                 nodes[name] = Directory()
-            else:
+            elif path.is_file():
                 nodes[name] = File(path.read_bytes(), bool(path.stat().st_mode & 0o111))
         return cls(nodes)
+
+    @classmethod
+    def as_submitted(cls, root: Path) -> Tree:
+        """Read a directory in which somebody has worked, by the rules for the workspace of an agent.
+
+        For example, a virtual environment holds links to the Python of its machine, which lead nowhere in a container.
+        """
+        return cls.from_tar(io.BytesIO(cls.from_directory(root).to_tar()))
 
     @classmethod
     def from_gzip(cls, data: bytes, limits: Limits | None = None) -> Tree:

@@ -14,6 +14,7 @@ from swefork.paper.claims import (
     unbacked_numbers,
     wrong_claims,
 )
+from swefork.paper.quotes import QuoteError
 from swefork.util.jsonio import read_json, read_lines, write_json
 
 Tables = Mapping[str, Callable[[], build.Table]]
@@ -66,14 +67,23 @@ def problems_in_paper(root: Path, tables: Tables) -> list[str]:
             problems.append("a table or the list of references is out of date; run: swefork paper")
         if build.latex(text, paper) != (paper / "report.tex").read_text(encoding="utf-8"):
             problems.append("report.tex does not come from report.md; run: swefork paper")
-    except (ClaimError, build.PaperError) as error:
+    except (ClaimError, QuoteError, build.PaperError) as error:
         problems.append(f"the paper cannot be rebuilt: {error}")
     return problems
+
+
+def old_repetition(root: Path) -> list[str]:
+    """The analysis with the code of the freeze is started by hand. It must have seen the same turns and families."""
+    now, then = (read_json(root / "results" / "analysis" / f"pilot-v1{kind}.json") for kind in ("", ".at-freeze"))
+    return [] if all(now[key] == then.get(key) for key in ("turns", "excluded")) else [
+        "pilot-v1.at-freeze.json was made from other turns or families; run: "
+        "scripts/analyze_at_freeze.sh configs/experiments/pilot-v1.json"]
 
 
 def old_ledger(root: Path) -> list[str]:
     """The ledger sums up a database that only the collecting machine has. It must cover every published request."""
     covered = read_json(root / "results" / "ledger.json")["last"]
     last = max((row["at"] for path in root.glob("results/live/*/calls.jsonl") for row in read_lines(path)), default="")
-    return [f"results/ledger.json ends at {covered}, but the last request was at {last}; run: swefork ledger"
+    return [f"results/ledger.json ends at {covered}, but the last request was at {last}; "
+            "run on the machine that collected the turns: swefork ledger"
             ] if covered < last else []

@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
 """Can somebody who knows only the messages pass every check? Hand a family out, then grade what comes back.
 
-    scripts/blind_solve.py hand-out <folder> <family>...   one folder per family, with nothing hidden in it
-    scripts/blind_solve.py grade <folder> <family>...      grade the copies and write results/blind/<family>.json
+    .venv/bin/python scripts/blind_solve.py hand-out <folder> <family>...
+        makes one folder per family, with nothing hidden in it
+    .venv/bin/python scripts/blind_solve.py grade <folder> <family>...
+        grades the copies and writes results/blind/<family>.json
 
 The solver works on messages/1.md to 5.md in order and keeps a copy of the workspace after each one in
 done/. Three more parts start again from the copy done/3.
@@ -43,7 +45,7 @@ def grade_all(family: Family, folder: Path) -> dict[str, Any]:
     """
     user, parts = Director(user_view(family)), {}
     for part, node in PARTS.items():
-        workspace, ledger = Tree.from_directory(folder / "done" / part), family.ledger_at(node)
+        workspace, ledger = Tree.as_submitted(folder / "done" / part), family.ledger_at(node)
         result = grade(family, ledger, verdicts_for(
             family, observe_trusted(workspace, family.probes_source, family.probe_names)))
         seen = user.react(ledger, user.look(workspace)).visible

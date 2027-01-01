@@ -18,7 +18,7 @@ reference solution:
 | `<family>--t4-neutral-bug` | T1, T2, T3, T4 bug report | Repair without a diagnosis |
 | `<family>--t4-wrong-premise` | T1, T2, T3, T4 bug report | Repair with a wrong diagnosis |
 
-Every step writes `reward` (1 if everything that counts is right) and, where it applies, `fix`, `reuse`, `adapt` or
+In the names of the folders, hyphens replace the underscores of the family. Every step writes `reward` (1 if everything that counts is right) and, where it applies, `fix`, `reuse`, `adapt` or
 `repaired`. The reward of a trial is that of its last step.
 
 ## Run it

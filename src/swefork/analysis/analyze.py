@@ -415,9 +415,10 @@ def _status(job: Job, done: Mapping[str, Attempt], given_up: Container[str], fol
 
 def what_was_played(folder: Path, attempts: Sequence[Attempt], groups: Mapping[str, list[str]]) -> dict[str, Any]:
     """When the first turn began and the last one ended, and how many turns the models of a group have played."""
-    times = [row["at"] for row in read_lines(folder / "events.jsonl") if row["kind"] in ("started", "finished")]
+    log = read_lines(folder / "events.jsonl")  # "started" is a start of the program. The first turn follows at once.
+    began, ended = ([row["at"] for row in log if row["kind"] == kind] for kind in ("started", "finished"))
     live = [a for a in attempts if not a.scripted]
-    return {"from": min(times, default=None), "to": max(times, default=None)} | {
+    return {"from": min(began, default=None), "to": max(ended, default=None)} | {
         name: {"turns": sum(a.model in members for a in live),
                "scored": sum(a.model in members and a.scored for a in live)} for name, members in groups.items()}
 
@@ -430,11 +431,12 @@ def calls(folder: Path) -> dict[str, Any]:
         mine = [row for row in rows if row["model"] == model]
         good = [row for row in mine if row["outcome"] == "ok"]
         outcomes = Counter(row["outcome"] for row in mine)
+        named = [row["quota_limit"] for row in mine if row["outcome"] == "per_day"]  # A message can lack the number.
         days = Counter(row["quota_day"] for row in mine)
         table[model] = {
             "requests": len(mine), "answered": rate(len(good), len(mine)), "outcomes": dict(sorted(outcomes.items())),
             "overloaded": rate(outcomes["transient"], len(mine)), "daily_quota_stops": outcomes["per_day"],
-            "daily_limit": max((row["quota_limit"] for row in mine if row["outcome"] == "per_day"), default=None),
+            "daily_limit": max(filter(None, named), default=None),
             "quota_days": len(days), "most_requests_in_a_day": max(days.values()),
             "served_by": {version: {"requests": len(of), "first_day": min(of), "last_day": max(of)} for version, of in
                           sorted(_days_of_versions(good).items())},

@@ -111,9 +111,10 @@ Look at a single turn, with the conversation, the changed files and what was wro
 ```
 
 Checks can be wrong too. This hands out one rejected submission for every check that has ever rejected one, and a few
-accepted ones, without the model and the branch. Somebody judges them, and `collect` instead of `hand-out` takes in what
-they say. It asks for another judge wherever one has found a defect or was unsure, and then writes the list of task
-families that the analysis has to leave out.
+accepted ones, without the model and the branch. Judges write a `verdicts.json` into the folder of each family; its form
+and the allowed words are in [`docs/INSTRUCTIONS.md`](docs/INSTRUCTIONS.md), under "Judges of single checks". Then run
+the same command with `collect` instead of `hand-out`. It asks for another judge wherever one has found a defect or was
+unsure, and at the end it writes the list of task families that the analysis has to leave out.
 
 ```bash
 .venv/bin/swefork second-look <name> hand-out /tmp/second-look
@@ -141,14 +142,17 @@ These commands work offline from the files in `results/`.
 .venv/bin/swefork figures
 ```
 
+The next one needs [pandoc](https://pandoc.org) 3 (we use 3.1.3). `swefork paper`, which writes the paper again, needs
+LaTeX as well.
+
 ```bash
 .venv/bin/swefork verify-claims
 ```
 
-`verify-claims` looks up every number in the paper again and fails on the smallest difference, and also on any number
-that no result file stands behind. Years, numbers in headings and in code, and the words from one to nine are not
-checked. A few fixed phrases are exempt, each with its reason in `paper/not-claims.json`. This lists most of what is
-skipped, so that somebody can read it:
+It looks up every number in the paper again and fails on the smallest difference, and also on any number that no result
+file stands behind. Years, numbers in headings and in code, and the words from one to nine are not checked. A few fixed
+phrases are exempt, each with its reason in `paper/not-claims.json`. This lists most of what is skipped, so that
+somebody can read it:
 
 ```bash
 .venv/bin/swefork verify-claims --to-read

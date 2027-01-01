@@ -40,7 +40,10 @@ def load_agent(where: str, replies: int) -> Agent:
     module = importlib.util.module_from_spec(spec)
     sys.modules[name] = module  # Dataclasses look for their module there.
     spec.loader.exec_module(module)
-    return getattr(module, function)(replies)
+    make = getattr(module, function, None)
+    if not callable(make):
+        raise CannotPlay(f"{file} has no function {function!r}")
+    return make(replies)
 
 
 def play(agent: Agent, name: str, family: Family, folder: Path, limits: TurnLimits, rep: int = 1,

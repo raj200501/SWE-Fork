@@ -43,7 +43,9 @@ ENCODED = re.compile(rb"[A-Za-z0-9+/_-]{40,}")  # Base64 in both alphabets, and 
 HEXADECIMAL = re.compile(rb"(?:[0-9A-Fa-f]{2})+")
 
 RULES: dict[str, re.Pattern[bytes]] = {
-    "google-api-key": re.compile(rb"AIza[0-9A-Za-z_\-]{35}"),
+    # Long base64 texts, such as the signatures in stored conversations, contain the first four letters by chance.
+    # Real keys go on with "Sy". Anything else has to stand where a word begins.
+    "google-api-key": re.compile(rb"(?:AIzaSy|(?<![0-9A-Za-z+/])AIza[0-9A-Za-z_\-]{2})[0-9A-Za-z_\-]{33}"),
     "google-auth-key": re.compile(rb"AQ\.[0-9A-Za-z_\-]{30,}"),
     "google-oauth-token": re.compile(rb"ya29\.[0-9A-Za-z_\-]{20,}"),
     "huggingface-token": re.compile(rb"\bhf_[A-Za-z0-9]{30,}"),

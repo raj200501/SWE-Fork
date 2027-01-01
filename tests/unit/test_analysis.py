@@ -338,6 +338,22 @@ PLAN = {"confirmatory_models": [LITE], "primary": {"fork": "reminder"},
         "secondary": {"history": "", "adaptation": "", "premise": "", "tests": "a remark"}}
 
 
+def test_a_start_of_the_program_is_not_the_end_of_a_turn(tmp_path):
+    rows = [("started", "10:00"), ("finished", "12:00"), ("started", "15:00")]
+    (tmp_path / "events.jsonl").write_text("".join(json.dumps({"kind": k, "at": at}) + "\n" for k, at in rows))
+    assert analysis.what_was_played(tmp_path, [], {}) == {"from": "10:00", "to": "12:00"}
+
+
+def test_a_quota_message_may_lack_its_number(tmp_path):
+    row = {"model": LITE, "latency_ms": 5, "prompt_tokens": 0, "output_tokens": 0, "list_price_usd": 0.0,
+           "quota_day": "2027-01-01", "model_version": None, "outcome": "per_day", "quota_limit": None}
+    path = tmp_path / "calls.jsonl"
+    path.write_text("".join(json.dumps(r) + "\n" for r in (row, row)))
+    assert analysis.calls(tmp_path)[LITE]["daily_limit"] is None
+    path.write_text("".join(json.dumps(r) + "\n" for r in (row, row | {"quota_limit": 500}, row)))
+    assert analysis.calls(tmp_path)[LITE]["daily_limit"] == 500
+
+
 def test_the_whole_analysis(collection):
     matrix, folder = collection
     families = {FAMILY.slug: FAMILY}

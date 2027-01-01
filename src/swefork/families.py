@@ -6,6 +6,7 @@ refuses anything malformed. It does not run code; that is the validator's job.
 """
 from __future__ import annotations
 
+import json
 import os
 import shutil
 import subprocess
@@ -32,6 +33,13 @@ _EVENTS = {"t1": EventType.INITIAL, "exception": EventType.ADD_EXCEPTION}
 
 class FamilyError(ValueError):
     """The fixture is malformed. Nothing may run on it."""
+
+
+def _read(path: Path) -> Any:
+    try:
+        return read_json(path)
+    except (OSError, json.JSONDecodeError) as error:
+        raise FamilyError(f"{path}: {getattr(error, 'strerror', None) or error}") from None
 
 
 @dataclass(frozen=True)
@@ -72,14 +80,14 @@ class Family:
     def __init__(self, root: Path) -> None:
         self.root = root
         self.slug = root.name
-        spec = read_json(root / "family.json")
+        spec = _read(root / "family.json")
         try:
-            self._read(spec)
+            self._take(spec)
         except KeyError as error:
             raise FamilyError(f"{self.slug}: missing field {error}") from None
         self._check_structure()
 
-    def _read(self, spec: Mapping[str, Any]) -> None:
+    def _take(self, spec: Mapping[str, Any]) -> None:
         self.spec = spec
         self.split: str = spec["split"]
         self.title: str = spec["title"]
@@ -105,10 +113,10 @@ class Family:
         self.entry_points = tuple(EntryPoint(target, since) for target, since in spec["entry_points"].items())
         self.controls = {name: Control(name, row["node"], frozenset(row["fails"]))
                          for name, row in spec["controls"].items()}
-        self.checks = {c.id: c for c in map(Check.from_json, read_json(self.root / "hidden/checks.json"))}
+        self.checks = {c.id: c for c in map(Check.from_json, _read(self.root / "hidden/checks.json"))}
         self.user_checks = tuple(
             UserCheck(Check.from_json({k: v for k, v in row.items() if k != "says"}), row["says"])
-            for row in read_json(self.root / "user/checks.json"))
+            for row in _read(self.root / "user/checks.json"))
 
     def _check_structure(self) -> None:
         problems: list[str] = []
@@ -321,4 +329,4 @@ def load_families(root: Path, only: Iterable[str] = (), split: str | None = None
         raise FamilyError(f"no such family: {sorted(missing)}")
     return [Family(folder) for slug, folder in folders.items()
             if (not wanted or slug in wanted)
-            and (split is None or read_json(folder / "family.json").get("split") == split)]
+            and (split is None or _read(folder / "family.json").get("split") == split)]

@@ -34,6 +34,10 @@ has to support tool calls for the model that you choose.
 message of the user. The function returns an object with two methods:
 
 ```python
+from swefork.agents import Step
+from swefork.llm.gemini import AttemptBudget, Reply
+
+
 class MyAgent:
     def describe(self) -> dict:
         """Everything that could change results: kind, model, prompt, settings. It is stored with every turn.
@@ -41,6 +45,9 @@ class MyAgent:
 
     def reply(self, contents: list[dict], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
         """The next message of the model for this conversation."""
+        answer = ...  # Ask your model here.
+        return Reply({"role": "model", "parts": [{"text": answer}]}, "stop", "my-model-1",
+                     {"prompt": 900, "output": 40}, latency_ms=1200)
 ```
 
 `contents` is the conversation so far, a list of `{"role": "user" or "model", "parts": [...]}`. A part is one of these:
@@ -51,8 +58,8 @@ class MyAgent:
 | `{"functionCall": {"name": "...", "args": {...}}}` | The model uses a tool |
 | `{"functionResponse": {"name": "...", "response": {...}}}` | What the tool returned. Results come in the order of the calls |
 
-`reply` returns a `Reply` (`swefork.llm.gemini`) with the new item, the reason why the model stopped, the version of the
-model, the number of tokens and the time in milliseconds. The harness runs the tools that it names, and asks for the next
+`reply` returns a `Reply` with the new item, the reason why the model stopped, the version of the model, the tokens that it
+read and wrote (both are needed; say 0 if you do not know them) and the time in milliseconds. The harness runs the tools that it names, and asks for the next
 reply until the agent calls `submit_stage`. The tools are described in `swefork.tools.DECLARATIONS`, and our prompt is
 `swefork.agents.SYSTEM_PROMPT`. [`examples/chat_agent.py`](../examples/chat_agent.py) is a complete agent.
 

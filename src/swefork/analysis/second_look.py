@@ -172,7 +172,8 @@ def take_verdicts(key: dict[str, dict[str, Any]], folder: Path) -> list[str]:
                 answer = said.get(place, {}).get(check, {})
                 allowed = ACCEPTED if check == NO_CHECK else OBJECTED if check.startswith(OBJECTION) else REJECTED
                 if answer.get("verdict") not in allowed or not answer.get("reason"):
-                    raise ValueError(f"{name}: no usable verdict about {check}")
+                    raise ValueError(f"{name}: no usable verdict about {check}. It needs a reason and one of: "
+                                     + ", ".join(allowed))
                 answers.append({"verdict": answer["verdict"], "reason": answer["reason"]})
     return sorted(name for name, entry in key.items() if not _done(entry))
 
