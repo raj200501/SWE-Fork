@@ -17,6 +17,7 @@ from swefork.paper.claims import TAG, Claim
 
 Cell = str | Claim
 BLOCK = re.compile(r"(<!-- begin (?P<kind>[a-z]+)(?: (?P<name>[\w.-]+))? -->\n)(?P<body>.*?)(<!-- end -->)", re.DOTALL)
+PLACE = re.compile(r"\{\{([a-z0-9][\w.:-]*)\}\}")  # Where a claim will stand.
 CITE = re.compile(r"\[([^\]\n]+)\]\(#ref-([\w-]+)\)")
 IMAGE = re.compile(r"^!\[[^\]]*\]\((?P<path>[^)\s]+)\)\n\n\*\*Figure \d+\.\*\* (?P<caption>.+)$", re.MULTILINE)
 TABLE = re.compile(r"^\*\*Table \d+\.\*\* (?P<caption>.+)\n\n(?P<table>(?:^\|.*\n)+)", re.MULTILINE)
@@ -65,6 +66,23 @@ def references(bib: Path, cited: list[str]) -> str:
         title = re.sub(r"</?span[^>]*>", "", work["title"])  # Marks of words whose case must stay as it is.
         lines.append(f'{number}. <a id="ref-{key}"></a>{who} ({year}). *{title}*. <{work["URL"]}>\n')
     return "".join(lines)
+
+
+def fill_claims(text: str, before: Mapping[str, str], now: Mapping[str, str]) -> str:
+    """Bring the numbers in the prose up to date, so that nobody has to type one.
+
+    A new claim is written as ``{{name}}``. A number that is not what the results said when the
+    paper was last built was changed by hand; it stays, and the checker complains about it.
+    """
+    def new(match: re.Match[str]) -> str:
+        if match[1] not in now:
+            raise PaperError(f"unknown claim {match[1]}")
+        return f"{now[match[1]]}<!--{match[1]}-->"
+    text = PLACE.sub(new, text)
+    for name, old in before.items():
+        if name in now and now[name] != old:
+            text = text.replace(f"{old}<!--{name}-->", f"{now[name]}<!--{name}-->")
+    return text
 
 
 def refresh(text: str, tables: Mapping[str, Callable[[], Table]], root: Path) -> str:

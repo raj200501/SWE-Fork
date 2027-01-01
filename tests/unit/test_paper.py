@@ -9,7 +9,7 @@ import pytest
 
 from swefork.paper import build
 from swefork.paper.claims import Claim
-from swefork.paper.verify import all_claims, problems_in_paper
+from swefork.paper.verify import all_claims, problems_in_paper, write_paper
 
 PAPER = Path(__file__).parents[2] / "paper"
 TEXT = """# A title
@@ -97,6 +97,29 @@ def test_every_kind_of_drift_is_found(root, file, old, new, complaint):
     assert old in path.read_text()
     path.write_text(path.read_text().replace(old, new, 1))
     assert complaint in "\n".join(problems_in_paper(root, TABLES))
+
+
+def test_numbers_in_the_prose_follow_the_results(root):
+    """A claim is written by name, and its number is brought up to date when the results change."""
+    now = {"reuse": "41.7%", "pairs": "24"}
+    text = build.fill_claims("Reuse was {{reuse}} in {{pairs}} pairs.", {}, now)
+    assert text == "Reuse was 41.7%<!--reuse--> in 24<!--pairs--> pairs."
+    later = {"reuse": "52.0%", "pairs": "24"}
+    assert build.fill_claims(text, now, later) == "Reuse was 52.0%<!--reuse--> in 24<!--pairs--> pairs."
+    by_hand = text.replace("41.7%", "99.9%")
+    assert build.fill_claims(by_hand, now, later) == by_hand, "left alone, so that the checker can complain"
+    with pytest.raises(build.PaperError, match="unknown claim"):
+        build.fill_claims("{{typo}}", {}, now)
+
+
+@needs_pandoc
+def test_building_again_after_new_results_leaves_no_problems(root, monkeypatch):
+    monkeypatch.setattr(build, "pdf", lambda paper: [])
+    (root / "r.json").write_text(json.dumps({"reuse": {"rate": 0.52, "low": 0.3, "high": 0.7}}))
+    assert problems_in_paper(root, TABLES)
+    write_paper(root, TABLES)
+    assert problems_in_paper(root, TABLES) == []
+    assert "Reuse was 52.0%<!--reuse-->" in (root / "paper" / "report.md").read_text()
 
 
 def test_numbering():

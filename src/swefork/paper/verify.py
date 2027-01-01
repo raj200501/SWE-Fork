@@ -29,10 +29,14 @@ def all_claims(root: Path, tables: Tables) -> dict[str, Claim]:
 def write_paper(root: Path, tables: Tables) -> list[str]:
     """Refresh tables, references, claims.json, report.tex and report.pdf. Returns LaTeX warnings."""
     forget_results()
-    paper = root / "paper"
-    text = build.refresh((paper / "report.md").read_text(encoding="utf-8"), tables, root)
+    paper, stored = root / "paper", root / "paper" / "claims.json"
+    rows = {name: claim.row(root) for name, claim in all_claims(root, tables).items()}
+    before = read_json(stored) if stored.exists() else {}
+    text = build.fill_claims((paper / "report.md").read_text(encoding="utf-8"),
+                             *({name: row["text"] for name, row in side.items()} for side in (before, rows)))
+    text = build.refresh(text, tables, root)
     (paper / "report.md").write_text(text, encoding="utf-8")
-    write_json(paper / "claims.json", {name: claim.row(root) for name, claim in all_claims(root, tables).items()})
+    write_json(stored, rows)
     (paper / "report.tex").write_text(build.latex(text, paper), encoding="utf-8")
     return build.pdf(paper)
 
