@@ -136,6 +136,19 @@ def cmd_handout(args: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_export_harbor(args: argparse.Namespace) -> int:
+    """Write families as multi-step tasks for Harbor. docs/HARBOR.md says what is different there."""
+    from swefork.families import load_families
+    from swefork.harbor.export import ENDS, export, write
+
+    for family in load_families(FAMILIES, args.families, split=None if args.families else "main"):
+        for end in ENDS:
+            name, files = export(family, end)
+            write(files, Path(args.directory) / name)
+        print(f"{family.slug}: {len(ENDS)} tasks")
+    return 0
+
+
 def cmd_smoke(args: argparse.Namespace) -> int:
     """Run a model through the development family. Never part of any reported result."""
     from swefork.agents import GeminiAgent
@@ -394,6 +407,10 @@ def build_parser() -> argparse.ArgumentParser:
     hand.add_argument("family")
     hand.add_argument("directory")
     hand.set_defaults(run=cmd_handout)
+    harbor = commands.add_parser("export-harbor", help=cmd_export_harbor.__doc__)
+    harbor.add_argument("directory")
+    harbor.add_argument("families", nargs="*", help="only these families (default: the whole suite)")
+    harbor.set_defaults(run=cmd_export_harbor)
     pin = commands.add_parser("pin", help=cmd_pin.__doc__)
     pin.add_argument("matrix", type=Path)
     pin.add_argument("--split", default="main", help="which families to include (default: main)")

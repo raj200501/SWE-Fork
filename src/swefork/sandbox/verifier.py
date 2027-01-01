@@ -13,6 +13,7 @@ probe is repeated, and a trivial probe is run on an empty workspace to test the 
 """
 from __future__ import annotations
 
+import contextlib
 import json
 import secrets
 import struct
@@ -26,7 +27,7 @@ from swefork.sandbox.docker import HARDENING, VERIFIER_IMAGE, InfraError, docker
 from swefork.sandbox.slots import container_slot
 from swefork.sandbox.tree import Tree, is_bytecode
 
-_OBSERVER = files("swefork.sandbox").joinpath("observer.py").read_text(encoding="utf-8")
+OBSERVER = files("swefork.sandbox").joinpath("observer.py").read_text(encoding="utf-8")
 _SELF_TEST = "PROBES = {'self_test': lambda: [1, 'two', None]}\n"
 _SELF_TEST_VALUE = [1, "two", None]
 DOCKER_FAILURE_CODES = {125, 126, 127}
@@ -66,11 +67,25 @@ class Observation:
         return cls(**row)
 
 
-def _message(nonce: str, names: list[str], source: str, archive: bytes, limits: ProbeLimits) -> bytes:
+def observer_input(nonce: str, names: list[str], source: str, archive: bytes, limits: ProbeLimits) -> bytes:
     probes = source.encode("utf-8")
     header = json.dumps({"nonce": nonce, "probes": names, "probes_bytes": len(probes), "seconds": limits.seconds,
                          "max_bytes": limits.max_bytes}).encode()
     return struct.pack(">I", len(header)) + header + probes + archive
+
+
+def read_reports(stdout: bytes, nonce: str, names: list[str]) -> dict[str, dict[str, Any]]:
+    """Reports by probe. Lines without the nonce were not written by the observer."""
+    prefix = nonce.encode()
+    lines = [line[len(prefix):] for line in stdout.split(b"\n") if line.startswith(prefix)]
+    if len(lines) > len(names):  # Someone else knows the nonce.
+        return {}
+    reports: dict[str, dict[str, Any]] = {}
+    for line in lines:
+        with contextlib.suppress(ValueError):
+            report = json.loads(line)
+            reports[report["probe"]] = report
+    return reports
 
 
 def _run_container(nonce: str, names: list[str], source: str, archive: bytes,
@@ -82,22 +97,13 @@ def _run_container(nonce: str, names: list[str], source: str, archive: bytes,
             "--memory", limits.memory, "--memory-swap", limits.memory, "--cpus", limits.cpus,
             "--tmpfs", f"/work:rw,nosuid,nodev,size={limits.work_mb}m,uid=1000,gid=1000,mode=0700",
             "--tmpfs", "/tmp:rw,nosuid,nodev,size=16m,uid=1000,gid=1000,mode=0700",
-            VERIFIER_IMAGE, "python", "-I", "-c", _OBSERVER,
-            stdin=_message(nonce, names, source, archive, limits), timeout=limits.seconds * len(names) + 45,
+            VERIFIER_IMAGE, "python", "-I", "-c", OBSERVER,
+            stdin=observer_input(nonce, names, source, archive, limits), timeout=limits.seconds * len(names) + 45,
             keep=4 * limits.max_bytes * len(names), hard_cap=max(32, len(names)) << 20)
     if output.exit_code in DOCKER_FAILURE_CODES:
         raise InfraError(f"docker run failed: {output.stderr.decode('utf-8', 'replace')[-300:]}")
-    prefix = nonce.encode()
-    reports: dict[str, dict[str, Any]] = {}
-    lines = [line for line in output.stdout.split(b"\n") if line.startswith(prefix)]
-    if len(lines) <= len(names):  # More would mean that someone else knows the nonce.
-        for line in lines:
-            try:
-                report = json.loads(line[len(prefix):])
-            except ValueError:
-                continue
-            reports[report["probe"]] = report
-    return reports, f"{len(lines)} reports, exit code {output.exit_code}, timed_out={output.timed_out}"
+    reports = read_reports(output.stdout, nonce, names)
+    return reports, f"{len(reports)} reports, exit code {output.exit_code}, timed_out={output.timed_out}"
 
 
 def _run_once(nonce: str, probe: str, source: str, archive: bytes,
@@ -130,17 +136,18 @@ def _observe_one(nonce: str, probe: str, source: str, archive: bytes, limits: Pr
             continue
         if report.get("status") in ("timeout", "crashed") and attempt < 2:
             continue  # Could be a slow or overloaded host, so it must happen twice.
-        return _observation(probe, report, attempt)
+        return to_observation(probe, report, attempt)
     if self_test():
         return Observation(probe, "observer_killed", detail=diagnosis, tries=3)
     raise InfraError(f"verifier produced no report for {probe}: {diagnosis}")
 
 
-def _clean(workspace: Tree) -> bytes:
+def probe_archive(workspace: Tree) -> bytes:
+    """What a probe gets to see: the files, without Git data and compiled code."""
     return workspace.filtered(lambda p: not is_bytecode(p) and p != ".git" and not p.startswith(".git/")).to_tar()
 
 
-def _observation(probe: str, report: dict[str, Any], tries: int) -> Observation:
+def to_observation(probe: str, report: dict[str, Any], tries: int) -> Observation:
     status = str(report.get("status"))
     seen = report.get("observation") or {}
     return Observation(probe, status, seen.get("value"), seen.get("raised"), seen.get("message"),
@@ -152,7 +159,7 @@ def observe(workspace: Tree, source: str, probes: Iterable[str], *, limits: Prob
     """Run each named probe on its own copy of ``workspace``. Raises InfraError if it cannot."""
     ensure_image(VERIFIER_IMAGE)
     limits = limits or ProbeLimits()
-    archive = _clean(workspace)
+    archive = probe_archive(workspace)
     nonce = f"obs-{secrets.token_hex(16)}:"
     names = list(dict.fromkeys(probes))
     with ThreadPoolExecutor(max_workers=max(parallel, 1)) as pool:
@@ -170,8 +177,8 @@ def observe_trusted(workspace: Tree, source: str, probes: Iterable[str],
     ensure_image(VERIFIER_IMAGE)
     limits = limits or ProbeLimits()
     names = list(dict.fromkeys(probes))
-    reports, _ = _run_container(f"obs-{secrets.token_hex(16)}:", names, source, _clean(workspace), limits)
-    found = {name: _observation(name, reports[name], 1) for name in names
+    reports, _ = _run_container(f"obs-{secrets.token_hex(16)}:", names, source, probe_archive(workspace), limits)
+    found = {name: to_observation(name, reports[name], 1) for name in names
              if name in reports and reports[name].get("status") == "ok"}
     return found | (observe(workspace, source, [n for n in names if n not in found], limits=limits)
                     if len(found) < len(names) else {})
