@@ -48,7 +48,8 @@ Three pairs of branches start from the state after turn 3:
 The harness, its tests and one development task are complete. The task suite and the first experiment are in progress;
 results will appear in [`results/`](results) and [`paper/`](paper). Until then this page makes no claims about models.
 
-All tasks are handcrafted. None of them is a real production conversation, and we say so wherever they are used.
+AI agents wrote all tasks for this purpose. None of them is a real production conversation, and we say so wherever they
+are used. A [study of public conversations](docs/TRACE_FUNNEL.md) shows how often such situations occur there.
 
 ## Try it
 
@@ -106,6 +107,14 @@ Look at a single turn, with the conversation, the changed files and what was wro
 .venv/bin/swefork show <name> t4.no_reminder
 ```
 
+Checks can be wrong too. This hands out one rejected submission for every check that has ever rejected one, and a few
+accepted ones, without the model and the branch. Somebody judges them, and `collect` instead of `hand-out` stores what
+they say.
+
+```bash
+.venv/bin/swefork second-look <name> hand-out /tmp/second-look
+```
+
 ## Reproduce the numbers
 
 These commands work offline from the files in `results/`.
@@ -130,14 +139,18 @@ that no result file stands behind.
 | Path | Contents |
 |---|---|
 | `src/swefork/engine.py`, `trajectory.py` | one turn of an episode; the tree of turns and forks |
-| `src/swefork/checkpoints.py` | saved states: files by content hash, conversation, rules, budget |
+| `src/swefork/checkpoints.py` | saved states: files by content hash, conversation, rules, what was used so far |
 | `src/swefork/ledger.py`, `grading.py`, `judges.py` | what was asked, when and where; grades from observations |
 | `src/swefork/sandbox/` | containers for agents and probes, and safe copies of workspaces |
 | `src/swefork/director.py` | the simulated user |
 | `src/swefork/runner/` | frozen experiments, job queue, quota-aware collection |
 | `src/swefork/analysis/`, `paper/` | statistics, tables, figures and the claim checker |
+| `src/swefork/traces/` | the study of public conversations; [what it found](docs/TRACE_FUNNEL.md) |
+| `src/swefork/harbor/` | export of tasks to Harbor; [what is different there](docs/HARBOR.md) |
 | `fixtures/families/` | the tasks; [how to write one](docs/AUTHORING.md) |
+| `scripts/blind_solve.py` | has a family solved by somebody who sees only the messages |
 | `results/` | every attempt with its conversation, observations and grades |
+| `docs/RESEARCH_REVIEW.md` | related work, and what is new here and what is not |
 
 ## Limits
 
