@@ -408,8 +408,9 @@ def test_the_funnel_in_the_paper_keeps_all_and_sample_apart(tmp_path):
     write_json(tmp_path / contents.AGENTLOGS, {
         "metadata_funnel": study(("has_session", 100), ("two_human_requests", 300)),
         "text_sample": {"funnel": study(("has_session", 90), ("two_human_requests", 310), ("correction", 200))}})
-    first, second, third = contents.TABLES["funnel"](tmp_path).markdown("funnel", tmp_path).splitlines()[2:]
-    assert "| has a recorded session | 100<!--t.funnel.1.2--> | 900<!--" in first
+    upper, first, second, lower, third = contents.TABLES["funnel"](tmp_path).markdown("x", tmp_path).splitlines()[2:]
+    assert upper.startswith("| **All conversations") and lower.startswith("| **The random sample")
+    assert "| has a recorded session | 100<!--t.x.2.2--> | 900<!--" in first
     assert "| people asked at least twice | 300<!--" in second, "a gate of both studies is shown for everything"
     assert "| a follow-up corrects the agent | 200<!--" in third and "| 400<!--" in third
     upper, lower = contents.FIGURES["funnel"](tmp_path).axes

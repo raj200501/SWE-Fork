@@ -230,7 +230,9 @@ def _suite(root: Path) -> Table:
 def _funnel(root: Path) -> Table:
     """Every gate of the metadata funnel over all conversations, then the text gates over the sample."""
     rows: list[list[Cell]] = []
-    for at in ("metadata_funnel", "text_sample/funnel"):
+    for at, title in (("metadata_funnel", "All conversations, by metadata"),
+                      ("text_sample/funnel", "The random sample, by what people wrote")):
+        rows.append([f"**{title}**", *[""] * 4])
         study: Any = read_json(root / AGENTLOGS)
         for key in at.split("/"):
             study = study[key]
@@ -241,7 +243,7 @@ def _funnel(root: Path) -> Table:
                              Claim(AGENTLOGS, f"{at}/gates_in_order/{place}/remaining", "int"),
                              Claim(AGENTLOGS, f"{flag}/fails", "int"),
                              Claim(AGENTLOGS, f"{flag}/fails_no_other_gate", "int")])
-    return Table(["Needed", "Rejected here first", "Left", "Fail it in any case", "Fail nothing else"], "lrrrr", rows)
+    return Table(["Gate", "Rejected here", "Left", "Fail it at all", "Fail nothing else"], "lrrrr", rows)
 
 
 def _prevalence(root: Path) -> Table:

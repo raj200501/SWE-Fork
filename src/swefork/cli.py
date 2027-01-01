@@ -394,22 +394,38 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     return 0
 
 
-def cmd_show(args: argparse.Namespace) -> int:
-    """Print one stored turn: conversation, changed files and failed checks."""
+def _stored_turns(folder: Path) -> list:
+    """Every finished turn of an experiment, with the families as they are now."""
     from swefork.analysis.outcomes import load_attempts
-    from swefork.analysis.transcript import transcript
-    from swefork.checkpoints import Store
     from swefork.families import load_families
 
-    folder = _live_folder(args.experiment)
     slugs = {path.name.partition(".")[0] for path in (folder / "attempts").glob("*/*.json")}
-    families = {family.slug: family for family in load_families(FAMILIES, sorted(slugs))}
-    found = [a for a in load_attempts(folder, families)
-             if args.job in f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}"]
+    return load_attempts(folder, {family.slug: family for family in load_families(FAMILIES, sorted(slugs))})
+
+
+def cmd_show(args: argparse.Namespace) -> int:
+    """Print one stored turn: conversation, changed files and failed checks."""
+    from swefork.analysis.transcript import transcript
+    from swefork.checkpoints import Store
+
+    folder = _live_folder(args.experiment)
+    found = [a for a in _stored_turns(folder) if args.job in f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}"]
     for attempt in found if args.all else found[:1]:
         print(transcript(attempt, Store(folder / "store"), args.limit))
     print(f"({len(found)} turns match)", file=sys.stderr)
     return 0 if found else 1
+
+
+def cmd_second_look(args: argparse.Namespace) -> int:
+    """Hand out checks that rejected live work, without the model and the branch, or collect what judges say."""
+    from swefork.analysis.second_look import run
+    from swefork.checkpoints import Store
+
+    folder = _live_folder(args.experiment)
+    print(run(args.action, _stored_turns(folder), Store(folder / "store"), args.seed, args.folder.resolve(),
+              VAR / "second_look" / f"{args.experiment}.key.json",
+              ROOT / "results" / "second_look" / f"{args.experiment}.json"))
+    return 0
 
 
 def cmd_bench(args: argparse.Namespace) -> int:
@@ -527,6 +543,12 @@ def build_parser() -> argparse.ArgumentParser:
     show.add_argument("--all", action="store_true", help="every turn that matches, not only the first")
     show.add_argument("--limit", type=int, default=1200, help="characters shown of each tool call and result")
     show.set_defaults(run=cmd_show)
+    look = commands.add_parser("second-look", help=cmd_second_look.__doc__)
+    look.add_argument("experiment", help="name of a folder in results/live")
+    look.add_argument("action", choices=("hand-out", "collect"))
+    look.add_argument("folder", type=Path, help="gets one folder per family; judges add a verdicts.json to each")
+    look.add_argument("--seed", type=int, default=20270101)
+    look.set_defaults(run=cmd_second_look)
     bench = commands.add_parser("bench", help=cmd_bench.__doc__)
     bench.add_argument("families", nargs="*")
     bench.add_argument("--write", action="store_true", help="store the report in results/benchmark.json")
