@@ -70,6 +70,26 @@ def cmd_validate(args: argparse.Namespace) -> int:
     return 1 if failed else 0
 
 
+def cmd_check_dir(args: argparse.Namespace) -> int:
+    """Grade the workspace in a directory as if it had been submitted at a given turn."""
+    from swefork.families import load_families
+    from swefork.grading import grade, observe_hidden, verdicts_for
+    from swefork.sandbox.tree import Tree
+
+    family, = load_families(FAMILIES, [args.family])
+    verdicts = verdicts_for(family, observe_hidden(family, Tree.from_directory(Path(args.directory))))
+    result = grade(family, family.ledger_at(args.turn), verdicts)
+    for check in sorted(result.violations):
+        seen = verdicts[check]
+        what = "replaced behavior is still there" if check in result.stale else f"{seen.status}, saw {seen.seen!r}"
+        print(f"FAIL {check}: {what[:600]}")
+    for check, ok in result.inaccessible.items():
+        print(f"(not disclosed, not counted) {check}: {'matches' if ok else 'differs'}")
+    print(f"{len(result.graded) + len(result.stale) - len(result.violations)} of "
+          f"{len(result.graded) + len(result.stale)} checks are right at {args.turn}")
+    return 0 if result.passed else 1
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swefork", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -82,6 +102,11 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--isolated", action="store_true", help="one container per probe, as for real submissions")
     check.add_argument("--write", action="store_true", help="store the reports in results/validation")
     check.set_defaults(run=cmd_validate)
+    folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
+    folder.add_argument("family")
+    folder.add_argument("turn")
+    folder.add_argument("directory")
+    folder.set_defaults(run=cmd_check_dir)
     return parser
 
 
