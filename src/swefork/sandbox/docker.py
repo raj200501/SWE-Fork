@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import contextlib
+import functools
+import hashlib
 import subprocess
 import threading
 import time
@@ -9,8 +11,23 @@ from dataclasses import dataclass
 from typing import IO
 
 # Pinned by digest, so that every run uses the same interpreter and tools.
-AGENT_IMAGE = "python@sha256:6a5147c10864953ec4f0bfb231392018cf6eef451f6226a1355f8009864d4a31"  # 3.12
-VERIFIER_IMAGE = "python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"  # 3.12-slim
+BASE_IMAGES = {
+    "agent": "python@sha256:6a5147c10864953ec4f0bfb231392018cf6eef451f6226a1355f8009864d4a31",     # 3.12
+    "verifier": "python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76",  # 3.12-slim
+}
+# The official images ship without bytecode. On a read-only root every start of Python would
+# compile the standard library again, which made one probe four times slower.
+_DOCKERFILE = """FROM {base}
+RUN python -m compileall -q -j 0 --invalidation-mode unchecked-hash /usr/local/lib/python3.12 || true
+"""
+
+
+def _tag(role: str) -> str:
+    recipe = _DOCKERFILE.format(base=BASE_IMAGES[role])
+    return f"swefork-{role}:{hashlib.sha256(recipe.encode()).hexdigest()[:16]}"
+
+
+AGENT_IMAGE, VERIFIER_IMAGE = _tag("agent"), _tag("verifier")
 LABEL = "swefork"
 
 # The same restrictions apply to every container we start.
@@ -119,9 +136,18 @@ def must(output: Output, what: str) -> Output:
     return output
 
 
+@functools.cache
 def ensure_image(image: str) -> None:
-    if docker("image", "inspect", image, timeout=20).exit_code != 0:
-        must(docker("pull", "-q", image, timeout=900), f"pulling {image}")
+    """Build one of our two images if this machine does not have it yet."""
+    if docker("image", "inspect", image, timeout=20).exit_code == 0:
+        return
+    role = next(name for name in BASE_IMAGES if image == _tag(name))
+    base = BASE_IMAGES[role]
+    if docker("image", "inspect", base, timeout=20).exit_code != 0:
+        must(docker("pull", "-q", base, timeout=900), f"pulling {base}")
+    recipe = _DOCKERFILE.format(base=base).encode()
+    must(docker("build", "-q", "--network", "none", "-t", image, "-", stdin=recipe, timeout=900),
+         f"building {image}")
 
 
 def remove_leftovers() -> int:

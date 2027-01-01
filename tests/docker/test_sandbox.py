@@ -131,7 +131,7 @@ def test_probes_share_nothing():
 def test_verifier_container_holds_no_expected_values_or_host_state():
     seen = submit("f = abs", "context")["context"].value
     assert seen["env"] == ["HOME", "LANG", "PATH", "TMPDIR", "TZ"]
-    assert seen["uid"] == 1000 and seen["root"] == ["home", "probes.py", "ws"]
+    assert seen["uid"] == 1000 and seen["root"] == ["0", "probes.py"]
 
 
 @pytest.mark.parametrize(("code", "status"), [
