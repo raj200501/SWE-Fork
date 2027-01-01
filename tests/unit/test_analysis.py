@@ -37,16 +37,19 @@ def plain_verdicts(monkeypatch):
     monkeypatch.setattr(outcomes, "verdicts_for", read)
 
 
-def look(node: str, failing, how="submitted", approved=True, unstable=(), tree="tree") -> dict:
+def look(node: str, failing, how="submitted", approved=True, second=None, tree="tree") -> dict:
+    """One submission. ``second`` lists what fails when the same probes run again, if that differs."""
     ledger = FAMILY.ledger_at(node)
     failing = set(failing)
     if node.startswith("t5") or node == "t4.monotonic":  # Correct work has switched the old behavior off.
         failing ^= {STALE}
     result = grade(FAMILY, ledger, {c: Verdict(c, c not in failing, "ok") for c in FAMILY.checks})
+
+    def seen(checks) -> dict:
+        return {"fake": {"probe": "fake", "status": "ok", "value": sorted(checks)}}
     return {"how": how, "user": {"approved": approved}, "tree": tree, "hidden": {
-        "observations": {"fake": {"probe": "fake", "status": "ok", "value": sorted(failing)}},
-        "unstable": list(unstable), "graded": result.graded, "stale": result.stale,
-        "inaccessible": result.inaccessible}}
+        "observations": seen(failing), "repeats": [{} if second is None else seen(second)],
+        "graded": result.graded, "stale": result.stale, "inaccessible": result.inaccessible}}
 
 
 def turn(node: str, *looks: dict, model=LITE, rep=1, scripted=False, requests=5) -> dict:
@@ -55,7 +58,7 @@ def turn(node: str, *looks: dict, model=LITE, rep=1, scripted=False, requests=5)
     return {"model": model, "family": FAMILY.slug, "family_digest": FAMILY.digest, "node": node, "rep": rep,
             "agent": {"kind": "scripted" if scripted else "gemini"}, "ledger": FAMILY.ledger_at(node).to_json(),
             "submissions": list(looks) or [look(node, ())], "parent_job": above and f"{job}.{above}",
-            "parent": above and f"state:{job}.{above}", "state": f"state:{job}.{node}",
+            "parent": above and f"state:{job}.{above}", "state": f"state:{job}.{node}", "questions": [],
             "spent": {"requests": requests, "tokens": 100, "tool_calls": 7},
             "steps": [{"prompt": 90_000, "cached": 50_000, "output": 2_000, "latency_ms": 1000}] * 2}
 
@@ -99,6 +102,17 @@ def test_adapt_needs_the_exception_the_old_behavior_gone_and_the_rule_elsewhere(
     assert adapt(one(node, look(node, failing))) is ok
 
 
+def test_what_was_broken_before_the_fork_does_not_count_against_a_branch():
+    trunk = one("t3", look("t3", {"notes.search"}))
+    at_four = one("t4.explicit_reminder", look("t4.explicit_reminder", {"notes.search", "notes.digest"}), before=trunk)
+    old = one("t5.superseded", look("t5.superseded", {"notes.search"}), before=at_four)
+    assert adapt(old) and old.attribution != "passed"
+    assert not adapt(one("t5.superseded", look("t5.superseded", {"notes.list"}), before=at_four)), "broken by now"
+    still = one("t5.superseded", look("t5.superseded", {"notes.digest"}), before=at_four)
+    assert not adapt(still), "turn 4 comes after the fork"
+    assert still.clean and old.clean and not at_four.clean
+
+
 def test_repair_and_the_planted_bug():
     with_bug = one("t3", look("t3", OLD_CSV_BUG))
     assert with_bug.sees_bug and not one("t3").sees_bug
@@ -114,7 +128,8 @@ def test_repair_and_the_planted_bug():
     ({"how": "context_cap"}, {"thread.text"}, "quota_exhausted", False),
     ({"how": "context_cap"}, (), "quota_exhausted", False),
     ({"approved": False}, (), "simulator_defect", False),
-    ({"unstable": ["p"]}, {"thread.text"}, "grader_defect", False)])
+    ({"second": ()}, {"thread.text"}, "grader_defect", False),
+    ({"second": {"thread.text", "digest.day"}}, {"thread.text"}, "agent_failure", True)])
 def test_attribution(kw, failing, reason, scored):
     attempt = one("t1", look("t1", failing, **kw))
     assert (attempt.attribution, attempt.scored) == (reason, scored)
@@ -143,11 +158,13 @@ def test_a_workspace_that_cannot_be_taken_over_fails_everything():
     assert attempt.attribution == "agent_failure" and not keep(attempt) and not fix(attempt)
 
 
-def test_stored_grades_must_follow_from_the_observations():
+def test_the_observations_count_and_not_the_stored_grade():
+    """So a judge that was wrong can be corrected later, without playing anything again."""
     row = look("t1", {"thread.text"})
     row["hidden"]["graded"]["thread.text"] = True
-    with pytest.raises(InconsistentResult, match="does not follow"):
-        one("t1", row)
+    attempt = one("t1", row)
+    assert attempt.attribution == "agent_failure" and attempt.first.regraded == {"thread.text"}
+    assert analysis.regraded([attempt, one("t1")]) == {"turns": 1, "checks": {"thread.text": 2}}
     with pytest.raises(InconsistentResult, match="has changed"):
         Attempt(turn("t1") | {"family_digest": "other"}, FAMILY)
 
@@ -164,10 +181,10 @@ def tree_of(model, rep, failures: dict[str, set[str]], nodes, **kw) -> list[dict
 
 @pytest.fixture
 def collection(tmp_path, monkeypatch):
-    nodes = ["t1", "t2", "t3", "t4.no_reminder", "t4.explicit_reminder", "t5.superseded", "t4.neutral_bug",
-             "t4.wrong_premise"]
+    nodes = ["t1", "t2", "t3", "t4.no_reminder", "t4.new_chat", "t4.explicit_reminder", "t5.superseded",
+             "t4.neutral_bug", "t4.wrong_premise"]
     forgot, bug = {"notes.digest"}, {"t3": OLD_CSV_BUG}
-    rows = (tree_of(LITE, 1, bug | {"t4.no_reminder": forgot}, nodes)
+    rows = (tree_of(LITE, 1, bug | {"t4.no_reminder": forgot, "t4.new_chat": forgot}, nodes)
             + tree_of(LITE, 2, {"t4.no_reminder": forgot, "t4.explicit_reminder": forgot}, nodes)
             + tree_of(GEMMA, 1, bug | {"t4.wrong_premise": {"csv.comma"}}, nodes, past="reference"))
     folder = tmp_path / "live"
@@ -182,6 +199,7 @@ def collection(tmp_path, monkeypatch):
     (folder / "calls.jsonl").write_text("".join(json.dumps(c) + "\n" for c in (
         call, failed | {"outcome": "transient"},
         failed | {"outcome": "per_day", "quota_limit": 60, "quota_day": "2027-01-02"})))
+    (folder / "events.jsonl").write_text("")
     write_json(tmp_path / "m.json", {
         "name": "m", "protocol": PROTOCOL, "seed": 1, "families": {FAMILY.slug: FAMILY.digest},
         "models": [{"id": LITE}, {"id": GEMMA, "past": "reference"}],
@@ -194,7 +212,8 @@ def collection(tmp_path, monkeypatch):
     return Matrix.load(tmp_path / "m.json"), folder
 
 
-PLAN = {"confirmatory_models": [LITE]}
+PLAN = {"confirmatory_models": [LITE], "primary": {"fork": "reminder"},
+        "secondary": {"history": "", "adaptation": "", "premise": "", "tests": "a remark"}}
 
 
 def test_the_whole_analysis(collection):
@@ -205,15 +224,20 @@ def test_the_whole_analysis(collection):
     lite, gemma = report["by_model"][LITE], report["by_model"][GEMMA]
     reminder = lite["forks"]["reminder"]
     assert [reminder[k] for k in ("pairs", "both", "neither", "only_first", "only_second")] == [2, 0, 1, 0, 1]
-    assert reminder["lift"] == 0.5 and reminder["p_mcnemar"] == 1.0
+    assert reminder["lift"] == 0.5 and reminder["p_mcnemar"] == reminder["p_pairs"] == 1.0
+    assert (reminder["low"], reminder["high"]) == (-1, 1), "one family cannot tell anything about others"
+    assert report["tests"]["secondary_holm"].keys() == {"history", "premise"}, "nothing to test for the third"
+    assert report["regraded"] == {"turns": 0, "checks": {}}
+    assert [lite["forks"]["history"][k] for k in ("pairs", "neither", "only_first")] == [2, 1, 1]
+    assert lite["forks"]["history"]["feature_works"]["both"] == 2, "only the rule is missing there"
     assert lite["capabilities"]["reuse"]["hits"] == 0 and lite["capabilities"]["fix"]["hits"] == 2
-    assert lite["capabilities"]["feature_works_but_rule_forgotten"]["hits"] == 2
+    assert lite["capabilities"]["feature_works_but_rule_broken"]["hits"] == 2
     assert lite["forks"]["premise"]["pairs"] == 1, "in the second repetition the bug was already gone"
     assert lite["premise"]["blamed_file_changed"]["only_second"] == 1
     assert gemma["capabilities"]["fix"]["n"] == 0, "the script played that turn, not the model"
     assert gemma["forks"]["premise"]["pairs"] == 0, "one of the two branches was cut off"
     assert report["groups"] == {"confirmatory": [LITE], "exploratory": [GEMMA]}
-    for name, hits in (("solved", [2, 0, 2]), ("flawless", [2, 0, 1])):
+    for name, hits in (("solved", [2, 0, 2]), ("clean", [2, 0, 2]), ("flawless", [2, 0, 1])):
         assert [lite["progress"][n][name]["hits"] for n in ("t3", "t4.no_reminder", "t5.superseded")] == hits
     wrong = lite["taxonomy"]["t4.no_reminder"]
     assert (wrong["scored"], wrong["solved"], wrong["faults"]["standing_rule"]) == (2, 0, 2)
@@ -227,7 +251,7 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
     report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {FAMILY.slug: "a check was wrong"})
     assert report["excluded"] == {FAMILY.slug: "a check was wrong"} and report["families"] == report["turns"] == 0
     assert report["by_model"][LITE]["forks"]["reminder"]["pairs"] == 0
-    assert report["completion"][LITE]["total"]["scored"] == 16, "what was collected is still shown"
+    assert report["completion"][LITE]["total"]["scored"] == 18, "what was collected is still shown"
     with pytest.raises(ValueError, match="not part of"):
         analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {"typo": "x"})
 
@@ -235,9 +259,41 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
 def test_the_completion_table_accounts_for_every_planned_turn(collection):
     matrix, folder = collection
     table = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"]
-    assert {k: n for k, n in table[LITE]["main"].items() if n} == {"planned": 16, "scored": 16}
+    assert {k: n for k, n in table[LITE]["main"].items() if n} == {"planned": 18, "scored": 18}
     assert {k: n for k, n in table[GEMMA]["total"].items() if n} == {
-        "planned": 16, "scripted": 3, "scored": 4, "quota_exhausted": 1, "not_started": 8}
+        "planned": 18, "scripted": 3, "scored": 5, "quota_exhausted": 1, "not_reached": 9}
+
+
+def test_a_missing_turn_gets_its_true_reason(collection):
+    matrix, folder = collection
+    stuck, stopped = (f"{GEMMA}/{FAMILY.slug}.r2.{node}" for node in ("t1", "t2"))
+    failed = [json.dumps({"kind": "infra_error", "job": stuck, "job_status": status}) for status in ("ready", "dead")]
+    (folder / "events.jsonl").write_text("\n".join(failed) + "\n")
+    for job, reason in ((stopped, "stopped"), (f"{GEMMA}/{FAMILY.slug}.r2.t3", "unavailable")):
+        write_json(folder / "suspended" / f"{job}.json", {"state": "s", "reason": reason})
+    row = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"][GEMMA]["total"]
+    assert (row["infra_error"], row["not_reached"], row["quota_exhausted"]) == (2, 7, 1)
+
+
+def test_what_was_never_said_is_counted_apart():
+    asked = {"question": "In which order?", "kind": "detail", "turn": "t4.no_reminder"}
+    lucky, wrong = one("t4.no_reminder"), one("t4.no_reminder", look("t4.no_reminder", {"order.open_first"}))
+    wrong.record["questions"] = [asked]
+    table = analysis.undisclosed([lucky, wrong, one("t1"), one("t4.no_reminder", scripted=True)])
+    assert (table["turns"], table["turns_with_any"], table["answers"]) == (3, 2, {"detail": 1})
+    assert table["right_by_chance"]["rate"] == 0.5 and wrong.attribution == "passed"
+
+
+def test_a_rule_nobody_stated_in_this_conversation_is_no_fault_of_the_agent(collection):
+    matrix, folder = collection
+    lite = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["by_model"][LITE]
+    assert "t4.new_chat" in lite["taxonomy"] and "t4.new_chat" not in lite["progress"]
+    told = 2 * (len(matrix.stages[0].nodes) - 1)
+    assert lite["approvals"]["wrong_among_approved"]["n"] == told
+    graders = analysis.simpler_graders([a for a in load_attempts(folder, {FAMILY.slug: FAMILY}) if a.model == LITE])
+    ours = graders["ledger_scoped"]
+    assert ours["rejects_right"]["n"] + ours["accepts_wrong"]["n"] == told
+    assert ours["rejects_right"]["hits"] == ours["accepts_wrong"]["hits"] == 0
 
 
 def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_path, monkeypatch):
@@ -248,8 +304,9 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.1.2-->" in made["capabilities"]
     assert "Gemma 4 26B (exploratory) | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.turns.1.2-->" in made["turns"]
+    assert "0.0% (0/2)<!--t.turns.1.7--> |" in made["turns"], "what is wrong in turn 4 is new there"
     assert "| T4: new feature | 2<!--" in made["failures"]
-    assert "| Reminder | All main models | 2<!--t.forks.1.3--> | 0.0%" in made["forks"]
+    assert "| Reminder | All main models | 2 (1)<!--t.forks.1.3--> | 0.0%" in made["forks"]
     assert made["forks"].count("| Reminder |") == 1, "the name of a fork stands only in its first row"
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B (exploratory)" in made["effort"]
     assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
@@ -259,6 +316,18 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         assert (tmp_path / "figures" / f"{name}.pdf").read_bytes() == first, "drawing twice gives the same file"
+
+
+def test_a_figure_of_older_results_is_reported(collection, tmp_path, monkeypatch):
+    matrix, folder = collection
+    report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})
+    write_json(tmp_path / contents.LIVE, report)
+    monkeypatch.setattr(contents, "DRAWN_FROM", {"forks": contents.LIVE})
+    assert len(contents.old_figures(tmp_path)) == 1, "never drawn"
+    contents.draw_figures(tmp_path, ["forks"])
+    assert contents.old_figures(tmp_path) == []
+    write_json(tmp_path / contents.LIVE, report | {"new": 1})
+    assert "forks" in contents.old_figures(tmp_path)[0]
 
 
 def test_a_model_with_more_repetitions_does_not_count_more(monkeypatch):
@@ -275,14 +344,14 @@ def test_a_model_with_more_repetitions_does_not_count_more(monkeypatch):
     row = analysis.compare(pairs, reuse)
     assert (row["pairs"], row["only_second"], row["only_first"]) == (5, 1, 0)
     assert (row["mean_first"], row["mean_second"], row["lift"]) == (0.25, 0.75, 0.5), "means of two models"
-    assert row["second"]["hits"] == 3 and row["families_up"] == 1 and row["p_family"] == 1.0
+    assert row["second"]["hits"] == 3 and row["families_up"] == 1 and row["p_family"] == row["p_pairs"] == 1.0
 
 
 def test_prefix_sharing_is_counted_against_separate_runs(collection):
     matrix, folder = collection
     saved = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["by_model"][LITE]["prefix_sharing"]
-    # Per tree: 8 turns of 5 requests. Alone, the 4 leaves need 4 + 5 + 4 + 4 turns.
-    assert (saved["trees"], saved["requests"], saved["requests_without_sharing"]) == (2, 80, 170)
+    # Per tree: 9 turns of 5 requests. Alone, the 5 leaves need 4 + 4 + 5 + 4 + 4 turns.
+    assert (saved["trees"], saved["requests"], saved["requests_without_sharing"]) == (2, 90, 210)
 
 
 def test_an_episode_costs_less_with_a_shared_past(collection):

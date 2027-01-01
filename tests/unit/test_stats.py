@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import itertools
 import random
+from fractions import Fraction
 
 import pytest
 
@@ -18,6 +19,7 @@ from swefork.analysis.stats import (
     micro,
     pairs_needed,
     sign_flip_exact,
+    sign_flip_interval,
     smallest_detectable_gain,
     wilson,
 )
@@ -45,8 +47,8 @@ def test_mcnemar_exact():
 
 def test_sign_flip_equals_brute_force():
     rng = random.Random(3)
-    for _ in range(30):
-        totals = [rng.randint(-4, 4) for _ in range(rng.randint(1, 9))]
+    for _ in range(60):
+        totals = [Fraction(rng.randint(-4, 4), rng.choice((1, 2, 3, 12))) for _ in range(rng.randint(0, 9))]
         nonzero = [abs(t) for t in totals if t]
         flips = list(itertools.product((1, -1), repeat=len(nonzero)))
         sums = [sum(s * t for s, t in zip(signs, nonzero, strict=True)) for signs in flips]
@@ -58,10 +60,23 @@ def test_sign_flip_with_single_pairs_is_mcnemar():
     assert sign_flip_exact([1] * 9 + [-1] * 2 + [0] * 7) == pytest.approx(mcnemar_exact(2, 9))
 
 
-def test_clusters_are_what_makes_evidence():
-    """Twelve pairs in one family are one observation, not twelve."""
-    assert mcnemar_exact(0, 12) < 0.001
-    assert sign_flip_exact([12]) == 1.0
+def test_many_pairs_of_one_family_say_nothing_about_other_families():
+    assert sign_flip_exact([1] * 12) < 0.001
+    assert sign_flip_exact([sum([1] * 12)]) == 1.0
+
+
+def test_the_interval_holds_exactly_what_the_test_does_not_reject():
+    rng = random.Random(4)
+    for _ in range(40):
+        gains = [Fraction(rng.choice((0, 0, 0, 1, 2, 3, 4, -1)), 4) for _ in range(rng.randint(2, 15))]
+        interval = sign_flip_interval(gains)
+        assert (sign_flip_exact(gains) > 0.05) == (interval.low <= 0 <= interval.high)
+        for edge, step in ((interval.low, -1), (interval.high, 1)):
+            inside = Fraction(edge).limit_denominator(20_000)
+            assert sign_flip_exact(gain - inside for gain in gains) > 0.05
+            assert abs(edge) == 1 or sign_flip_exact(gain - inside - Fraction(step, 1000) for gain in gains) <= 0.05
+    assert sign_flip_interval([1] * 5) == Interval(-1.0, 1.0), "five families can never exclude anything"
+    assert sign_flip_interval([0] * 20) == Interval(0.0, 0.0)
 
 
 def test_holm():

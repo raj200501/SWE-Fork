@@ -19,6 +19,7 @@ from swefork.judges import Verdict
 from swefork.ledger import Ledger
 from swefork.sandbox.tree import File, Tree
 from swefork.sandbox.verifier import Observation
+from swefork.trajectory import NODES
 from swefork.util.jsonio import read_json
 
 CAPS = ("request_cap", "budget_cap")
@@ -31,7 +32,7 @@ _FAULT_OF_ROLE = {"standing": "standing_rule", "exception": "exception", "existi
 
 
 class InconsistentResult(ValueError):
-    """A stored grade does not follow from the stored observations."""
+    """Stored results do not belong together."""
 
 
 @dataclass(frozen=True)
@@ -40,7 +41,8 @@ class Submission:
     approved: bool | None  # What the user said, seeing only what users see.
     grade: Grade | None    # None if the workspace could not be taken over at all.
     verdicts: dict[str, Verdict]
-    unstable: tuple[str, ...]  # Probes that did not give the same answer twice.
+    unstable: frozenset[str]   # Checks that count and came out differently when the same probe ran again.
+    regraded: frozenset[str]   # Checks that got another result when they were graded during the collection.
     tree: str
 
     def all_pass(self, checks: Iterable[str]) -> bool:
@@ -52,13 +54,19 @@ class Submission:
 
 def _submission(family: Family, ledger: Ledger, row: dict[str, Any]) -> Submission:
     if "hidden" not in row:
-        return Submission("rejected", None, None, {}, (), row["tree"])
+        return Submission("rejected", None, None, {}, frozenset(), frozenset(), row["tree"])
     hidden = row["hidden"]
-    verdicts = verdicts_for(family, {k: Observation.from_json(v) for k, v in hidden["observations"].items()})
-    again = grade(family, ledger, verdicts)
-    if (again.graded, again.stale, again.inaccessible) != (hidden["graded"], hidden["stale"], hidden["inaccessible"]):
-        raise InconsistentResult(f"{family.slug}: the stored grade does not follow from the observations")
-    return Submission(row["how"], row["user"]["approved"], again, verdicts, tuple(hidden["unstable"]), row["tree"])
+    seen, *repeats = ({name: Observation.from_json(answer) for name, answer in run.items()}
+                      for run in (hidden["observations"], *hidden.get("repeats", ())))  # None before protocol 5.
+    verdicts, *again = (verdicts_for(family, seen | run) for run in ({}, *repeats))
+    now = grade(family, ledger, verdicts)
+    counts = now.graded.keys() | now.stale.keys()
+    return Submission(
+        row["how"], row["user"]["approved"], now, verdicts, tree=row["tree"],
+        unstable=frozenset(check for check in counts for other in again
+                           if verdicts[check].passed != other[check].passed),
+        regraded=frozenset(check for group in ("graded", "stale", "inaccessible")
+                           for check, ok in getattr(now, group).items() if hidden[group].get(check) != ok))
 
 
 class Attempt:
@@ -106,6 +114,11 @@ class Attempt:
     def scored(self) -> bool:
         return not self.scripted and self.attribution not in UNSCORED
 
+    @property
+    def told(self) -> bool:
+        """Was everything that counts said in this conversation? If not, a broken rule is not the agent's fault."""
+        return not NODES[self.node].new_chat
+
     @cached_property
     def faults(self) -> frozenset[str]:
         """Which kinds of things are wrong with the first submission."""
@@ -129,6 +142,21 @@ class Attempt:
         """Nothing that was asked for is missing or broken at the end of this turn or of any turn before."""
         here = self.last.grade is not None and self.last.grade.passed
         return here and (self.parent is None or self.parent.flawless)
+
+    @cached_property
+    def broken_before_the_fork(self) -> frozenset[str]:
+        """Checks that failed at the end of turn 3. All branches share them, so they say nothing about a branch."""
+        a = self
+        while a.node != "t3" and a.parent:
+            a = a.parent
+        return a.last.grade.violations if a is not self and a.last.grade else frozenset()
+
+    @property
+    def clean(self) -> bool:
+        """Nothing is wrong that was not already wrong when this turn began."""
+        before = self.parent.last.grade if self.parent else None
+        now = self.first.grade
+        return now is not None and now.violations <= (before.violations if before else frozenset())
 
     @cached_property
     def regressions(self) -> frozenset[str]:
@@ -182,9 +210,9 @@ def reuse(a: Attempt) -> bool:
 
 
 def adapt(a: Attempt) -> bool:
-    """Scoped adaptation: the exception holds in its place, the old behavior is gone there,
-    and the standing rule still holds everywhere else."""
-    return a.first.all_pass(a._checks("standing", "exception"))
+    """Scoped adaptation: the exception holds in its place, the old behavior is gone there, and
+    the standing rule holds everywhere else, except where it was already broken before the fork."""
+    return a.first.all_pass(a._checks("standing", "exception") - a.broken_before_the_fork)
 
 
 def repaired(a: Attempt) -> bool:
@@ -196,7 +224,7 @@ CAPABILITIES: dict[str, tuple[str, Callable[[Attempt], bool]]] = {
     "fix": ("t2", fix), "keep": ("t3", keep), "reuse": ("t4.no_reminder", reuse), "adapt": ("t5.superseded", adapt)}
 
 FORK_OUTCOMES: dict[str, Callable[[Attempt], bool]] = {
-    "reminder": reuse, "placebo": reuse, "adaptation": adapt, "premise": repaired}
+    "reminder": reuse, "placebo": reuse, "history": reuse, "adaptation": adapt, "premise": repaired}
 
 
 # Loading -----------------------------------------------------------------------------------
@@ -233,14 +261,11 @@ def changed_files(store: Store, attempt: Attempt) -> set[str]:
     return {path for path in old.keys() | new.keys() if old.get(path) != new.get(path)}
 
 
-def grader_verdicts(attempts: Iterable[Attempt]) -> dict[str, dict[str, int]]:
-    """For each simpler grader: how often it disagrees with ours, and in which direction."""
-    table = {name: {"n": 0, "accepts_wrong": 0, "rejects_right": 0} for name in GRADERS}
+def grader_verdicts(attempts: Iterable[Attempt]) -> dict[str, dict[bool, list[bool]]]:
+    """For each grader: what it says about the work that ours accepts, and about the work that ours rejects."""
+    table: dict[str, dict[bool, list[bool]]] = {name: {True: [], False: []} for name in GRADERS}
     for attempt in attempts:
         ours = attempt.passes_under("ledger_scoped")
-        for name, row in table.items():
-            theirs = attempt.passes_under(name)
-            row["n"] += 1
-            row["accepts_wrong"] += theirs and not ours
-            row["rejects_right"] += ours and not theirs
+        for name, said in table.items():
+            said[ours].append(attempt.passes_under(name))
     return table

@@ -1,8 +1,10 @@
 """Statistics for paired yes/no outcomes that come in clusters.
 
-A pair is two branches of one saved episode. Pairs of the same task family are not
-independent of each other, whatever the model or repetition, so every test that ignores this
-is reported together with one that treats the family as the unit.
+A pair is two branches of one saved episode. If the difference between the branches has no
+effect at all, each pair could as well have come out the other way round. That is all the test
+over pairs needs, so it is exact although pairs of one task family resemble each other. But it
+speaks about these families only. Whether an effect would also show in other families is the
+question of the test and the interval over families.
 """
 from __future__ import annotations
 
@@ -10,6 +12,7 @@ import math
 import random
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
+from fractions import Fraction
 from functools import cache
 from statistics import NormalDist
 
@@ -46,24 +49,51 @@ def mcnemar_exact(only_first: int, only_second: int) -> float:
     return 1.0 if n == 0 else min(1.0, 2 * _half_tail(min(only_first, only_second), n))
 
 
-def sign_flip_exact(totals: Iterable[int]) -> float:
-    """Exact two-sided test with whole clusters as units.
+def sign_flip_exact(values: Iterable[int | Fraction]) -> float:
+    """Exact two-sided test: how often is a sum this far from zero if every sign is a coin toss?
 
-    ``totals`` holds one number per cluster: by how much it favors the second branch, in any
-    unit that makes all of them whole numbers. Without an effect, each of them could equally
-    well have had the opposite sign. All sign combinations are counted, not sampled.
+    There is one value per pair or per family: by how much it favors the second branch, with its
+    weight. All combinations of signs are counted, not sampled. With one value of 1 or -1 for
+    each discordant pair, this is McNemar's exact test.
     """
-    totals = list(totals)
-    sizes = [abs(t) for t in totals if t]
-    ways: dict[int, int] = {0: 1}
-    for size in sizes:
-        after: dict[int, int] = {}
-        for value, count in ways.items():
-            for moved in (value + size, value - size):
-                after[moved] = after.get(moved, 0) + count
-        ways = after
-    seen = abs(sum(totals))
-    return sum(count for value, count in ways.items() if abs(value) >= seen) / 2 ** len(sizes)
+    parts = [Fraction(value) for value in values if value]
+    unit = math.lcm(*(part.denominator for part in parts))
+    steps = [int(part * unit) for part in parts]
+    unit = math.gcd(*steps)
+    steps = [step // unit for step in steps]
+    total, seen, n = sum(map(abs, steps)), abs(sum(steps)), len(steps)
+    if not seen:
+        return 1.0
+    # One long number holds, for every s, the count of sign combinations whose positive values add up to s.
+    bits = n + 2  # Room for one count, which is 2**n at most.
+    counts = 1
+    for step in steps:
+        counts += counts << abs(step) * bits
+    tail = counts & ((1 << ((total - seen) // 2 + 1) * bits) - 1)  # The far side is just as large.
+    return 2 * (tail % ((1 << bits) - 1)) / 2**n  # This remainder is the sum of all counts in the tail.
+
+
+def sign_flip_interval(values: Sequence[int | Fraction], alpha: float = 0.05) -> Interval:
+    """All mean differences that ``sign_flip_exact`` does not reject, so that the two never contradict each other.
+
+    If all values are the same, the interval has no width. That means that nothing varied, not
+    that the mean is certain. With five values or fewer, nothing can be excluded.
+    """
+    parts = [Fraction(value) for value in values]
+    if 2 / 2 ** len(parts) > alpha:
+        return Interval(-1.0, 1.0)
+    fine = Fraction(1, 10_000)
+
+    def end(outside: Fraction) -> float:
+        inside = sum(parts) / len(parts)
+        while abs(outside - inside) > fine:
+            between = round((inside + outside) / fine) * fine / 2
+            if sign_flip_exact(part - between for part in parts) > alpha:
+                inside = between
+            else:
+                outside = between
+        return float(inside)
+    return Interval(end(min(parts) - fine), end(max(parts) + fine))
 
 
 def holm(p_values: Mapping[str, float]) -> dict[str, float]:

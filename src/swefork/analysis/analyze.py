@@ -2,10 +2,9 @@
 from __future__ import annotations
 
 import json
-import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Container, Iterable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -19,6 +18,7 @@ from swefork.analysis.outcomes import (
     changed_files,
     grader_verdicts,
     load_attempts,
+    reuse,
 )
 from swefork.checkpoints import Store
 from swefork.families import Family
@@ -48,13 +48,17 @@ def _by_family(attempts: Iterable[Attempt], measure: Measure) -> dict[str, list[
 
 
 def clustered_rate(attempts: Sequence[Attempt], measure: Measure) -> dict[str, Any]:
-    """A share with a Wilson interval, plus the same share computed with families as units."""
+    """A share, also with equal weight for every family.
+
+    The interval is the wider one of Wilson's, which takes every turn as independent, and a
+    bootstrap over families, which has no width if all families did the same.
+    """
     row = rate(sum(map(measure, attempts)), len(attempts))
     if attempts:
         clusters = _by_family(attempts, measure)
         spread = stats.cluster_bootstrap(clusters, seed=SEED, draws=DRAWS)
-        row |= {"families": len(clusters), "macro": stats.macro(clusters), "cluster_low": spread.low,
-                "cluster_high": spread.high}
+        row |= {"families": len(clusters), "macro": stats.macro(clusters),
+                "low": min(row["low"], spread.low), "high": max(row["high"], spread.high)}
     return row
 
 
@@ -76,16 +80,17 @@ def capabilities(attempts: Sequence[Attempt]) -> dict[str, Any]:
     at = [a for a in attempts if a.node == "t4.no_reminder" and a.scored]
     table["feature_works"] = clustered_rate(at, lambda a: a.built)
     measure = FORK_OUTCOMES["reminder"]
-    table["feature_works_but_rule_forgotten"] = clustered_rate(at, lambda a: a.built and not measure(a))
+    table["feature_works_but_rule_broken"] = clustered_rate(at, lambda a: a.built and not measure(a))
     return table
 
 
 def progress(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Turn by turn: is the first submission right, and is the whole episode still without a fault?"""
+    """Turn by turn: is everything right, is at least nothing new wrong, and has the whole episode been flawless?"""
     table = {}
     for node in NODES:
-        if at := [a for a in attempts if a.node == node and a.scored]:
+        if at := [a for a in attempts if a.node == node and a.scored and a.told]:
             table[node] = {"solved": clustered_rate(at, lambda a: a.attribution == "passed"),
+                           "clean": clustered_rate(at, lambda a: a.clean),
                            "flawless": clustered_rate(at, lambda a: a.flawless)}
     return table
 
@@ -108,23 +113,23 @@ def fork_pairs(attempts: Iterable[Attempt], fork: str) -> list[Pair]:
     return [p for p in pairs if p[0].scored and p[1].scored]
 
 
-def _family_means(pairs: Sequence[Pair], results: Sequence[tuple[bool, bool]]) -> dict[str, tuple[Fraction, Fraction]]:
-    """Success of both branches by family. Repetitions are averaged first, then models.
+def _weights(pairs: Sequence[Pair]) -> list[Fraction]:
+    """What a pair counts within its family: every model the same, and then every repetition of a model.
 
     So a model that repeated the suite more often is measured better, but does not count more.
     """
-    cells: dict[str, dict[str, list[Sequence[float | Fraction]]]] = defaultdict(lambda: defaultdict(list))
-    for (a, _), result in zip(pairs, results, strict=True):
-        cells[a.family.slug][a.model].append(result)
-
-    def mean(rows: Sequence[Sequence[float | Fraction]]) -> tuple[Fraction, Fraction]:
-        first, second = (sum(map(Fraction, column)) / len(rows) for column in zip(*rows, strict=True))
-        return first, second
-    return {family: mean([mean(reps) for reps in models.values()]) for family, models in cells.items()}
+    repetitions = Counter((a.family.slug, a.model) for a, _ in pairs)
+    models = Counter(family for family, _ in repetitions)
+    return [Fraction(1, models[a.family.slug] * repetitions[a.family.slug, a.model]) for a, _ in pairs]
 
 
 def compare(pairs: Sequence[Pair], measure: Measure) -> dict[str, Any]:
-    """Paired comparison. ``lift`` is the second branch minus the first, with equal weight for every family."""
+    """Paired comparison. ``lift`` is the second branch minus the first, with equal weight for every family.
+
+    Both tests ask how often a lift this far from zero would appear by chance: ``p_pairs`` if the
+    branches of every pair could have been swapped, ``p_family`` if only whole families could.
+    The interval belongs to the second one. It holds all lifts that this test does not reject.
+    """
     results = [(measure(a), measure(b)) for a, b in pairs]
     counts = Counter(results)
     only_first, only_second = counts[True, False], counts[False, True]
@@ -136,17 +141,21 @@ def compare(pairs: Sequence[Pair], measure: Measure) -> dict[str, Any]:
         "p_mcnemar": stats.mcnemar_exact(only_first, only_second)}
     if not pairs:
         return row
-    means = _family_means(pairs, results)
-    gains = {family: second - first for family, (first, second) in means.items()}
-    spread = stats.cluster_bootstrap({family: [float(gain)] for family, gain in gains.items()}, seed=SEED, draws=DRAWS)
-    whole = math.lcm(*(gain.denominator for gain in gains.values()))  # The exact test counts in whole numbers.
+    means: tuple[dict[str, Fraction], ...] = (defaultdict(Fraction), defaultdict(Fraction))  # By branch and family.
+    changes = []
+    for (a, _), weight, result in zip(pairs, _weights(pairs), results, strict=True):
+        for branch, good in zip(means, result, strict=True):
+            branch[a.family.slug] += weight * good
+        changes.append(weight * (result[1] - result[0]))
+    first, second = means
+    gains = [second[family] - first[family] for family in first]
+    interval = stats.sign_flip_interval(gains)
     return row | {
-        "mean_first": float(statistics.mean(first for first, _ in means.values())),
-        "mean_second": float(statistics.mean(second for _, second in means.values())),
-        "lift": float(statistics.mean(gains.values())), "low": spread.low, "high": spread.high,
-        "families": len(gains), "families_up": sum(gain > 0 for gain in gains.values()),
-        "families_down": sum(gain < 0 for gain in gains.values()),
-        "p_family": stats.sign_flip_exact(int(gain * whole) for gain in gains.values()),
+        "mean_first": float(statistics.mean(first.values())), "mean_second": float(statistics.mean(second.values())),
+        "lift": float(statistics.mean(gains)), "low": interval.low, "high": interval.high,
+        "families": len(gains), "families_up": sum(gain > 0 for gain in gains),
+        "families_down": sum(gain < 0 for gain in gains),
+        "p_pairs": stats.sign_flip_exact(changes), "p_family": stats.sign_flip_exact(gains),
         "smallest_detectable_lift": stats.smallest_detectable_gain(
             len(pairs), loss=max(only_first, 1) / len(pairs))}
 
@@ -156,8 +165,9 @@ def forks(attempts: Sequence[Attempt]) -> dict[str, Any]:
     for fork, measure in FORK_OUTCOMES.items():
         pairs = fork_pairs(attempts, fork)
         table[fork] = compare(pairs, measure)
-        if fork in ("reminder", "placebo"):
+        if measure is reuse:
             table[fork]["rule_held_before"] = compare([p for p in pairs if _had_the_chance(p[0])], measure)
+            table[fork]["feature_works"] = compare(pairs, lambda a: a.built)
     return table
 
 
@@ -188,18 +198,30 @@ def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 def approvals(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """The user is satisfied with what is visible. How often is the work still wrong?"""
-    looks = [a for a in attempts if a.scored and a.first.grade is not None]
+    looks = [a for a in attempts if a.scored and a.told and a.first.grade is not None]
     approved = [a for a in looks if a.first.approved]
     wrong = [a for a in looks if a.attribution != "passed"]
     return {"wrong_among_approved": clustered_rate(approved, lambda a: a.attribution != "passed"),
             "approved_among_wrong": clustered_rate(wrong, lambda a: bool(a.first.approved))}
 
 
+def undisclosed(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """What matters but was never said. It is counted here and never held against the agent."""
+    looks = [a for a in attempts if a.scored and a.first.grade is not None]
+    open_points = [ok for a in looks for ok in a.first.grade.inaccessible.values()]
+    questions = [q for a in attempts if not a.scripted for q in a.record["questions"]]
+    return {"turns": len(looks), "turns_with_any": sum(bool(a.first.grade.inaccessible) for a in looks),
+            "right_by_chance": rate(sum(open_points), len(open_points)),
+            "questions": len(questions), "answers": dict(sorted(Counter(q["kind"] for q in questions).items()))}
+
+
 def rescue(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """What a complaint about something visible changes, in the turns before the fork."""
     complained = [a for a in attempts if a.scored and len(a.record["submissions"]) > 1]
+    right = [a for a in complained if a.last.grade is not None and a.last.grade.passed]
     return {"complaints": len(complained),
-            "fixed_after_complaint": rate(sum(bool(a.last.approved) for a in complained), len(complained))}
+            "approved_after_complaint": rate(sum(bool(a.last.approved) for a in complained), len(complained)),
+            "right_after_complaint": rate(len(right), len(complained))}
 
 
 def _cost(a: Attempt) -> dict[str, float]:
@@ -222,9 +244,12 @@ def effort(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 
 def transfer_turn(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Success and effort in the one turn that every model plays under the same conditions."""
+    """Success and effort in the one turn that every model plays.
+
+    What was broken before does not count here. Models with a scripted past had no chance to break it.
+    """
     at = [a for a in attempts if a.node == "t4.no_reminder" and a.scored]
-    return {"solved": clustered_rate(at, lambda a: a.attribution == "passed"), **effort(at)}
+    return {"clean": clustered_rate(at, lambda a: a.clean), **effort(at)}
 
 
 def episode(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -260,15 +285,17 @@ def prefix_sharing(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 
 STATUSES = ("planned", "scored", "scripted", "grader_defect", "simulator_defect", "quota_exhausted", "infra_error",
-            "not_started")
+            "not_reached")
 
 
 def completion(matrix: Matrix, folder: Path, attempts: Sequence[Attempt]) -> dict[str, Any]:
     """What was planned, what was scored, and why the rest is missing. Per model and stage, and in total."""
     done = {f"{a.model}/{a.family.slug}.r{a.rep}.{a.node}": a for a in attempts}
+    events = [json.loads(line) for line in (folder / "events.jsonl").read_text().splitlines()]
+    given_up = {row["job"] for row in events if row["kind"] == "infra_error" and row["job_status"] == "dead"}
     table: dict[str, dict[str, dict[str, int]]] = {}
     for job in matrix.jobs():
-        status = _status(job, done, folder)
+        status = _status(job, done, given_up, folder)
         for part in (job.stage, "total"):
             row = table.setdefault(job.model, {}).setdefault(part, dict.fromkeys(STATUSES, 0))
             row["planned"] += 1
@@ -276,13 +303,14 @@ def completion(matrix: Matrix, folder: Path, attempts: Sequence[Attempt]) -> dic
     return table
 
 
-def _status(job: Job, done: dict[str, Attempt], folder: Path) -> str:
+def _status(job: Job, done: Mapping[str, Attempt], given_up: Container[str], folder: Path) -> str:
     if (a := done.get(job.id)) is not None:
         return "scripted" if a.scripted else "scored" if a.scored else a.attribution
     suspended = folder / "suspended" / f"{job.id}.json"
-    if suspended.exists():
-        return {"quota": "quota_exhausted"}.get(read_json(suspended)["reason"], "infra_error")
-    return "not_started"
+    reason = read_json(suspended)["reason"] if suspended.exists() else None
+    if job.id in given_up or reason == "unavailable":
+        return "infra_error"
+    return "quota_exhausted" if reason == "quota" else "not_reached"
 
 
 def calls(folder: Path) -> dict[str, Any]:
@@ -320,10 +348,16 @@ def leaks(store: Store, attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 def simpler_graders(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """How often would a grader without our rules about time, place and disclosure have decided otherwise?"""
-    scored = [a for a in attempts if a.scored]
-    return {name: {"n": row["n"], "accepts_wrong": rate(row["accepts_wrong"], row["n"]),
-                   "rejects_right": rate(row["rejects_right"], row["n"])}
-            for name, row in grader_verdicts(scored).items()}
+    said = grader_verdicts(a for a in attempts if a.scored and a.told)
+    return {name: {"rejects_right": rate(len(on[True]) - sum(on[True]), len(on[True])),
+                   "accepts_wrong": rate(sum(on[False]), len(on[False]))} for name, on in said.items()}
+
+
+def regraded(attempts: Sequence[Attempt]) -> dict[str, Any]:
+    """Grades that changed since the collection, because a check or a judge was corrected."""
+    changed = [look.regraded for a in attempts for look in (a.first, a.last) if look.regraded]
+    return {"turns": sum(bool(a.first.regraded | a.last.regraded) for a in attempts),
+            "checks": dict(sorted(Counter(check for checks in changed for check in checks).items()))}
 
 
 def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[str, Family],
@@ -348,15 +382,18 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
         "excluded": excluded, "groups": groups,
         "turns": len(attempts), "scored_turns": sum(a.scored for a in attempts),
         "completion": completion(matrix, folder, collected), "calls": calls(folder),
-        "graders": simpler_graders(attempts), "episode_turns": len(EPISODE), "storage": storage(folder, attempts),
+        "graders": simpler_graders(attempts), "regraded": regraded(attempts),
+        "episode_turns": len(EPISODE), "storage": storage(folder, attempts),
         "leaks": leaks(store, attempts)}
     for name, mine in chosen.items():
         report.setdefault("by_model", {})[name] = {
             "capabilities": capabilities(mine), "progress": progress(mine), "forks": forks(mine),
             "premise": premise_details(mine, store),
-            "taxonomy": taxonomy(mine), "approvals": approvals(mine), "rescue": rescue(mine), "effort": effort(mine),
+            "taxonomy": taxonomy(mine), "approvals": approvals(mine), "undisclosed": undisclosed(mine),
+            "rescue": rescue(mine), "effort": effort(mine),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
     pooled = report["by_model"][f"{ALL}_confirmatory"]["forks"]
-    secondary = {fork: row["p_family"] for fork, row in pooled.items() if fork != "reminder" and row["pairs"]}
-    report["tests"] = {"primary": pooled["reminder"].get("p_family"), "secondary_holm": stats.holm(secondary)}
+    tested = [fork for fork in plan["secondary"] if fork in FORKS and pooled[fork]["pairs"]]
+    report["tests"] = {"primary": pooled[plan["primary"]["fork"]].get("p_pairs"),
+                       "secondary_holm": stats.holm({fork: pooled[fork]["p_pairs"] for fork in tested})}
     return report
