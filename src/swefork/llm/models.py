@@ -34,6 +34,8 @@ class ModelSpec:
     # day are quoted in 429 replies to this project; 500 a day is only what users report.
     tpm: int = 250_000
     rpd: int | None = None
+    # Seconds until a request counts as lost. Overloaded services sometimes keep a connection open and never reply.
+    patience: float = 300.0
 
     @property
     def scarce(self) -> bool:
@@ -55,7 +57,7 @@ ALLOWLIST: dict[str, ModelSpec] = {
         ModelSpec("gemini-3.1-flash-lite", ListPrice(0.25, 1.50, 0.025), _ALL, 8, rpd=500),
         ModelSpec("gemini-3-flash-preview", ListPrice(0.50, 3.00, 0.05), _ALL, 4, rpd=20),
         ModelSpec("gemma-4-31b-it", None, (), 8, tpm=16_000),
-        ModelSpec("gemma-4-26b-a4b-it", None, (), 8, tpm=16_000),
+        ModelSpec("gemma-4-26b-a4b-it", None, (), 8, tpm=16_000, patience=90),  # Real replies took 20 at most.
     )
 }
 

@@ -97,7 +97,6 @@ class GeminiClient:
     transport: Transport = http_transport
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
-    timeout: float = 300.0
     max_transient_retries: int = 6
     rng: random.Random = field(default_factory=random.Random)
     _pacers: dict[str, Pacer] = field(default_factory=dict)
@@ -118,7 +117,7 @@ class GeminiClient:
         token = ""
         while True:
             url = f"{BASE_URL}/models?pageSize=200" + (f"&pageToken={token}" if token else "")
-            status, text = self.transport(url, None, key, self.timeout)
+            status, text = self.transport(url, None, key, 60)
             if status != 200:
                 raise BadRequest(status, redact(text)[:500])
             page = json.loads(text)
@@ -150,7 +149,7 @@ class GeminiClient:
             key = self.guard.key()
             started = time.monotonic()
             status, text = self.transport(f"{BASE_URL}/models/{spec.id}:generateContent",
-                                          payload, key, self.timeout)
+                                          payload, key, spec.patience)
             latency = int((time.monotonic() - started) * 1000)
             if status == 200:
                 reply = self._accept(spec, text, latency, purpose, run_key, budget)

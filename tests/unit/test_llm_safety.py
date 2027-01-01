@@ -69,6 +69,7 @@ class FakeServer:
 
     def __init__(self, *replies: tuple[int, str]) -> None:
         self.replies, self.urls, self.slept, self.now = list(replies), [], [], 0.0
+        self.timeouts: list[float] = []
 
     def sleep(self, seconds: float) -> None:
         self.slept.append(seconds)
@@ -77,6 +78,7 @@ class FakeServer:
     def __call__(self, url, body, key, timeout):
         assert isinstance(key, ApiKey)
         self.urls.append(url)
+        self.timeouts.append(timeout)
         return self.replies.pop(0) if len(self.replies) > 1 else self.replies[0]
 
 
@@ -192,6 +194,14 @@ def test_transient_errors_are_retried_then_reported_as_infrastructure(tmp_path):
     with pytest.raises(ServiceUnavailable):
         call(make(down, tmp_path), max_transient_retries=2)
     assert len(down.urls) == 3
+
+
+def test_a_silent_connection_is_given_up_after_the_patience_for_this_model(tmp_path):
+    for model in ("gemma-4-26b-a4b-it", "gemma-4-31b-it"):
+        server = FakeServer((200, ok(model)))
+        call(make(server, tmp_path), model)
+        assert server.timeouts == [ALLOWLIST[model].patience]
+    assert ALLOWLIST["gemma-4-26b-a4b-it"].patience < ALLOWLIST["gemma-4-31b-it"].patience
 
 
 def test_models_with_a_tiny_daily_quota_are_never_retried_at_once(tmp_path):
