@@ -206,6 +206,16 @@ def test_the_whole_analysis(collection):
     assert lite["effort"]["list_price_usd"]["median"] == pytest.approx(2 * (0.01 + 0.00125 + 0.003))
 
 
+def test_a_defective_family_is_left_out_for_every_model(collection):
+    matrix, folder = collection
+    report = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {FAMILY.slug: "a check was wrong"})
+    assert report["excluded"] == {FAMILY.slug: "a check was wrong"} and report["families"] == report["turns"] == 0
+    assert report["by_model"][LITE]["forks"]["reminder"]["pairs"] == 0
+    assert report["completion"][LITE]["total"]["scored"] == 16, "what was collected is still shown"
+    with pytest.raises(ValueError, match="not part of"):
+        analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {"typo": "x"})
+
+
 def test_the_completion_table_accounts_for_every_planned_turn(collection):
     matrix, folder = collection
     table = analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY})["completion"]

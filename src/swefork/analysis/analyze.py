@@ -5,7 +5,7 @@ import json
 import math
 import statistics
 from collections import Counter, defaultdict
-from collections.abc import Callable, Iterable, Sequence
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from fractions import Fraction
 from pathlib import Path
 from typing import Any
@@ -325,18 +325,28 @@ def simpler_graders(attempts: Sequence[Attempt]) -> dict[str, Any]:
             for name, row in grader_verdicts(scored).items()}
 
 
-def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[str, Family]) -> dict[str, Any]:
-    """``plan`` names the confirmatory models and the primary test. It is part of the frozen matrix."""
-    attempts = load_attempts(folder, families)
+def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[str, Family],
+            excluded: Mapping[str, str] | None = None) -> dict[str, Any]:
+    """``plan`` names the confirmatory models and the primary test. It is part of the frozen matrix.
+
+    ``excluded`` maps families that turned out to be defective to the reason. They are left out for
+    every model, except in the count of planned and finished turns.
+    """
+    excluded = dict(excluded or {})
+    if unknown := excluded.keys() - matrix.families.keys():
+        raise ValueError(f"cannot exclude {sorted(unknown)}: not part of {matrix.name}")
+    collected = load_attempts(folder, families)
+    attempts = [a for a in collected if a.family.slug not in excluded]
     store = Store(folder / "store")
     groups: dict[str, list[str]] = {"confirmatory": plan["confirmatory_models"],
                                     "exploratory": [m for m in matrix.models if m not in plan["confirmatory_models"]]}
     chosen = {m: [a for a in attempts if a.model == m] for m in matrix.models}
     chosen |= {f"{ALL}_{name}": [a for a in attempts if a.model in members] for name, members in groups.items()}
     report: dict[str, Any] = {
-        "experiment": matrix.name, "matrix_sha256": matrix.sha256, "families": len(matrix.families), "groups": groups,
+        "experiment": matrix.name, "matrix_sha256": matrix.sha256, "families": len(matrix.families) - len(excluded),
+        "excluded": excluded, "groups": groups,
         "turns": len(attempts), "scored_turns": sum(a.scored for a in attempts),
-        "completion": completion(matrix, folder, attempts), "calls": calls(folder),
+        "completion": completion(matrix, folder, collected), "calls": calls(folder),
         "graders": simpler_graders(attempts), "episode_turns": len(EPISODE), "storage": storage(folder, attempts),
         "leaks": leaks(store, attempts)}
     for name, mine in chosen.items():

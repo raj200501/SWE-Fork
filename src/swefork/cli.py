@@ -309,14 +309,21 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             print(f"{problem}; run: swefork validate --all --isolated --write && swefork controls --all --write",
                   file=sys.stderr)
             return 1
-    for path in args.matrix or sorted((ROOT / "configs" / "experiments").glob("pilot-*.json")):
+    for path in args.matrix or sorted((ROOT / "configs" / "experiments").glob("pilot-v[0-9].json")):
         matrix = Matrix.load(path.resolve())
         if not (_live_folder(matrix.name) / "calls.jsonl").exists():
             print(f"{matrix.name}: nothing collected yet")
             continue
         families = {family.slug: family for family in load_families(FAMILIES, matrix.families)}
-        report = analyze(matrix, read_json(path)["analysis_plan"], _live_folder(matrix.name), families)
+        plan, folder = read_json(path)["analysis_plan"], _live_folder(matrix.name)
+        # Families found to be defective after the start, each with its reason. The matrix itself stays frozen.
+        notes = path.with_suffix(".exclusions.json")
+        excluded = read_json(notes) if notes.exists() else {}
+        report = analyze(matrix, plan, folder, families, excluded)
         write_json(results / "analysis" / f"{matrix.name}.json", report)
+        if excluded:
+            write_json(results / "analysis" / f"{matrix.name}.all-families.json",
+                       analyze(matrix, plan, folder, families))
         print(f"{matrix.name}: {report['scored_turns']} scored turns")
         if matrix.name == "pilot-v1" and (results / "benchmark.json").exists():
             write_json(results / "analysis" / "scaling.json", scaling(results, report))
