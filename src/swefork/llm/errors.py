@@ -62,6 +62,10 @@ class ServiceUnavailable(GeminiError):
     """Transient errors continued past the retry budget."""
 
 
+class Interrupted(GeminiError):
+    """The operator asked for a stop. Raised between requests, so nothing is lost."""
+
+
 class BadRequest(GeminiError):
     """A 4xx that retrying cannot fix. This is a harness defect, not an agent failure."""
 

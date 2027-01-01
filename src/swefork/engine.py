@@ -16,7 +16,13 @@ from swefork.director import Director, user_view
 from swefork.families import Family
 from swefork.grading import grade, observe_hidden, verdicts_for
 from swefork.ledger import Ledger
-from swefork.llm.errors import AttemptCapReached, DailyQuotaExhausted, PromptTooLarge, ServiceUnavailable
+from swefork.llm.errors import (
+    AttemptCapReached,
+    DailyQuotaExhausted,
+    Interrupted,
+    PromptTooLarge,
+    ServiceUnavailable,
+)
 from swefork.llm.gemini import AttemptBudget, Reply
 from swefork.sandbox.agent_box import AgentBox
 from swefork.sandbox.tree import Tree, WorkspaceRejected
@@ -28,6 +34,7 @@ from swefork.util.redact import redact
 PROTOCOL = 1  # Raise this when a change here could alter results. It is part of every run key.
 NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
 SPENT = ("requests", "tokens", "tool_calls")
+_STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", Interrupted: "stopped"}
 
 
 @dataclass(frozen=True)
@@ -123,8 +130,8 @@ class TurnEngine:
         while True:
             try:
                 how, summary = self._converse(node, state, ledger, box, run_key)
-            except (DailyQuotaExhausted, ServiceUnavailable) as stop:
-                reason = "quota" if isinstance(stop, DailyQuotaExhausted) else "unavailable"
+            except (DailyQuotaExhausted, ServiceUnavailable, Interrupted) as stop:
+                reason = _STOP_REASONS[type(stop)]
                 turn["suspensions"].append({"at": iso(utc_now()), "reason": reason})
                 state.ledger = ledger.to_json()
                 state.tree = self.store.put_tree(box.snapshot())

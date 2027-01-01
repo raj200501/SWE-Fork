@@ -11,6 +11,8 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any
 
+from swefork.util.jsonio import append_line
+
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS api_calls (
     id INTEGER PRIMARY KEY,
@@ -63,7 +65,10 @@ class CallRecord:
 
 
 class CostLedger:
-    def __init__(self, path: Path | str) -> None:
+    """``mirror`` maps a purpose to a JSON Lines file that receives a copy of its calls."""
+
+    def __init__(self, path: Path | str, mirror: dict[str, Path] | None = None) -> None:
+        self._mirror = mirror or {}
         if path != ":memory:":
             Path(path).parent.mkdir(parents=True, exist_ok=True)
         self._lock = threading.Lock()
@@ -79,12 +84,15 @@ class CostLedger:
         marks = ", ".join(f":{name}" for name in row)
         with self._lock:
             self._db.execute(f"INSERT INTO api_calls ({columns}) VALUES ({marks})", row)
+            if (copy := self._mirror.get(call.purpose)) is not None:
+                append_line(copy, row)
 
     def requests_on(self, model: str, quota_day: str) -> int:
-        """Requests that reached the server and may count toward the daily quota."""
+        """Requests that used up daily quota. Google also counts failed ones ("request still counts
+        against quota"), so only refusals for quota and lost connections are left out."""
         with self._lock:
             row = self._db.execute(
-                "SELECT COUNT(*) AS n FROM api_calls WHERE model = ? AND quota_day = ? AND http_status = 200",
+                "SELECT COUNT(*) AS n FROM api_calls WHERE model = ? AND quota_day = ? AND http_status NOT IN (0, 429)",
                 (model, quota_day)).fetchone()
         return int(row["n"])
 
