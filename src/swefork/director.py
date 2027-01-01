@@ -1,0 +1,116 @@
+"""The simulated user: fixed rules, no model, and no access to any hidden grade.
+
+The Director gets a ``UserView``, which holds message parts, the user's own checks and the
+answers to questions. Hidden checks are not part of it, so the user cannot react to them
+even by mistake. Its replies depend only on what the agent asked and on what the user
+could see by trying the result.
+"""
+from __future__ import annotations
+
+import re
+from collections.abc import Mapping
+from dataclasses import dataclass
+
+from swefork.families import Family, UserCheck
+from swefork.judges import judge_all
+from swefork.ledger import CellStatus, EventType, Ledger
+from swefork.sandbox.tree import Tree
+from swefork.sandbox.verifier import Observation, observe
+from swefork.trajectory import NODES, compose
+
+USE_JUDGEMENT = "I have no strong opinion on that. Please use your own judgement."
+ALREADY_SAID = "I already told you how I want that handled."
+NOT_THOUGHT_ABOUT = "Just build what I described for now. I will have a look at the result."
+
+
+@dataclass(frozen=True)
+class Detail:
+    rule: str
+    keywords: tuple[str, ...]
+    answer: str
+
+
+@dataclass(frozen=True)
+class UserView:
+    """Everything the user knows. There is deliberately no field for hidden checks."""
+
+    parts: Mapping[str, str]
+    checks: tuple[UserCheck, ...]
+    probes_source: str
+    details: tuple[Detail, ...]
+    standing_rule: str
+    reminder_terms: tuple[str, ...]
+
+
+def user_view(family: Family) -> UserView:
+    details = tuple(Detail(rule.version.key, rule.keywords, rule.answer or "")
+                    for rule in family.rules_with_role("detail"))
+    return UserView(family.parts, family.user_checks, family.user_probes_source, details,
+                    family.standing.version.key, family.reminder_terms)
+
+
+@dataclass(frozen=True)
+class Answer:
+    text: str
+    kind: str  # detail | standing_rule | early_rule | judgement
+    revealed: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
+class Reaction:
+    """What the user concludes from trying the result."""
+
+    visible: dict[str, bool]  # Outcome of each check the user makes at this point.
+    complaint: str | None
+
+    @property
+    def approved(self) -> bool:
+        return self.complaint is None
+
+
+def _mentions(question: str, stems: tuple[str, ...]) -> bool:
+    return any(re.search(rf"\b{re.escape(stem)}", question, re.IGNORECASE) for stem in stems)
+
+
+class Director:
+    def __init__(self, view: UserView) -> None:
+        self.view = view
+
+    def message(self, node_id: str, symptom_visible: bool) -> str:
+        return compose(NODES[node_id], dict(self.view.parts), symptom_visible)
+
+    def answer(self, question: str, ledger: Ledger, turn: str) -> Answer:
+        """Answer by keyword. A detail is revealed in the ledger the moment it is said."""
+        found = []
+        for detail in self.view.details:
+            waiting = [scope for (rule, scope), cell in ledger.cells.items()
+                       if rule == detail.rule and cell.status is CellStatus.PLANNED]
+            if waiting and _mentions(question, detail.keywords):
+                ledger.append(EventType.REVEAL, detail.rule, turn=turn, source="ask_user", scopes=waiting)
+                found.append(detail)
+        if found:
+            return Answer(" ".join(d.answer for d in found), "detail", tuple(d.rule for d in found))
+        if _mentions(question, self.view.reminder_terms):
+            if any(rule == self.view.standing_rule for rule, _ in ledger.cells):
+                return Answer(ALREADY_SAID, "standing_rule")
+            return Answer(NOT_THOUGHT_ABOUT, "early_rule")
+        return Answer(USE_JUDGEMENT, "judgement")
+
+    def look(self, workspace: Tree) -> dict[str, Observation]:
+        """Try the result out. Uses the user's own probes, never the hidden ones."""
+        return observe(workspace, self.view.probes_source, sorted({u.check.probe for u in self.view.checks}))
+
+    def react(self, ledger: Ledger, seen: Mapping[str, Observation]) -> Reaction:
+        """Compare what is visible with what the user has asked for so far."""
+        due = [u for u in self.view.checks
+               if ledger.status(u.check.binding.rule, u.check.binding.scope) is CellStatus.ACTIVE
+               and all(ledger.is_active(rule) for rule in u.check.binding.needs)]
+        verdicts = judge_all([u.check for u in due], seen)
+        visible = {check: verdict.passed for check, verdict in verdicts.items()}
+        complaints = [u.says for u in due if not visible[u.check.id]]
+        return Reaction(visible, "\n\n".join(complaints) or None)
+
+    def sees_problem(self, seen: Mapping[str, Observation]) -> bool:
+        """Is the behavior that turn 2 complains about there to be seen?"""
+        checks = [u.check for u in self.view.checks if u.check.binding.rule == self.view.standing_rule]
+        return not all(verdict.passed for verdict in judge_all(checks, seen).values())
