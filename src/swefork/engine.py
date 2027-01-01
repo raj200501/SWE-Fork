@@ -32,7 +32,7 @@ from swefork.trajectory import NODES, Node
 from swefork.util.clock import iso, utc_now
 from swefork.util.redact import redact
 
-PROTOCOL = 6  # Raise this when a change here could alter results. It is part of every run key.
+PROTOCOL = 7  # Raise this when a change here could alter results. It is part of every run key.
 SPENT = ("requests", "tokens", "tool_calls")
 _STOP_REASONS = {DailyQuotaExhausted: "quota", ServiceUnavailable: "unavailable", AccessRefused: "refused",
                  Interrupted: "stopped"}

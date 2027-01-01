@@ -1,13 +1,17 @@
 """What a model gets to see of its own past."""
 from __future__ import annotations
 
+import json
+
 from swefork.agents import (
+    GONE,
     NOT_BY_GEMINI,
     NUDGE,
     GeminiAgent,
     ScriptedAgent,
     Step,
     as_the_user_saw_it,
+    made_to_fit,
     without_old_reasoning,
 )
 from swefork.sandbox.tree import File, Tree
@@ -76,6 +80,31 @@ def test_short_history_keeps_what_the_user_answered():
     assert as_the_user_saw_it(history) == [
         user("one"), model(ask("functionCall")), {"role": "user", "parts": [ask("functionResponse")]},
         model({"text": "Added it."}), user("two")]
+
+
+def returned(name: str, text: str) -> dict:
+    return {"role": "user", "parts": [{"functionResponse": {"name": name, "response": {"text": text}}}]}
+
+
+def test_a_long_turn_loses_old_reasoning_first_and_then_the_oldest_results():
+    def work(old_thought: list[dict], *seen: str) -> list[dict]:
+        """Five replies with their results; only the latest one has to keep its reasoning."""
+        names = ["read_file", "ask_user", "read_file", "run_bash", "read_file"]
+        return [user("x" * 400), *(item for place, name in enumerate(names) for item in (
+            model(*([THOUGHT] if place == 4 else old_thought), CALL), returned(name, seen[place])))]
+
+    full, gone = "r" * 1000, GONE
+    turn = work([THOUGHT], *[full] * 5)
+    size = len(json.dumps(turn))
+    assert made_to_fit(turn, size) == turn
+    assert made_to_fit(turn, size - 1) == work([], *[full] * 5)
+    assert made_to_fit(turn, size - 400) == work([], gone, full, full, full, full), "only as much as is needed"
+    assert made_to_fit(turn, 10) == work([], gone, full, full, full, full), \
+        "the user's answers and the results of the three latest replies always stay"
+    longer = [*turn, model(THOUGHT, CALL), returned("run_bash", full)]
+    results = [item["parts"][0]["functionResponse"]["response"]["text"] for item in made_to_fit(longer, 10)[2::2]]
+    assert results == [gone, full, gone, full, full, full]
+    assert turn == work([THOUGHT], *[full] * 5), "the stored conversation must not change"
 
 
 def test_only_gemma_gets_the_short_history():

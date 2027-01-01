@@ -6,6 +6,7 @@ controls run through exactly the same tools, user and grading as live models.
 from __future__ import annotations
 
 import itertools
+import json
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from typing import Any, Protocol
@@ -27,6 +28,10 @@ One reply can contain several tool calls, so make calls that do not depend on ea
 read several files at once."""
 
 NUDGE = "If you have finished, please call submit_stage. Otherwise go on."
+
+# The free tier refuses every Gemma prompt above 16,000 tokens. This many characters stay below that.
+LONG = 36_000
+GONE = "[No longer shown, because the conversation has become too long. Call the tool again if you need this.]"
 
 # Google's documented placeholder for function calls that Gemini did not write itself.
 NOT_BY_GEMINI = "skip_thought_signature_validator"
@@ -83,17 +88,50 @@ def as_the_user_saw_it(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return short + contents[starts[-1]:]
 
 
+def _without_reasoning_before(place: int, contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [item if i >= place or item["role"] == "user" else
+            {**item, "parts": [part for part in item["parts"] if not part.get("thought")]}
+            for i, item in enumerate(contents)]
+
+
 def without_old_reasoning(contents: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """Drop the reasoning that came before the latest user message.
 
     Gemma's model card: "Thoughts from previous model turns must not be added before the next
     user turn begins", except within a chain of tool calls.
     """
-    latest = max((i for i, item in enumerate(contents)
-                  if item["role"] == "user" and any("text" in part for part in item["parts"])), default=0)
-    return [item if i > latest or item["role"] == "user" else
-            {**item, "parts": [part for part in item["parts"] if not part.get("thought")]}
-            for i, item in enumerate(contents)]
+    return _without_reasoning_before(max((i for i, item in enumerate(contents) if item["role"] == "user" and any(
+        "text" in part for part in item["parts"])), default=0), contents)
+
+
+def _without_results(item: dict[str, Any]) -> dict[str, Any]:
+    """Replace what tools returned, but not what the user answered, and nothing that is short anyway."""
+    def shorter(part: dict[str, Any]) -> dict[str, Any]:
+        result = part.get("functionResponse")
+        if not result or result["name"] == ASK or len(json.dumps(result["response"])) < 2 * len(GONE):
+            return part
+        return {"functionResponse": {**result, "response": {"text": GONE}}}
+    return {**item, "parts": [shorter(part) for part in item["parts"]]}
+
+
+def made_to_fit(contents: list[dict[str, Any]], limit: int = LONG) -> list[dict[str, Any]]:
+    """Make room in a turn that has become too long, always in the same order.
+
+    First all reasoning goes except that of the latest reply, then the results of tools, the
+    oldest first. What the user says, what the agent did and the results of its three latest
+    replies always stay.
+    """
+    def too_long() -> bool:
+        return len(json.dumps(contents, ensure_ascii=False)) > limit
+
+    replies = [i for i, item in enumerate(contents) if item["role"] == "model"]
+    if too_long() and replies:
+        contents = _without_reasoning_before(replies[-1], contents)
+        for place in range(replies[-3] if len(replies) > 2 else 0):
+            if not too_long():
+                break
+            contents = [*contents[:place], _without_results(contents[place]), *contents[place + 1:]]
+    return contents
 
 
 class GeminiAgent:
@@ -106,14 +144,15 @@ class GeminiAgent:
     def describe(self) -> dict[str, Any]:
         return {"kind": "gemini", "model": self.model, "thinking": self.thinking or "model default",
                 "system_prompt": self.system_prompt, "tools": DECLARATIONS, "max_output_tokens": MAX_OUTPUT_TOKENS,
-                "history": "earlier turns without tool use, except questions" if self.short_history else "complete"}
+                "history": "complete" if not self.short_history else "earlier turns without tool use, except "
+                f"questions; beyond {LONG} characters also without old reasoning and the oldest results"}
 
     def reply(self, contents: list[dict[str, Any]], step: Step, budget: AttemptBudget, run_key: str) -> Reply:
         config: dict[str, Any] = {"maxOutputTokens": MAX_OUTPUT_TOKENS}
         if self.thinking:
             config["thinkingConfig"] = {"thinkingLevel": self.thinking}
         if self.short_history:
-            contents = without_old_reasoning(as_the_user_saw_it(contents))
+            contents = made_to_fit(without_old_reasoning(as_the_user_saw_it(contents)))
         body = {"systemInstruction": {"parts": [{"text": self.system_prompt}]}, "contents": contents,
                 "tools": [{"functionDeclarations": DECLARATIONS}], "generationConfig": config}
         return self.client.generate(self.model, body, purpose=self.purpose, budget=budget, run_key=run_key)
