@@ -17,6 +17,8 @@ from swefork.analysis.outcomes import (
     FORK_OUTCOMES,
     Attempt,
     InconsistentResult,
+    adapt,
+    adapt_without_addition,
     changed_files,
     grader_verdicts,
     load_attempts,
@@ -26,6 +28,7 @@ from swefork.analysis.outcomes import (
 )
 from swefork.checkpoints import Store
 from swefork.families import Family
+from swefork.judges import Verdict
 from swefork.llm.models import list_price_usd, require_allowed
 from swefork.runner.matrix import Job, Matrix
 from swefork.trajectory import FORKS, NODES, path_to
@@ -183,6 +186,8 @@ def forks(attempts: Sequence[Attempt]) -> dict[str, Any]:
         if measure is reuse:
             table[fork]["rule_held_before"] = compare([p for p in pairs if _had_the_chance(p[0])], measure)
             table[fork]["feature_works"] = compare(pairs, lambda a: a.built)
+        if measure is adapt:
+            table[fork]["without_addition"] = compare(pairs, adapt_without_addition)
     return table
 
 
@@ -221,10 +226,14 @@ def taxonomy(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 
 def failed_fixes(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Turns that fail Fix. In how many is the place that the user had shown right, and only others are wrong?"""
+    """Turns that fail Fix. If the user had shown a place where the rule was broken: is that place right now?
+
+    The user does not show one if they saw nothing wrong in what turn 1 had built.
+    """
     node, measure = CAPABILITIES["fix"]
     failed = [a for a in attempts if a.node == node and a.scored and not measure(a)]
-    return {"turns": len(failed), "right_where_shown": rate(sum(map(right_where_shown, failed)), len(failed))}
+    shown = [a for a in failed if a.record["problem_was_visible"]]
+    return {"turns": len(failed), "right_where_shown": rate(sum(map(right_where_shown, shown)), len(shown))}
 
 
 def failed_exceptions(attempts: Sequence[Attempt]) -> dict[str, int]:
@@ -236,15 +245,22 @@ def failed_exceptions(attempts: Sequence[Attempt]) -> dict[str, int]:
 
 
 def gone_without_answer(attempts: Sequence[Attempt]) -> dict[str, Any]:
-    """Replaced behavior has to be gone. A probe that crashes or runs out of time cannot show it, so it counts as gone.
+    """Replaced behavior has to be gone. If nothing answers, it cannot show, so it counts as gone.
 
-    Of the turns in which all replaced behavior counts as gone: for how many does this rest on such a probe?
+    Of the turns in which all replaced behavior counts as gone: in how many did such a probe crash, run out of
+    time, or get an error from the submitted code? In no family is an error the right answer there.
     """
+    def error(seen: Any) -> bool:
+        if isinstance(seen, dict):
+            return "raised" in seen or any(map(error, seen.values()))
+        return isinstance(seen, list) and any(map(error, seen))
+
+    def silent(verdict: Verdict) -> bool:
+        return verdict.status not in ("ok", "missing") or error(verdict.seen)
+
     gone = [a for a in attempts if a.scored and not a.scripted and a.first.grade is not None
             and a.first.grade.stale and all(a.first.grade.stale.values())]
-    silent = [a for a in gone
-              if any(a.first.verdicts[check].status not in ("ok", "missing") for check in a.first.grade.stale)]
-    return rate(len(silent), len(gone))
+    return rate(sum(any(silent(a.first.verdicts[check]) for check in a.first.grade.stale) for a in gone), len(gone))
 
 
 def approvals(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -287,7 +303,7 @@ def unfinished_work(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """
     def still_there(a: Attempt) -> bool | None:
         """At the end of the turn. Files that could not be taken over say nothing: the old ones stay."""
-        graded = [look for look in (a.first, a.last) if look.grade is not None]
+        graded = [look for look in a.looks if look.grade is not None]
         return graded[-1].all_pass([UNFINISHED]) if graded else None
 
     there = [a for a in attempts if a.scored and not a.scripted and still_there(a) is not None
@@ -458,9 +474,9 @@ def simpler_graders(attempts: Sequence[Attempt]) -> dict[str, Any]:
 
 def regraded(attempts: Sequence[Attempt]) -> dict[str, Any]:
     """Grades that changed since the collection, because a check or a judge was corrected."""
-    changed = [look.regraded for a in attempts for look in (a.first, a.last) if look.regraded]
-    return {"turns": sum(bool(a.first.regraded | a.last.regraded) for a in attempts),
-            "checks": dict(sorted(Counter(check for checks in changed for check in checks).items()))}
+    changed = [[look.regraded for look in a.looks if look.regraded] for a in attempts]
+    return {"turns": sum(map(bool, changed)),
+            "checks": dict(sorted(Counter(check for looks in changed for checks in looks for check in checks).items()))}
 
 
 def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[str, Family],
@@ -489,6 +505,7 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
         "collected": what_was_played(folder, collected, groups),
         "completion": completion(matrix, folder, collected), "calls": calls(folder),
         "graders": simpler_graders(attempts), "regraded": regraded(attempts),
+        "unusable": sum(any(look.grade is None for look in a.looks) for a in collected if not a.scripted),
         "episode_turns": len(EPISODE), "storage": storage(folder, collected),
         "leaks": leaks(store, collected), "pairs": single_pairs(chosen[f"{ALL}_confirmatory"])}
     for name, mine in chosen.items():

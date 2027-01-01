@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 import statistics
+from collections import Counter
 from collections.abc import Callable, Iterable, Sequence
 from operator import itemgetter
 from pathlib import Path
@@ -10,8 +11,9 @@ from typing import Any
 
 from swefork.families import Family
 from swefork.grading import GRADERS
-from swefork.policies import GOLD
+from swefork.policies import GOLD, policies_for
 from swefork.util.jsonio import read_json
+from swefork.validate import VERSION
 
 # Scripted agents whose work is right as far as they were told. All others have a known flaw.
 CORRECT = (GOLD, "other_detail")
@@ -22,7 +24,7 @@ MEANINGS = ("no difference", "nobody asked for it", "a check is missing")  # Of 
 
 
 class OutdatedReport(ValueError):
-    """A report does not belong to the family as it is now."""
+    """A report does not belong to the family, the gates or the scripted agents as they are now."""
 
 
 def _report(folder: Path, family: Family, digest: Callable[[dict[str, Any]], str]) -> dict[str, Any]:
@@ -55,6 +57,8 @@ def describe_suite(families: Sequence[Family], results: Path) -> dict[str, Any]:
     rows: dict[str, dict[str, Any]] = {}
     for family in families:
         report = _report(results / "validation", family, itemgetter("digest"))
+        if report.get("version") != VERSION:
+            raise OutdatedReport(f"{family.slug} has not passed the gates as they are now")
         facts = report["facts"]
         words = [len(text.split()) for text in family.parts.values()]
         rows[family.slug] = {
@@ -80,8 +84,13 @@ def _share(rows: Iterable[bool]) -> dict[str, Any]:
 
 def summarize_controls(families: Sequence[Family], results: Path) -> dict[str, Any]:
     """Were all scripted agents graded as they must be, and how would simpler graders have judged them?"""
-    rows = [row for family in families
-            for row in _report(results / "controls", family, itemgetter("family_digest"))["rows"]]
+    rows = []
+    for family in families:
+        played = _report(results / "controls", family, itemgetter("family_digest"))["rows"]
+        if Counter((row["policy"], row["turn"]) for row in played) != Counter(
+                (policy.name, turn) for policy in policies_for(family) for turn in policy.turns):
+            raise OutdatedReport(f"the scripted agents have not played {family.slug} as they are now")
+        rows += played
     names = list(dict.fromkeys(row["policy"] for row in rows))
     mine = {name: [row for row in rows if row["policy"] == name] for name in names}
     right = [row for row in rows if row["policy"] in CORRECT]
@@ -125,6 +134,8 @@ def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[st
     objections = [row.get("user_objects", report["now"]["turns"][turn]["user_objects"])
                   for report in reports for turn, row in report["first"]["turns"].items() if not row["failed"]]
     summary["user_satisfied_with_right_turns"] = _share(not said for said in objections)
+    summary["user_looked_later"] = sum(
+        any("user_objects" not in row for row in report["first"]["turns"].values()) for report in reports)
     return summary
 
 

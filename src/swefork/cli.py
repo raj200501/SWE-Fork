@@ -447,9 +447,12 @@ def cmd_analyze(args: argparse.Namespace) -> int:
             write_json(results / "analysis" / f"{matrix.name}.all-families.json",
                        analyze(matrix, plan, folder, families))
         print(f"{matrix.name}: {report['scored_turns']} scored turns")
-        if matrix.name == "pilot-v1" and (results / "benchmark.json").exists():
-            write_json(results / "analysis" / "scaling.json", scaling(results, report))
-            print("scaling: projected from measured and assumed values")
+        if matrix.name == "pilot-v1":
+            if (results / "benchmark.json").exists():
+                write_json(results / "analysis" / "scaling.json", scaling(results, report))
+                print("scaling: projected from measured and assumed values")
+            else:
+                print("no projection without results/benchmark.json; run: swefork bench --write", file=sys.stderr)
     return 0
 
 

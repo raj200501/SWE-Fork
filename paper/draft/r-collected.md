@@ -1,7 +1,7 @@
-We collected from {{collected.from}} to {{collected.to}}. In this time the four main models finished {{collected.main}}
-scored turns, and the five others {{collected.small}}. [[How far: every main model has at least one complete tree in
-every family, the Gemma models have … | what is missing.]] [[The service always answered with the version that we had
-asked for, and no version changed during this time.]]
+The first turn began on {{collected.from}}, and the last one ended on {{collected.to}}. In this time the four main
+models finished {{collected.main}} scored turns in all families, and the five others {{collected.small}}. [[How far:
+every main model has at least one complete tree in every family, the Gemma models have … | what is missing.]] [[The
+service always answered with the version that we had asked for, and no version changed during this time.]]
 
 **The second look.** The judges looked at {{look.checks}} cases in which a check had rejected a submission. Every check
 that had rejected one is among them at least once (Section 6). In {{look.wrong}} cases they found that the work was

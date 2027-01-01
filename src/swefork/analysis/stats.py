@@ -10,6 +10,7 @@ from __future__ import annotations
 
 import math
 import random
+from bisect import bisect_left
 from collections.abc import Hashable, Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from fractions import Fraction
@@ -82,18 +83,20 @@ def sign_flip_interval(values: Sequence[int | Fraction], alpha: float = 0.05) ->
     parts = [Fraction(value) for value in values]
     if 2 / 2 ** len(parts) > alpha:
         return Interval(-1.0, 1.0)
-    fine = Fraction(1, 10_000)
+    return Interval(float(_lowest(parts, alpha)), -float(_lowest([-part for part in parts], alpha)))
 
-    def end(outside: Fraction) -> float:
-        inside = sum(parts) / len(parts)
-        while abs(outside - inside) > fine:
-            between = round((inside + outside) / fine) * fine / 2
-            if sign_flip_exact(part - between for part in parts) > alpha:
-                inside = between
-            else:
-                outside = between
-        return float(inside)
-    return Interval(end(min(parts) - fine), end(max(parts) + fine))
+
+def _lowest(parts: Sequence[Fraction], alpha: float) -> Fraction:
+    """The lower end, exactly. The test changes its mind only at values that are the mean of some of the parts."""
+    def holds(mean: Fraction) -> bool:
+        return sign_flip_exact(part - mean for part in parts) > alpha
+
+    n, unit = len(parts), math.lcm(*(part.denominator for part in parts))
+    grid = range(int(min(parts) * unit * n), int(sum(parts) * unit) + 1)  # In steps of a mean of all parts.
+    top = grid[bisect_left(grid, True, key=lambda step: holds(Fraction(step, n * unit)))]
+    # A mean of fewer parts can lie between two steps, at most one for each number of parts.
+    means = sorted({Fraction(top * size // n, size * unit) for size in range(1, n + 1)})
+    return means[bisect_left(means, True, key=holds)]
 
 
 def holm(p_values: Mapping[str, float]) -> dict[str, float]:

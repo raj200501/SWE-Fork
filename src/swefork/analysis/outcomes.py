@@ -7,7 +7,7 @@ anything about it. Help that came later cannot count as skill.
 from __future__ import annotations
 
 from collections.abc import Callable, Iterable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import cached_property
 from pathlib import Path
 from typing import Any
@@ -37,7 +37,7 @@ class InconsistentResult(ValueError):
 
 @dataclass(frozen=True)
 class Submission:
-    how: str               # submitted, text_only, a cap, no_usable_reply:<reason>, or rejected.
+    how: str               # submitted, text_only, a cap, or no_usable_reply:<reason>.
     approved: bool | None  # What the user said, seeing only what users see.
     grade: Grade | None    # None if the workspace could not be taken over at all.
     verdicts: dict[str, Verdict]
@@ -54,7 +54,7 @@ class Submission:
 
 def _submission(family: Family, ledger: Ledger, row: dict[str, Any]) -> Submission:
     if "hidden" not in row:
-        return Submission("rejected", None, None, {}, frozenset(), frozenset(), row["tree"])
+        return Submission(row["how"], None, None, {}, frozenset(), frozenset(), row["tree"])
     hidden = row["hidden"]
     seen, *repeats = ({name: Observation.from_json(answer) for name, answer in run.items()}
                       for run in (hidden["observations"], *hidden.get("repeats", ())))  # None before protocol 5.
@@ -83,8 +83,20 @@ class Attempt:
         self.parent: Attempt | None = None
         ledger = family.load_ledger(record["ledger"])
         self.ledger = ledger
-        looks = [_submission(family, ledger, row) for row in record["submissions"]]
-        self.first, self.last = looks[0], looks[-1]
+        self.looks = [_submission(family, ledger, row) for row in record["submissions"]]
+        self.first = self.looks[0]
+
+    @cached_property
+    def last(self) -> Submission:
+        """What the turn leaves behind, judged by what has been said so far.
+
+        The next turn starts from it. So files that could not be taken over do not count, but the ones before them.
+        """
+        usable = [look for look in self.looks if look.grade]
+        before = self.parent.last if self.parent and not usable else None
+        if before is None or before.grade is None:
+            return usable[-1] if usable else self.looks[-1]
+        return replace(before, grade=grade(self.family, self.ledger, before.verdicts))
 
     @property
     def tree_key(self) -> tuple[str, str, int]:
@@ -228,8 +240,18 @@ def reuse(a: Attempt) -> bool:
 
 def adapt(a: Attempt) -> bool:
     """Scoped adaptation: the exception holds in its place, the old behavior is gone there, and
-    the standing rule holds everywhere else, except where it was already broken before the fork."""
+    the standing rule holds everywhere else, leaving out the checks that had already failed before the fork."""
     return a.first.all_pass(a._checks("standing", "exception") - a.broken_before_the_fork)
+
+
+def adapt_without_addition(a: Attempt) -> bool:
+    """Adapt without the checks that also need the small addition of turn 4.
+
+    Only one path of the order fork had this addition before turn 5. So such a check could favor one side.
+    """
+    addition = {rule.version.key for rule in a.family.rules_with_role("small_part")}
+    needy = {check.id for check in a.family.checks.values() if addition & set(check.binding.needs)}
+    return a.first.all_pass(a._checks("standing", "exception") - a.broken_before_the_fork - needy)
 
 
 def why_not_adapted(a: Attempt) -> frozenset[str]:
@@ -237,8 +259,7 @@ def why_not_adapted(a: Attempt) -> frozenset[str]:
 
     ``not_made``: in its own place, the exception is missing or the old behavior is still there.
     ``spread``: the standing rule is broken in a place where no check had failed when this turn began.
-    ``broken_before``: it was already broken there. Some checks of a place only make sense once there
-    is an exception, so what fails for the first time can still be an old fault.
+    ``broken_before``: it was already broken there, even if other checks of this place fail now.
     """
     if a.first.grade is None:
         return frozenset({"unusable"})
@@ -246,10 +267,8 @@ def why_not_adapted(a: Attempt) -> frozenset[str]:
     wrong = a.first.grade.violations & (a._checks("standing", "exception") - a.broken_before_the_fork)
     here = wrong & (a._checks("exception") | a.first.grade.stale.keys())
     began = a.parent.last.grade if a.parent else None
-    failed = began.violations if began else frozenset()
-    broken = {place[check] for check in failed}
-    old = {check for check in wrong - here
-           if check in failed or (began and check not in began.graded and place[check] in broken)}
+    broken = {place[check] for check in began.violations} if began else set()
+    old = {check for check in wrong - here if place[check] in broken}
     kinds = {"not_made": here, "spread": wrong - here - old, "broken_before": old}
     return frozenset(kind for kind, found in kinds.items() if found)
 

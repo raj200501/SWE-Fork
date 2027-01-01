@@ -49,9 +49,10 @@ multi_step_reward_strategy = "final"
 [task]
 name = {name}
 description = {description}
-keywords = ["multi-turn", "python", "handcrafted"]
+keywords = ["multi-turn", "python", "ai-written"]
 
 [metadata]
+origin = "Written by AI agents for SWE-Fork. Not taken from a real conversation."
 family = {family}
 path = {path}
 canary = {canary}

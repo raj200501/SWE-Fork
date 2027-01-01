@@ -6,6 +6,7 @@ same bytes. Text is never colored by data; names and values are printed next to 
 """
 from __future__ import annotations
 
+import itertools
 import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
@@ -46,9 +47,9 @@ def save(figure: Figure, folder: Path, name: str) -> None:
     plt.close(figure)
 
 
-def _canvas(height: float, columns: int = 1, **kw: Any) -> tuple[Figure, Any]:
+def _canvas(height: float, columns: int = 1, rows: int = 1, **kw: Any) -> tuple[Figure, Any]:
     with mpl.rc_context(STYLE):
-        return plt.subplots(1, columns, figsize=(WIDTH, height), layout="constrained", **kw)
+        return plt.subplots(rows, columns, figsize=(WIDTH, height), layout="constrained", **kw)
 
 
 # Results -----------------------------------------------------------------------------------
@@ -213,11 +214,16 @@ def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
 
 def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
            measures: Sequence[tuple[str, str]]) -> Figure:
-    """Turn 4 without new faults, against what it takes. Each point is (label, kind, rate, values by measure)."""
+    """Turn 4 without new faults, against what it takes. Each point is (label, kind, rate, values by measure).
+
+    A line joins the main models that no other main model beats in both directions.
+    """
     with mpl.rc_context(STYLE):
-        figure, panels = _canvas(2.35, len(measures), sharey=True)
-        panels[0].yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
-        panels[0].set_ylabel("Turn 4: nothing new is wrong")
+        figure, grid = _canvas(4.1, 2, rows=2, sharey=True)
+        for left in grid[:, 0]:
+            left.yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
+            left.set_ylabel("Turn 4: nothing new is wrong")
+        panels = list(grid.flat)
         names = []
         for axis, (name, title) in zip(panels, measures, strict=True):
             chosen = [(label, kind, 100 * y, x) for label, kind, y, values in points if (x := values[name])]
@@ -225,13 +231,16 @@ def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
             low, high = min(x for *_, x in chosen), max(x for *_, x in chosen)
             reach = max((high / low) ** 0.3, 1.6)
             axis.set(title=title, xlim=(low / reach, high * reach), ylim=(-4, 104))
+            main = sorted((x, -y) for _, kind, y, x in chosen if kind == "main")  # Cheap first, then good first.
+            best = [(x, -y) for i, (x, y) in enumerate(main) if all(y < other for _, other in main[:i])]
+            axis.plot(*zip(*best, strict=True), color=GRAY, linewidth=1, zorder=2)
             for _, kind, y, x in chosen:
                 axis.scatter([x], [y], s=46, color=BLUE if kind == "main" else GRAY, edgecolors="white", linewidths=1.2,
                              zorder=3)
             _log_ticks(axis.xaxis, *axis.get_xlim())
-            names.append([(label, x, y) for label, _, y, x in chosen])
-        for axis, points in zip(panels, names, strict=True):  # Last, because everything else moves the panels.
-            _name_points(figure, axis, points)
+            names.append(([(label, x, y) for label, _, y, x in chosen], best))
+        for axis, (points, line) in zip(panels, names, strict=True):  # Last, because everything else moves the panels.
+            _name_points(figure, axis, points, line)
         return figure
 
 
@@ -247,11 +256,15 @@ def _log_ticks(axis: Any, low: float, high: float) -> None:
     axis.set_minor_locator(mpl.ticker.NullLocator())
 
 
-def _name_points(figure: Figure, axis: Axes, points: Sequence[tuple[str, float, float]]) -> None:
-    """Write each name next to its point, at the first place where it covers nothing."""
+def _name_points(figure: Figure, axis: Axes, points: Sequence[tuple[str, float, float]],
+                 line: Sequence[tuple[float, float]]) -> None:
+    """Write each name next to its point, at the first place where it covers no point, no name and no line."""
     figure.canvas.draw()
+    corners = [axis.transData.transform(point) for point in line]
+    along = [a + (b - a) * part / 20 for a, b in itertools.pairwise(corners) for part in range(1, 20)]
     taken = [mpl.transforms.Bbox.from_bounds(px - 5, py - 5, 10, 10)
              for px, py in (axis.transData.transform((x, y)) for _, x, y in points)]
+    taken += [mpl.transforms.Bbox.from_bounds(px - 1, py - 1, 2, 2) for px, py in along]
     frame = axis.get_window_extent()
     spots = [(7, 0, "left", "center"), (-7, 0, "right", "center"), (0, 7, "center", "bottom"),
              (0, -7, "center", "top"), (6, 7, "left", "bottom"), (6, -7, "left", "top"), (-6, 7, "right", "bottom"),

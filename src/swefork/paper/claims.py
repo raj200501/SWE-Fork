@@ -59,7 +59,7 @@ FORMATS: dict[str, Callable[[Any], str]] = {
     "usd3": lambda v: f"${v:,.3f}",
     "percent": lambda v: f"{100 * v:.1f}%",
     "points": lambda v: _signed(100 * v),
-    "points_size": lambda v: f"{100 * v:.1f}",
+    "points0": lambda v: f"{100 * v:.0f}",
     "p": _p,
     "p_value": lambda v: "<0.001" if v < 0.001 else f"{v:.3f}",
     "length": lambda v: str(len(v)),

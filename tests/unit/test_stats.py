@@ -78,6 +78,16 @@ def test_the_interval_holds_exactly_what_the_test_does_not_reject():
     assert sign_flip_interval([0] * 20) == Interval(0.0, 0.0)
 
 
+def test_the_ends_of_the_interval_are_exact():
+    rng = random.Random(5)
+    for _ in range(60):
+        gains = [Fraction(rng.randint(-6, 6), rng.choice((1, 2, 3, 4))) / 6 for _ in range(rng.randint(6, 11))]
+        sets = (subset for size in range(1, len(gains) + 1) for subset in itertools.combinations(gains, size))
+        means = sorted(sum(subset) / len(subset) for subset in sets)  # Hartigan, 1969: "typical values".
+        skipped = 2 ** len(gains) // 40  # A tail of 2.5%. The set of no gains is the one that is missing here.
+        assert sign_flip_interval(gains) == Interval(float(means[skipped - 1]), float(means[-skipped]))
+
+
 def test_holm():
     assert holm({"a": 0.01, "b": 0.04, "c": 0.03}) == pytest.approx({"a": 0.03, "c": 0.06, "b": 0.06})
     assert holm({"a": 0.9, "b": 0.8}) == {"a": 1.0, "b": 1.0}

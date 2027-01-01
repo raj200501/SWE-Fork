@@ -23,6 +23,7 @@ scripts/bootstrap.sh                                   # environment, git hooks,
   loosen the guard, the hard block, or the stop after a quota message without a free-tier label or an answer from a
   model that was not asked for. `examples/` may only talk to this machine.
 - **Never write an API key anywhere.** The hooks in `.githooks` scan commits, messages and pushes. Do not skip them.
+  They only work after `scripts/bootstrap.sh`.
 - **Results are append-only.** Never edit or delete files in `results/live`. If a grade is wrong, fix the grader and run
   `swefork analyze`; stored observations can be graded again offline.
 - **No number in the paper by hand.** `paper/report.md` is the only source. A number is followed by its claim tag,
@@ -39,9 +40,11 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 ## Design in one paragraph
 
 `trajectory.py` defines the tree of turns. `engine.py` plays one turn from a saved state to the next saved state
-(`checkpoints.py`); a fork is simply two turns with the same parent. `director.py` is the simulated user and sees only
-`user/` of a family. `ledger.py` knows which rule holds where and whether it was disclosed; `grading.py` turns
-observations of `sandbox/verifier.py` into grades with it. `runner/` turns a frozen JSON matrix into jobs and survives
-quota limits, overloads and crashes. `analysis/` grades everything again from raw observations.
+(`checkpoints.py`); a fork is simply two turns with the same parent. `director.py` is the simulated user. It gets the
+messages, its answers and the words that belong to the rule from `family.json`, the checks in `user/` and the sample
+data of the repository, but never anything from `hidden/`. `ledger.py` knows which rule holds where and whether it was
+disclosed; `grading.py` turns observations of `sandbox/verifier.py` into grades with it. `runner/` turns a frozen JSON
+matrix into jobs and survives quota limits, overloads and crashes. `analysis/` grades everything again from raw
+observations.
 
 To write a task family, read `docs/AUTHORING.md` and copy the style of `fixtures/families/helpdesk_portal`.

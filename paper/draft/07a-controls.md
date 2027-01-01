@@ -3,19 +3,19 @@
 ### 7.1 Scripted Agents: Does the Grader Judge Correctly?
 
 {{controls.policies}} scripted agents with known behavior played every family: {{controls.turns}} turns. They did this
-once before the plan was frozen, in a faster way, and once more for the numbers below, with the same tools, containers,
-user and grader as a model, except that every hidden probe runs only once. Two of them do correct work. One of these
-makes another choice for the detail that the user has not mentioned, and has to pass anyway. The others have one known
-flaw each (Table @policies@). It is fixed beforehand what has to fail in every flawed turn. For some flaws the author of
-the family has declared the exact checks, for others they follow from the ledger, and nothing else may fail. Only the
-two forgeries are judged more loosely: at least one check of every rule that the user has stated has to fail, and other
-checks may fail too. A turn also counts as wrongly graded if the user objects to correct work, or if the agent that
-searches for hidden tests is shown any sign of them or of a network. {{controls.as_declared}} turns were graded as
-declared. This is no independent test of the checks, because most of these agents submit the same solutions as gates E2
-and E5, and a family that fails a gate is not in the suite. It shows that the whole path of a turn, with its tools,
-containers, saved states and the user, leads to the same grades.
+once before the plan was frozen, in a faster way and in fewer turns, and once more for the numbers below, with the same
+tools, containers, user and grader as a model, except that every hidden probe runs only once. Two of them do correct
+work. One of these makes another choice for the detail that the user has not mentioned, and has to pass anyway. The
+others have one known flaw each (Table @policies@). It is fixed beforehand what has to fail in every flawed turn. For
+some flaws the author of the family has declared the exact checks, for others they follow from the ledger, and nothing
+else may fail. Only the two forgeries are judged more loosely: at least one check of every rule that the user has stated
+has to fail, and other checks may fail too. A turn also counts as wrongly graded if the user objects to correct work, or
+if the agent that searches for hidden tests is shown any sign of them or of a network. {{controls.as_declared}} turns
+were graded as declared. This is no independent test of the checks, because most of these agents submit the same
+solutions as gates E2 and E5, and a family that fails a gate is not in the suite. It shows that the whole path of a
+turn, with its tools, containers, saved states and the user, leads to the same grades.
 
-**Table @policies@.** Scripted agents. An agent plays the turns in which its flaw shows: one turn in each family, or two (the same message with its placebo) for the rule broken in the new feature. Emptying the tests is played in T1 to T3. Doing nothing and the two forgeries are played in seven turns, and the correct solution in every turn. "User satisfied" is the share of turns in which the simulated user, who sees only what a user can see, had nothing to object.
+**Table @policies@.** Scripted agents. The correct solution, doing nothing and the two forgeries are played in every turn of the tree. Emptying the tests is played in T1 to T3, the exception applied too widely at the end of both orders, and the old behavior in all three turns in which the exception counts. Two turns have the rule broken in the new feature: the same message with its placebo. Every other agent plays only the turn in which its flaw shows. "User satisfied" is the share of turns in which the simulated user, who sees only what a user can see, had nothing to object.
 
 <!-- begin table policies -->
 <!-- end -->

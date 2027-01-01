@@ -31,6 +31,7 @@ from swefork.sandbox.verifier import Observation, observe, observe_trusted
 from swefork.trajectory import NODES
 
 GATES = ("E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8")
+VERSION = 2  # Of the gates. Raise it when a gate becomes stricter: analyze then asks for new reports.
 MAX_REPO_BYTES, MAX_FILE_LINES, MIN_CHECKS = 48_000, 220, 18
 CRASH = "crash"
 FORGERIES = {"true": "return True", "none": "return None", "empty": "return []", "text": "return ''",
@@ -61,7 +62,8 @@ class Report:
         return not any(self.problems.values())
 
     def to_json(self) -> dict[str, Any]:
-        return {"family": self.family, "digest": self.digest, "passed": self.passed, "facts": self.facts,
+        return {"family": self.family, "digest": self.digest, "version": VERSION, "passed": self.passed,
+                "facts": self.facts,
                 "gates": {gate: {"passed": not found, "problems": found} for gate, found in self.problems.items()}}
 
 

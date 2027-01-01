@@ -49,9 +49,11 @@ None of the results we report come from Harbor. Results from the two are not com
 
 | | SWE-Fork | Exported to Harbor |
 |---|---|---|
-| Forking | Branches start from the same saved state: files, conversation, budget | Every path is played from the start, so two branches also differ in their past. Pairs cannot be analyzed as matched pairs |
+| Forking | Branches start from the same saved state: files, conversation, rules | Every path is played from the start, so two branches also differ in their past. Pairs cannot be analyzed as matched pairs |
 | New conversation | One branch starts turn 4 without the conversation so far | Not exported, because a task is one conversation |
 | User | Answers questions and complains once if something visible is wrong | Only the fixed messages. The sentence in T2 that describes the symptom is left out, because it is not true for every agent |
+| Instructions | Our system prompt, and a list of the files after the first message | One sentence that names the folder. Everything else comes from the agent product |
+| Limits | 24 replies for each message, and the agent knows this number. 80 tool calls and 1.5 million tokens for each turn | 30 minutes for each step, nothing else |
 | Undisclosed details | Count only after the agent asked and was told | Never count |
 | List of expected values | Never enters a container | Is in the verifier container, readable only by root. Submitted code runs there as another user |
 | Probes | One container each | One process each, one after another, in one container |

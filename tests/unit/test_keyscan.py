@@ -1,8 +1,11 @@
 """The key scanner must fail closed. Fake keys are assembled at run time so this file stays clean."""
 from __future__ import annotations
 
+import base64
+import bz2
 import gzip
 import io
+import lzma
 import os
 import subprocess
 import sys
@@ -64,9 +67,9 @@ def test_each_key_format_blocks_the_commit_without_echoing_it(repo: Path, rule: 
     assert FAKE[rule] not in done.stdout + done.stderr
 
 
-def _tar_gz(payload: bytes) -> bytes:
+def _tar_gz(payload: bytes, mode: str = "w:gz") -> bytes:
     buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+    with tarfile.open(fileobj=buffer, mode=mode) as archive:
         info = tarfile.TarInfo("deep/inside.txt")
         info.size = len(payload)
         archive.addfile(info, io.BytesIO(payload))
@@ -80,10 +83,30 @@ def _zip(payload: bytes) -> bytes:
     return buffer.getvalue()
 
 
-@pytest.mark.parametrize("pack", [gzip.compress, _tar_gz, _zip], ids=["gzip", "tar.gz", "zip"])
+@pytest.mark.parametrize("pack", [
+    gzip.compress, bz2.compress, lzma.compress, _tar_gz, lambda data: _tar_gz(data, "w:xz"), _zip],
+    ids=["gzip", "bz2", "xz", "tar.gz", "tar.xz", "zip"])
 def test_compression_does_not_hide_a_key(repo: Path, pack) -> None:
     (repo / "artifact.bin").write_bytes(pack(FAKE["google-auth-key"].encode() * 3))
-    assert try_commit(repo).returncode != 0
+    done = try_commit(repo)
+    assert done.returncode != 0 and "google-auth-key" in done.stderr
+
+
+@pytest.mark.parametrize("form", [
+    lambda text: base64.b64encode(f"user:{text}".encode()), lambda text: base64.urlsafe_b64encode(text.encode()),
+    lambda text: text.encode().hex().encode(), lambda text: text.encode("utf-16"),
+    lambda text: text[:25].encode() + b"\r\n  " + text[25:].encode()],
+    ids=["base64", "base64 for addresses", "hexadecimal", "utf-16", "wrapped"])
+def test_an_encoding_does_not_hide_a_key(repo: Path, form) -> None:
+    for rule in ("google-auth-key", "google-api-key"):
+        (repo / "notes.txt").write_bytes(b"header: " + form(FAKE[rule]) + b"\nnext line\n")
+        done = try_commit(repo)
+        assert done.returncode != 0 and rule in done.stderr
+
+
+def test_an_archive_that_nobody_here_can_open_is_refused(repo: Path) -> None:
+    (repo / "data.zst").write_bytes(b"\x28\xb5\x2f\xfd" + b"whatever")
+    assert "cannot be scanned" in try_commit(repo).stderr
 
 
 def test_corrupt_archive_blocks_because_it_cannot_be_proven_clean(repo: Path) -> None:
@@ -107,11 +130,36 @@ def test_commit_message_and_file_name_are_scanned(repo: Path) -> None:
     assert "blocked file name" in try_commit(repo).stderr
 
 
-def test_pre_push_catches_a_commit_made_with_no_verify(repo: Path, tmp_path: Path) -> None:
+def test_a_key_in_a_file_name_is_not_echoed(repo: Path) -> None:
+    (repo / f"{FAKE['github-token']}.txt").write_text("fine\n")
+    done = try_commit(repo)
+    assert done.returncode != 0 and "[key].txt" in done.stderr and FAKE["github-token"] not in done.stderr
+
+
+@pytest.fixture
+def published(repo: Path, tmp_path: Path) -> Path:
     remote = tmp_path / "remote.git"
     git(tmp_path, "init", "-q", "--bare", str(remote))
     git(repo, "remote", "add", "origin", str(remote))
     assert git(repo, "push", "-q", "origin", "main").returncode == 0
+    return repo
+
+
+def test_pre_push_looks_at_tags_names_and_authors(published: Path) -> None:
+    secret = FAKE["google-auth-key"]
+    git(published, "tag", "-a", "v1", "-m", f"release {secret}")
+    git(published, "branch", secret)
+    git(published, "checkout", "-q", "-b", "other")
+    (published / "a.txt").write_text("fine\n")
+    git(published, "add", "-A")
+    assert git(published, "-c", f"user.name={secret}", "commit", "-q", "-m", "fine").returncode == 0
+    for name in ("v1", secret, "other"):
+        done = git(published, "push", "origin", name)
+        assert done.returncode != 0 and "google-auth-key" in done.stderr, name
+
+
+def test_pre_push_catches_a_commit_made_with_no_verify(published: Path) -> None:
+    repo = published
     (repo / "leak.txt").write_text(FAKE["google-auth-key"])
     git(repo, "add", "-A")
     assert git(repo, "commit", "-q", "--no-verify", "-m", "bypass").returncode == 0
@@ -120,6 +168,17 @@ def test_pre_push_catches_a_commit_made_with_no_verify(repo: Path, tmp_path: Pat
     assert git(repo, "commit", "-q", "-m", "remove").returncode == 0
     done = git(repo, "push", "origin", "main")
     assert done.returncode != 0 and "leak.txt" in done.stderr
+
+
+def test_all_files_under_version_control_can_be_scanned_without_a_hook(repo: Path) -> None:
+    def scan():
+        return subprocess.run([sys.executable, "-I", "scripts/keyscan.py", "--tracked"], cwd=repo,
+                              capture_output=True, text=True, check=False)
+    assert scan().returncode == 0
+    (repo / "leak.txt").write_text(FAKE["google-auth-key"])
+    git(repo, "add", "-A")
+    assert git(repo, "commit", "-q", "--no-verify", "-m", "bypass").returncode == 0
+    assert scan().returncode != 0 and "leak.txt:1: google-auth-key" in scan().stderr
 
 
 def test_missing_scanner_blocks_the_commit(repo: Path) -> None:

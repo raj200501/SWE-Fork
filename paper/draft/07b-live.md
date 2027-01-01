@@ -5,7 +5,7 @@ COLLECTED
 Table @completion@ shows what became of every planned turn. A turn that was cut and never finished is not a failure of
 the model, and is not counted as one.
 
-**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. † marks exploratory models, which continue such a past (Section 6).
+**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6).
 
 <!-- begin table completion -->
 <!-- end -->
@@ -18,14 +18,14 @@ CAPABILITIES
 
 **Figure @capabilities@.** The four capabilities, by model, with 95% intervals. Models in gray are exploratory and continue the reference past (Section 6).
 
-**Table @capabilities@.** The four capabilities, by model. Only first submissions count, and every scored turn counts the same. In Table @forks@ every family counts the same and only pairs count, so the shares there can differ. A dash means that the model did not play this turn itself. The last column is about the same turns as Reuse: all checks of the new feature itself pass, and the standing rule is broken in it. The small addition that the same message asks for does not count here. This is no ranking. The models have different pasts and do not all see the same part of them, and we do not test differences between models. † marks exploratory models.
+**Table @capabilities@.** The four capabilities, by model. Only first submissions count, and every scored turn counts the same. In Table @forks@ every family counts the same and only pairs count, so the shares there can differ. A dash means that the model did not play this turn itself, and a model without any scored turn here has no row. The last column is about the same turns as Reuse: all checks of the new feature itself pass, and the standing rule is broken in it. The small addition that the same message asks for does not count here. This is no ranking. The models have different pasts and do not all see the same part of them, and we do not test differences between models. † marks exploratory models.
 
 <!-- begin table capabilities -->
 <!-- end -->
 
 TURNS
 
-**Table @turns@.** Share of turns in which every check passes that is due at that time. Faults that stay in the repository count again in every later turn. The columns do not follow one path: T4 is the branch without the reminder, and T5 continues the branch with it. In the last column, a T4 turn counts as right if nothing is wrong except what was already wrong when it began. This does not make the two groups of models comparable, because the main models continue their own work, and the exploratory ones (†) correct code and a tidy conversation.
+**Table @turns@.** Share of turns in which every check passes that is due at that time and all replaced behavior is gone. Faults that stay in the repository count again in every later turn. The columns do not follow one path: T4 is the branch without the reminder, and T5 continues the branch with it. In the last column, a T4 turn counts as right if nothing is wrong except what was already wrong when it began. This does not make the two groups of models comparable, because the main models continue their own work, and the exploratory ones (†) correct code and a tidy conversation.
 
 <!-- begin table turns -->
 <!-- end -->
@@ -58,7 +58,7 @@ GRADERS
 
 FAILURES
 
-**Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways, and a fault that stays in the files counts again in every later turn. "Existing code" includes the unfinished work of the user. "Broke what worked" compares with the end of the turn before, so it is always zero in T1. The new conversation is left out, because nobody has stated the rule there.
+**Table @failures@.** What was wrong in the first submissions of the main models. A submission can be wrong in several ways, and a fault that stays in the files counts again in every later turn. "New request" is what the user asked for in this turn, apart from the rule and the exception: features, additions, the bug, a detail. "Earlier request" is the same from earlier turns. "Existing code" includes the unfinished work of the user. "Broke what worked" compares with the end of the turn before, so it is always zero in T1. It leaves out replaced behavior that comes back. The new conversation is left out, because nobody has stated the rule there.
 
 <!-- begin table failures -->
 <!-- end -->
@@ -69,7 +69,7 @@ EFFORT
 
 ![Share of T4 turns without a new error against effort](figures/effort.png)
 
-**Figure @effort@.** Share of T4 turns without the reminder in which nothing is wrong except what was already wrong before, against the requests, the seconds of model time and the list price of such a turn (medians). Models with fewer than 20 such turns are not shown, so the exploratory ones are missing. The horizontal axes are logarithmic. Gemma has no list price, so it is missing on the right.
+**Figure @effort@.** Share of T4 turns without the reminder in which nothing is wrong except what was already wrong before, against the requests, the seconds of model time, the tokens read and the list price of such a turn (medians). A line joins the models that no other model in the figure beats in both directions. Models with fewer than 20 such turns are not shown, so the exploratory ones are missing. The horizontal axes are logarithmic. Gemma has no list price, so it is missing in the last part.
 
 **Table @effort@.** Median effort for one turn, by model. All finished turns count, also the few that are not scored, and with the work after a complaint. Requests are those that got a reply. Each one sends the conversation again, so the tokens read count it many times. Model seconds run from a request to its reply. List prices are what the same tokens would cost in the paid tier. Gemma has no paid tier. The main models played all turns, and the exploratory ones (†) only T4, so the two groups cannot be compared.
 

@@ -36,7 +36,7 @@ def test_lookup_and_formats(root):
     assert text("list/1", "int") == "6" and text("list", "length") == "2"
     assert text("lift", "points_ci") == "\u22124.2 [\u221210.0, +1.3]"
     assert text("p", "p") == "p < 0.001"
-    assert FORMATS["points_size"](0.0824) == "8.2"
+    assert FORMATS["points0"](0.09) == "9"
     assert FORMATS["points"](0.0004) == "0.0" and FORMATS["p"](0.0421) == "p = 0.042"
     assert FORMATS["p_value"](0.00042) == "<0.001" and FORMATS["p_value"](0.0421) == "0.042"
     assert FORMATS["pairs"]({"pairs": 1200, "families": 22}) == "1,200 (22)"

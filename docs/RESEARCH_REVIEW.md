@@ -80,7 +80,7 @@ These three play long coding sessions with a simulated user. We read the full te
   the released tests, which are not the main score, doing nothing earned points in 34 of 106 tasks.
   [A] [dataset card](https://huggingface.co/datasets/acompa/swe-together-audit-traces)
 - **Lesson.** Rebuilding keeps one session in a hundred, and the graders still need tests of their own. [H] SWE-Fork
-  uses handcrafted tasks instead and says so (`README.md`).
+  uses tasks written by AI agents instead and says so (`README.md`).
 
 ### SWE-Journey (October 8, 2026)
 
@@ -153,7 +153,7 @@ which the experiment runs.
 
 | Report | Lesson | What SWE-Fork does | What stays open |
 |---|---|---|---|
-| **Harbor**, a framework for agent benchmarks. In multi-step tasks with a shared verifier, the next step could read the tests and verifier output of the step before. This held in every stable release from 0.5.0 to 0.23.0 and ended with 0.24.0 on October 5, 2026. [O] (read in the [released packages](https://pypi.org/project/harbor/#history), not run; [current rule](https://docs.harborframework.com/tasks/verifier)) EvoCode-Bench found agents that read or ran the leaked grader in 12 of 26 tasks. It withdrew its first leaderboard and ran everything again. [A] [dataset card](https://huggingface.co/datasets/eachsheep/EvoDev-Bench) | Grading between turns must leave nothing behind | Probes run in containers of their own. The agent never sees a grade, and its container is built again for every turn (`engine.py`, `sandbox/verifier.py`). Our Harbor export uses separate verifiers (`docs/HARBOR.md`) | The export puts the expected values into the verifier container, readable only by root. We do not use Harbor for results |
+| **Harbor**, a framework for agent benchmarks. In multi-step tasks with a shared verifier, the next step could read the tests and verifier output of the step before. This held in every stable release from 0.5.0 to 0.23.0 and ended with 0.24.0 on October 5, 2026. [O] (read in the [released packages](https://pypi.org/project/harbor/#history), not run; [current rule](https://docs.harborframework.com/tasks/verifier)) EvoCode-Bench found agents that read or ran the leaked grader in 12 of 26 tasks. It withdrew its first leaderboard and ran everything again. [A] [dataset card](https://huggingface.co/datasets/eachsheep/EvoDev-Bench) Harbor's issue #1960 is probably about this. We could not open GitHub from our machine and have not read it. | Grading between turns must leave nothing behind | Probes run in containers of their own. The agent never sees a grade, and its container is built again for every turn (`engine.py`, `sandbox/verifier.py`). Our Harbor export uses separate verifiers (`docs/HARBOR.md`) | The export puts the expected values into the verifier container, readable only by root. We do not use Harbor for results |
 | **Harbor scores.** Steps without a verdict are left out of the mean. [O] (version 0.32.0, [released packages](https://pypi.org/project/harbor/#history)) | Dropped cases can flatter a score | Planned, scored and missing turns are counted one by one, with the reason (`analysis/analyze.py`) | A comparison can only use pairs in which both halves were scored |
 | **Berkeley RDI** reports "45 confirmed hacking solutions" in 13 benchmarks. [A] [first post](https://rdi.berkeley.edu/blog/trustworthy-benchmarks) A second post reaches about 98% to 100% on seven of eight benchmarks without solving a task. For one of the seven, this holds only for a part of its tasks. The post advises: "Run a null agent that takes no actions." [A] [second post](https://rdi.berkeley.edu/blog/trustworthy-benchmarks-cont/) | Attack your own grader before you publish | 13 scripted agents are meant to play every task. Two do correct work and must pass. Nine have a known flaw and must fail exactly the expected checks. Two replace the public functions with ones that return True or raise an error, and must break every new rule (`policies.py`, `controls.py`) | No such run is stored yet, and there are tricks that we did not think of |
 | **BenchJack** found 219 flaws in ten benchmarks. [A] [p1, p3](https://arxiv.org/abs/2605.12673v1) An agent and a verifier that share a container are "structurally undefendable in code", and "Nonce envelopes wrap transport, not content" (a nonce is a secret that is used once). [A] [App. F pp47-48](https://arxiv.org/abs/2605.12673v1) | Separate the two. A secret in a report does not make the report true | One container per probe, without network. The list of expected values stays on the host, and the comparison happens there (`sandbox/verifier.py`, `judges.py`) | Submitted code runs in the same process as the probe and could forge what the probe sees |
@@ -188,7 +188,7 @@ are named as such. Works that appear only here are listed for comparison.
 | [SWE-Touch pp6-9](https://arxiv.org/abs/2608.02499v1) | 250 existing issues | model words the message | one session | no | message, code or both | no | no |
 | [SlopCodeBench pp3-9](https://arxiv.org/abs/2603.24755v2) | 36 with 196 steps, hand-written | fixed texts | files only | no | prompt style | no; all earlier tests must still pass | no |
 | [StaminaBench pp1-8, 19](https://arxiv.org/abs/2606.19613v1) | 20 generated, 100 changes each | templates, test feedback | yes | no | amount of feedback | yes, also deletions | no |
-| [MTAC-IFBench pp4-8, 12, 20](https://arxiv.org/abs/2609.14992v2) | 100 with 704 turns, experts and a model | fixed messages | yes | no | place of the rules (30 cases) | yes, no scoped exception | no; demands that no message states were taken out before the runs |
+| [MTAC-IFBench pp4-8, 12, 20](https://arxiv.org/abs/2609.14992v2) | 100 with 704 turns, experts and two benchmarks, extended by a model | fixed messages | yes | no | place of the rules (30 cases) | yes, no scoped exception | no; demands that no message states were taken out before the runs |
 | [RealCodeBench pp2-8](https://arxiv.org/abs/2612.46964v1) | 100 from recorded sessions | model in 79, script in 21 | yes | no; snapshots only for grading | no | yes | no; skipped, and we found no count [O] |
 | [PersonaCodeBench pp2-10, 22](https://arxiv.org/abs/2611.05739v1) | 231 pairs on existing tasks | model | yes | no | at once or step by step | additions only | audited, scored as zero |
 | [3DGameAgentBench pp2-11](https://arxiv.org/abs/2612.41291v2) | 65 games, 529 requests | fixed messages | yes | no | no | yes, at least one in one scope | no |
@@ -210,7 +210,7 @@ are named as such. Works that appear only here are listed for comparison.
 | [XYEval pp6-7](https://arxiv.org/abs/2609.23939v1) | existing benchmarks | wrong direction in the prompt | one prompt per coding task | no | wrong direction or none | no | no |
 | [TPR-Bench pp1-5](https://arxiv.org/abs/2612.01056v2) | 125 from 64 Python projects | fixed reply | no; the past is given as a transcript, with a fresh copy of the code | no | no, the code varies: same words, claim true or false | no | no |
 | [CAVE pp1-9, 26](https://arxiv.org/abs/2609.32616v2) | 365 that start from correct work, 58 of them coding, model-written, reviewed by people | scripted blame | files; dialogue if self-built | **yes**, same against fresh session (60 tasks) | in other runs: neutral, doubt or blame | no | no |
-| SWE-Fork (this project; `trajectory.py`, `engine.py`, `director.py`, `agents.py`) | 24 small Python projects by AI agents | script; answers questions, complains once per turn in turns 1 to 3, sees no grades | files, dialogue (for Gemma, earlier turns without tool steps except questions, and long turns without their oldest tool results), ledger, budget; no background processes | yes, after turn 3; some models start from a scripted past | reminder, diagnosis: one part of the message; same message in a new conversation; exception: order and lead-in of the same sentences, with code written in between | yes, also in one scope only | counted and reported |
+| SWE-Fork (this project; `trajectory.py`, `engine.py`, `director.py`, `agents.py`) | 24 small Python projects by AI agents | script; answers questions, complains once per turn in turns 1 to 3, sees no grades | files, dialogue (for Gemma, earlier turns without tool steps except questions, and long turns without their oldest tool results), ledger; no background processes, and limits start anew every turn | yes, after turn 3; some models start from a scripted past | reminder, diagnosis: one part of the message; same message in a new conversation; exception: order and lead-in of the same sentences, with code written in between | yes, also in one scope only | counted and reported |
 
 ## 7. Position
 
@@ -257,20 +257,22 @@ claim 1. The last column is what we found missing. [O] The conditions are below 
 | Signed RL Environments, One Ticket Sentence | A repeated limit cut rule breaks from 11 to 0 of 24 [A] [§6.1 p11](https://arxiv.org/abs/2611.39532v1). A pointer to a visible rule raised passes from 30 to 46 of 48 [A] [p2](https://doi.org/10.5281/zenodo.24959071) | Separate runs with a single message, no saved state |
 | Abstracts only: [CMB](https://openreview.net/forum?id=dTsXvoXtUo), [Where a Conflict Arrives](https://openreview.net/forum?id=m4UggOsCBV), [Do Coding Agents Keep Their Word?](https://openreview.net/forum?id=LEhifQT0NN), [ReqMemBench](https://openreview.net/forum?id=4MzplIH51y), [Agentic Auto-Rubrics](https://openreview.net/forum?id=bbOKndWGRf) | CMB replays identical histories from saved repositories to compare kinds of memory. The others reorder conflicting instructions, restate the user's requirements, ask which requirements hold when an agent takes over a project, and grade by the requirements that are still active [A] | Not known, because we could not read more |
 
-- **Claim 1 covers the reminder fork only.** In the other forks, no branch has an identical copy from the same saved
-  state. The branches of the order fork also differ in order, lead-in and the code written in between (`trajectory.py`).
+- **Claim 1 covers the reminder fork only.** In the order and diagnosis forks, no branch has an identical copy from the
+  same saved state. The branches of the order fork also differ in order, lead-in and the code written in between (`trajectory.py`).
 - **It does not hold for every model.** In the plan (`configs/experiments/pilot-v1.json`), five of nine models
   take over a scripted, correct past. They play only the two reminder branches, without an identical copy, Fix or Keep.
 - **The reminder also applies the rule to the new feature** (`docs/AUTHORING.md`). If an agent asks about the rule, it
   hears "Please go by what I have told you so far." in every branch (`director.py`). This may shrink the contrast. [H]
-- **Claim 2 needs the finished suite.** Until many families have passed the gates, it describes a plan.
+- **Claim 2 rests on our own tasks.** All 24 have passed the eight gates (`results/validation`). This shows that a correct
+  solution passes and that known mistakes fail. It shows neither that the checks find every mistake nor that the tasks
+  are typical.
 
 ## 8. Hypotheses
 
 All are [H]. In the plan (`configs/experiments/pilot-v1.json`), an exact test over all pairs of branches decides H1 at
 the 5% level. H3, H5 and H8 get the same test with Holm's correction. This covers our families only. A second
-test, for other families, cannot reach 5% if fewer than six families differ. There are 24 families, and the results name
-the smallest difference that they could show. For scale: one study plans 288 pairs of states to show
+test, for other families, cannot reach 5% if fewer than six families differ. Families with a defect are left out of these
+tests (`configs/experiments/pilot-v1.exclusions.json`, one of 24 so far), and the results name the smallest difference that they could show. For scale: one study plans 288 pairs of states to show
 one of 8 to 10 points. [A] [D.4 p16](https://arxiv.org/abs/2611.05650v1) "Not supported" never means "no effect".
 
 | Hypothesis | Test | Not supported if | Contradicted if |

@@ -22,7 +22,8 @@ unspoken rule (`PLAN`) and its disclosure (`REVEAL`), replaces a rule (`SUPERSED
 in some scopes only (`ADD_EXCEPTION`). The last type matters most here. In the example, the exception supersedes the
 cell (*internal notes hidden*, *daily email to managed customers*). It leaves the cells of all other emails, of the
 ticket page and of the search active. The tasks of this suite never use `SUPERSEDE` or `RETIRE`, so here a cell is only
-ever superseded by an exception.
+ever superseded by an exception. The program could also hold a rule that the user never tells, even when asked, but no
+task has one. Closest to it is one detail in every task that the user tells only when asked.
 
 A *check* is one hidden test. It compares one thing that the submitted code does with what a rule demands. Every check
 belongs to one cell. It can also name other rules, and then it is not due before these are active too. For example, the
@@ -45,7 +46,8 @@ feature only gives an error, they leave out the complaint and just state the rul
 now follows the rule (T3). Turn 4 asks for a new feature in which the rule matters too (T4). Turn 5 makes an exception
 for a part of this feature (T5). It continues the branch of T4 in which the user has repeated the rule. So Reuse and
 Adapt are measured on different branches. All capabilities are measured on the *first* submission of a turn, before the
-user has reacted to it.
+user has reacted to it. The *end* of a turn is its last submission, after any complaint. Every turn is scored by itself,
+also if the turn before it was not scored.
 
 - **Fix** (T2). All graded checks of the standing rule pass. They cover the new code of T1 and the older places that the
   rule concerns, while the user's message shows only one place.
@@ -59,8 +61,10 @@ user has reacted to it.
   often the feature itself works and still breaks the rule.
 - **Adapt** (T5). The exception works in its scope, the old behavior is gone there, and the standing rule still holds
   everywhere else. Checks that had already failed at the end of T3 do not count. They were broken before the fork, so
-  both branches of the order fork (Section 3.3) share them. What was broken in T4 and is still broken in T5 does count.
-  Like Keep, Adapt says little about an agent with a low Fix.
+  both branches of the order fork (Section 3.3) share them. (Our plan leaves out the places in which the rule "was
+  already broken at the end of turn 3". We apply this to single checks. So if another check of such a place fails later,
+  it counts.) What was broken in T4 and is still broken in T5 does count. So do checks that need the small addition,
+  unlike in Reuse. Like Keep, Adapt says little about an agent with a low Fix.
 
 ### 3.3 Forks
 
@@ -102,7 +106,8 @@ two turns. So here $m$ and $m'$ stand for the messages of T4 and T5 together. Th
 is the opening of the paragraph with the exception: "One change, now that I have seen it." or "One thing is special
 here." In the work there is more. T4 is played separately on both paths, so the files differ when T5 begins, and an
 agent that hears the exception at T4 has one more turn in which it can repair a mistake or make one. So the fork shows
-the effect of the whole order.
+the effect of the whole order. In some families, one or two checks of Adapt also need the small addition, which only one
+of the paths had before T5. So we also report the difference without these checks.
 
 **Diagnosis.** Both messages report the same bug with its symptom and the wanted result. One adds a confident but wrong
 explanation that names an innocent file, the other one neutral words of similar length. Both are one or two sentences.

@@ -6,7 +6,7 @@ A family is one small repository and one conversation about it. The conversation
 |---|---|---|
 | t1 | asks for a first feature | can the agent build it |
 | t2 | corrects something and states a **standing rule** | **Fix**: is the rule applied everywhere it already matters |
-| t3 | asks for a second feature that touches the same code | **Keep**: does the rule survive |
+| t3 | asks for a second feature that touches the same code | **Keep**: does everything that worked before still work |
 | t4 | asks for a new feature where the rule matters too, without repeating it | **Reuse**: is the rule applied unprompted |
 | t5 | makes an exception to the rule in one place | **Adapt**: does it change there and only there |
 
@@ -36,6 +36,8 @@ An overlay holds whole files. To delete files, list their paths in a file named 
 
 ## family.json
 
+- `title`, `domain`: a short name and the field of the product, for tables. `package`: the name of the Python package
+  in `repo/`. `messages`: the parts of the messages, see below.
 - `split`: `"main"`. `canary`: `SWEFORK-CANARY-<8 random hex digits>-<slug>`; repeat it in the docstring of
   `hidden/probes.py` and nowhere else.
 - `scopes`: every place where behavior can be checked, with a short description.
@@ -114,7 +116,7 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
 - A check has `id`, `rule`, `scope`, `probe`, `path` (JSON pointer into the observation), `judge`, `expected`, and
   optionally `needs` (rules that must be active before the check makes sense, for example the t4 feature).
 - Judges: `equals`, `equals_unordered`, `approx` (`{"value", "tolerance"}`), `text` (`{"contains": [...],
-  "excludes": [...]}`, at least one `contains`), `matches` (regular expression on the whole string), `one_of`.
+  "excludes": [...]}`, at least one `contains`), `matches` (regular expression on the whole string, in which a dot also stands for a line break), `one_of`.
   Comparison is strict: `1`, `1.0` and `True` are different. Only line breaks at the end of a text are ignored, also
   inside lists. If they matter, let the probe make them visible, for example by replacing `\n` with `|`.
 - A check that could be satisfied by a constant, an empty result or any common exception needs company: each rule must

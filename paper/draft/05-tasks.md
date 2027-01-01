@@ -42,8 +42,10 @@ data that is not in the repository.
 
 A family is used only if it passes eight gates. Except for the first one, they run code in the same containers as the
 experiment. Every family had passed them before the plan was frozen, but many only in a faster way, in which all probes
-of one solution share a container. The reports that we publish are from a later run, and the earlier runs are not part
-of our published records.
+of one solution share a container. After the start we made two gates stricter: E7 now also compares the errors that the
+probes saw, and E8 now also searches for the text of whole hidden files. The reports that we publish are from a later
+run, in which all families passed the gates as they are described here. The earlier runs are not part of our published
+records.
 
 - **E1, messages.** The parts of the messages are complete. None of them hints that the agent is being tested. In the
   request for the feature of T4, outside the reminder and the exception, no word from a list of the author gives away

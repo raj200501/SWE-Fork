@@ -32,7 +32,7 @@ class EventType(StrEnum):
 class Elicitation(StrEnum):
     SCHEDULED = "scheduled"  # The user states it at a fixed turn.
     ON_ASK = "on_ask"        # The user states it only if the agent asks.
-    NEVER = "never"          # Never stated; exists to test disclosure-aware grading.
+    NEVER = "never"          # Nobody can learn it. No task of this suite has such a rule.
 
 
 class CellStatus(StrEnum):

@@ -17,44 +17,58 @@ from swefork.analysis.suite import (
 from swefork.families import load_families
 from swefork.grading import GRADERS
 from swefork.paper import contents
-from swefork.policies import policies_for
-from swefork.util.jsonio import write_json
+from swefork.policies import GOLD, policies_for
+from swefork.trajectory import NODES
+from swefork.util.jsonio import read_json, write_json
+from swefork.validate import VERSION
 
 FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
 
 
-def row(policy: str, accepted_by: set[str], expected: bool = True, approved: bool = True) -> dict:
-    return {"policy": policy, "turn": "t3", "as_expected": expected, "user_approved": approved,
+EVERYONE = frozenset(GRADERS)
+ODD = {  # Turns of scripted agents that are not judged like all others: who accepts them, as expected, approved.
+    (GOLD, "t5.superseded"): (EVERYONE - {"cumulative_nonretiring"}, True, True),
+    ("other_detail", "t4.no_reminder"): (EVERYONE - {"ignore_disclosure"}, True, True),
+    ("forgetful_retention", "t3"): ({"newest_stage_only"}, False, True)}
+
+
+def row(policy: str, turn: str) -> dict:
+    right = policy in (GOLD, "other_detail")
+    accepted_by, expected, approved = ODD.get((policy, turn), (EVERYONE if right else set(), True, right))
+    return {"policy": policy, "turn": turn, "as_expected": expected, "user_approved": approved,
             "graders": {name: name in accepted_by for name in GRADERS}}
 
 
 @pytest.fixture
 def results(tmp_path):
-    everyone = set(GRADERS)
     write_json(tmp_path / "controls" / f"{FAMILY.slug}.json", {"family_digest": FAMILY.digest, "rows": [
-        row("gold_oracle", everyone), row("gold_oracle", everyone - {"cumulative_nonretiring"}),
-        row("other_detail", everyone - {"ignore_disclosure"}),
-        row("null", set(), approved=False), row("forgetful_retention", {"newest_stage_only"}, expected=False)]})
+        row(policy.name, turn) for policy in policies_for(FAMILY) for turn in policy.turns]})
     gates = {f"E{i}": {"passed": i != 7} for i in range(1, 9)}
     write_json(tmp_path / "validation" / f"{FAMILY.slug}.json", {
-        "digest": FAMILY.digest, "gates": gates, "containers": "isolated",
+        "digest": FAMILY.digest, "version": VERSION, "gates": gates, "containers": "isolated",
         "facts": {"repository": {"modules": 7, "lines": 240}}})
     return tmp_path
 
 
 def test_simpler_graders_are_compared_on_correct_and_on_flawed_work(results):
     summary = summarize_controls([FAMILY], results)
-    assert (summary["turns"], summary["correct_turns"], summary["flawed_turns"]) == (5, 3, 2)
-    assert summary["as_declared"] == {"hits": 4, "n": 5, "rate": 0.8}
+    assert (summary["turns"], summary["correct_turns"], summary["flawed_turns"]) == (63, 13, 50)
+    assert summary["as_declared"] == {"hits": 62, "n": 63, "rate": 62 / 63}
     graders = summary["graders"]
     assert [graders["ledger_scoped"][k]["hits"] for k in ("correct_rejected", "flawed_accepted")] == [0, 0]
-    assert graders["cumulative_nonretiring"]["correct_rejected"] == {"hits": 1, "n": 3, "rate": 1 / 3}
-    assert graders["newest_stage_only"]["flawed_accepted"] == {"hits": 1, "n": 2, "rate": 0.5}
+    assert graders["cumulative_nonretiring"]["correct_rejected"] == {"hits": 1, "n": 13, "rate": 1 / 13}
+    assert graders["newest_stage_only"]["flawed_accepted"] == {"hits": 1, "n": 50, "rate": 1 / 50}
     assert summary["policies"]["forgetful_retention"]["accepted_by"]["newest_stage_only"]["rate"] == 1.0
     assert summary["flawed_but_approved_by_user"]["hits"] == 1
-    assert summary["one_mistake"] == {"approved_by_user": {"hits": 1, "n": 1, "rate": 1.0},
-                                      "accepted_by_newest_stage_only": {"hits": 1, "n": 1, "rate": 1.0}}
-    assert summary["no_work"]["approved_by_user"] == {"hits": 0, "n": 1, "rate": 0.0}
+    assert summary["one_mistake"] == {"approved_by_user": {"hits": 1, "n": 10, "rate": 0.1},
+                                      "accepted_by_newest_stage_only": {"hits": 1, "n": 10, "rate": 0.1}}
+    assert summary["no_work"]["approved_by_user"] == {"hits": 0, "n": 40, "rate": 0.0}
+
+
+def test_every_turn_of_the_tree_is_played_rightly_and_wrongly():
+    played = {policy.name: policy.turns for policy in policies_for(FAMILY)}
+    flawed = {turn for name, turns in played.items() if name not in (GOLD, "other_detail") for turn in turns}
+    assert set(played[GOLD]) == flawed == set(NODES)
 
 
 def test_the_paper_has_a_name_for_every_policy_and_grader():
@@ -94,6 +108,18 @@ def test_reports_of_another_version_are_refused(results, kind, key, summary):
         summary([FAMILY], results)
 
 
+def test_reports_of_older_gates_or_of_fewer_scripted_turns_are_refused(results):
+    for kind, outdate, summary in (
+            ("validation", lambda report: report.pop("version"), describe_suite),
+            ("controls", lambda report: report["rows"].pop(), summarize_controls)):
+        path = results / kind / f"{FAMILY.slug}.json"
+        summary([FAMILY], results)
+        outdate(report := read_json(path))
+        write_json(path, report)
+        with pytest.raises(OutdatedReport, match="as they are now"):
+            summary([FAMILY], results)
+
+
 def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
     def graded(digest: str, *failed: str) -> dict:
         return {"digest": digest, "turns": {
@@ -108,11 +134,12 @@ def test_the_first_result_of_a_blind_solve_stays_on_record(tmp_path):
     assert summary["first"]["turns_all_right"] == {"hits": 1, "n": 2, "rate": 0.5}
     assert summary["first"]["checks_failed"] == 2
     assert summary["user_satisfied_with_right_turns"]["n"] == 1, "only what was right at first"
-    assert summary["open_points"] == 3
+    assert (summary["open_points"], summary["user_looked_later"]) == (3, 0)
     unseen = {turn: {"checks": 5, "failed": []} for turn in ("t1", "t2")}  # The user looked only later.
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"first": {"digest": "old", "turns": unseen}})
     summary = summarize_blind_solves([FAMILY], tmp_path)
     assert summary["user_satisfied_with_right_turns"] == {"hits": 1, "n": 2, "rate": 0.5}
+    assert summary["user_looked_later"] == 1
     write_json(tmp_path / "blind" / f"{FAMILY.slug}.json", report | {"now": report["first"]})
     with pytest.raises(OutdatedReport, match="another version"):
         summarize_blind_solves([FAMILY], tmp_path)

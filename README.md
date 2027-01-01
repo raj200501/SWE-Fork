@@ -2,9 +2,8 @@
 
 **When does a coding agent stop following a rule that you gave it?** SWE-Fork is a benchmark for long conversations
 with coding agents. It plays a conversation up to a saved point, makes exact copies of the saved state (files,
-conversation, rules, remaining budget) and continues each copy with **one thing changed** in what the user says. So a
-difference between the copies comes from that one thing or from the randomness of the model, and we measure that
-randomness too.
+conversation, rules) and continues each copy with **one thing changed** in what the user says. So a difference between
+the copies comes from that one thing or from the randomness of the model, and we measure that randomness too.
 
 ![One shared past and three pairs of branches](paper/figures/episode.png)
 
@@ -41,7 +40,7 @@ Three pairs of branches start from the state after turn 3:
   often it is satisfied although the work is wrong.
 - **Every task is attacked first.** Scripted agents with a known flaw (breaks the rule in the next feature, applies the
   exception too widely, edits the tests, searches for the hidden tests) must fail exactly as declared. Agents that forge
-  results must fail at least one check of every rule.
+  results must fail at least one check of every rule that the user has stated.
 - **Infrastructure is not the agent's fault.** A used-up quota or an overloaded service never counts as a failure.
 
 ## Status
@@ -57,7 +56,7 @@ are used. A [study of public conversations](docs/TRACE_FUNNEL.md) shows how ofte
 
 ## Try it
 
-You need Linux, Docker, Python 3.12 and [uv](https://docs.astral.sh/uv/). Nothing below needs an API key.
+You need Linux, Docker, Python 3.12 and [uv](https://docs.astral.sh/uv/). Nothing in this section needs an API key.
 
 ```bash
 scripts/bootstrap.sh
@@ -147,7 +146,15 @@ These commands work offline from the files in `results/`.
 ```
 
 `verify-claims` looks up every number in the paper again and fails on the smallest difference, and also on any number
-that no result file stands behind.
+that no result file stands behind. Years, numbers in headings and in code, and the words from one to nine are not
+checked. A few fixed phrases are exempt, each with its reason in `paper/not-claims.json`. This lists most of what is
+skipped, so that somebody can read it:
+
+```bash
+.venv/bin/swefork verify-claims --to-read
+```
+
+How every file in `results/` was made is written in [`results/README.md`](results/README.md).
 
 Some of the analysis code is newer than the frozen plan. So the paper also gives the main result of the code as it was
 when the plan was frozen. This script checks that version out, analyzes the same turns with it and cleans up:

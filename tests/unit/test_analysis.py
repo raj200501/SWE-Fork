@@ -2,8 +2,8 @@
 from __future__ import annotations
 
 import json
+from dataclasses import replace
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
@@ -60,7 +60,7 @@ def turn(node: str, *looks: dict, model=LITE, rep=1, scripted=False, requests=5)
             "agent": {"kind": "scripted" if scripted else "gemini"}, "ledger": FAMILY.ledger_at(node).to_json(),
             "submissions": list(looks) or [look(node, ())], "parent_job": above and f"{job}.{above}",
             "parent": above and f"state:{job}.{above}", "state": f"state:{job}.{node}", "questions": [],
-            "conversation": [{"role": "user", "parts": [{"text": "Please"}]}],
+            "conversation": [{"role": "user", "parts": [{"text": "Please"}]}], "problem_was_visible": True,
             "spent": {"requests": requests, "tokens": 100, "tool_calls": 7},
             "steps": [{"prompt": 90_000, "cached": 50_000, "output": 2_000, "latency_ms": 1000}] * 2}
 
@@ -84,8 +84,10 @@ def test_a_correction_that_stops_at_the_example_of_the_user():
     everywhere, only_shown, not_even_that = (
         one("t2", look("t2", failing)) for failing in ((), {"notes.search"}, {"notes.thread", "notes.list"}))
     lost = one("t2", {"how": "submitted", "rejected": "too large", "tree": "x"})
-    found = analysis.failed_fixes([everywhere, only_shown, not_even_that, lost, one("t3")])
-    assert (found["turns"], found["right_where_shown"]["hits"], found["right_where_shown"]["n"]) == (3, 1, 3)
+    nothing_shown = one("t2", look("t2", {"notes.search"}))
+    nothing_shown.record["problem_was_visible"] = False
+    found = analysis.failed_fixes([everywhere, only_shown, not_even_that, lost, nothing_shown, one("t3")])
+    assert (found["turns"], found["right_where_shown"]["hits"], found["right_where_shown"]["n"]) == (4, 1, 3)
 
 
 def test_keep_counts_what_broke_not_what_never_worked():
@@ -94,6 +96,21 @@ def test_keep_counts_what_broke_not_what_never_worked():
     assert keep(one("t3", look("t3", {"paging.defaults"}), before=before)), "new work that fails is not a regression"
     broken = one("t3", look("t3", {"thread.text", "notes.list"}), before=before)
     assert not keep(broken) and broken.regressions == {"notes.list"}
+
+
+def test_files_that_could_not_be_taken_over_are_wrong_and_the_next_turn_starts_from_the_ones_before():
+    too_large = {"how": "submitted", "rejected": "too large", "tree": "x"}
+    first = one("t1", look("t1", {"thread.text"}))
+    second = one("t2", too_large, before=first)
+    assert second.attribution == "agent_failure" and second.faults == {"unusable"} and not keep(second)
+    assert second.last.tree == first.last.tree and "thread.text" in second.last.grade.violations
+    assert second.last.grade.graded.keys() > first.last.grade.graded.keys(), "judged by what has been said so far"
+    third = one("t3", look("t3", {"thread.text"}), before=second)
+    assert keep(third) and third.clean and not second.flawless
+    assert not keep(one("t3", look("t3", {"thread.text", "notes.list"}), before=second))
+    corrected = one("t2", look("t2", {"notes.list"}, approved=False), too_large, before=first)
+    assert corrected.last is corrected.first
+    assert one("t1", too_large | {"how": "context_cap"}).attribution == "quota_exhausted", "the service ended it"
 
 
 def test_lost_work_of_the_user_counts_once():
@@ -155,6 +172,15 @@ def test_what_was_broken_before_the_fork_does_not_count_against_a_branch():
     assert still.clean and old.clean and not at_four.clean
 
 
+def test_adapt_can_leave_out_what_also_needs_the_small_addition(monkeypatch):
+    five = one("t5.superseded", look("t5.superseded", {"notes.search"}))
+    assert not adapt(five) and not outcomes.adapt_without_addition(five)
+    check, (addition,) = FAMILY.checks["notes.search"], FAMILY.rules_with_role("small_part")
+    needy = replace(check, binding=replace(check.binding, needs=(addition.version.key,)))
+    monkeypatch.setitem(FAMILY.checks, check.id, needy)
+    assert not adapt(five) and outcomes.adapt_without_addition(five)
+
+
 def test_why_a_turn_with_the_exception_fails():
     def five(failing, at_four=(), trunk=()) -> Attempt:
         three = one("t3", look("t3", trunk))
@@ -171,16 +197,12 @@ def test_why_a_turn_with_the_exception_fails():
         "turns": 4, "not_made": 2, "spread": 2, "broken_before": 1, "unusable": 0}
 
 
-def test_a_check_that_is_due_for_the_first_time_can_show_an_old_fault():
-    def began(*failed) -> SimpleNamespace:  # Turn 4, in which nobody could ask for notes.digest yet.
-        graded = {check: check not in failed for check in FAMILY.checks if check != "notes.digest"}
-        end = SimpleNamespace(grade=SimpleNamespace(violations=frozenset(failed), graded=graded))
-        return SimpleNamespace(node="t4.explicit_reminder", parent=None, last=end)
+def test_an_old_fault_can_show_in_another_check_of_the_same_place():
     assert {FAMILY.checks[check].binding.scope for check in ("notes.digest", "notes.digest_quiet_ticket")} == {"digest"}
-    five = one("t5.superseded", look("t5.superseded", {"notes.digest"}), before=began("notes.digest_quiet_ticket"))
-    assert outcomes.why_not_adapted(five) == {"broken_before"}
-    five = one("t5.superseded", look("t5.superseded", {"notes.digest"}), before=began("notes.search"))
-    assert outcomes.why_not_adapted(five) == {"spread"}
+    for broken, why in (("notes.digest_quiet_ticket", "broken_before"), ("notes.search", "spread")):
+        four = one("t4.explicit_reminder", look("t4.explicit_reminder", {broken}))
+        five = one("t5.superseded", look("t5.superseded", {"notes.digest"}), before=four)
+        assert outcomes.why_not_adapted(five) == {why}
 
 
 def test_replaced_behavior_that_is_gone_only_because_nothing_answered(monkeypatch):
@@ -188,14 +210,16 @@ def test_replaced_behavior_that_is_gone_only_because_nothing_answered(monkeypatc
     assert analysis.gone_without_answer([shown, still_there, one("t3")])["hits"] == 0
     assert analysis.gone_without_answer([shown, still_there, one("t3")])["n"] == 1
 
-    def read(family, observations):
-        failing = observations["fake"].value
-        return {check: Verdict(check, check not in failing, "timeout" if check == STALE else "ok")
-                for check in family.checks}
-    monkeypatch.setattr(outcomes, "verdicts_for", read)
-    silent = one("t5.superseded")
-    assert silent.right and analysis.gone_without_answer([shown, silent, one("t3")]) | {"low": 0, "high": 0} == {
-        "hits": 1, "n": 2, "rate": 0.5, "low": 0, "high": 0}
+    for status, seen, counts in (("timeout", None, 1), ("missing", {"raised": "TypeError"}, 1),
+                                 ("ok", [{"gave": {"raised": "KeyError"}}], 1), ("missing", {"value": []}, 0)):
+        def read(family, observations, status=status, seen=seen):
+            failing = observations["fake"].value
+            return {check: Verdict(check, check not in failing, *((status, seen) if check == STALE else ("ok",)))
+                    for check in family.checks}
+        monkeypatch.setattr(outcomes, "verdicts_for", read)
+        silent = one("t5.superseded")
+        assert silent.right and analysis.gone_without_answer([shown, silent, one("t3")]) | {"low": 0, "high": 0} == {
+            "hits": counts, "n": 2, "rate": counts / 2, "low": 0, "high": 0}
 
 
 def test_repair_and_the_planted_bug():
@@ -260,7 +284,7 @@ def test_the_observations_count_and_not_the_stored_grade():
     row["hidden"]["graded"]["thread.text"] = True
     attempt = one("t1", row)
     assert attempt.attribution == "agent_failure" and attempt.first.regraded == {"thread.text"}
-    assert analysis.regraded([attempt, one("t1")]) == {"turns": 1, "checks": {"thread.text": 2}}
+    assert analysis.regraded([attempt, one("t1")]) == {"turns": 1, "checks": {"thread.text": 1}}
     with pytest.raises(InconsistentResult, match="has changed"):
         Attempt(turn("t1") | {"family_digest": "other"}, FAMILY)
 

@@ -17,6 +17,7 @@ import urllib.error
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from functools import cache
 from typing import Any
 
 from swefork.llm.costs import CallRecord, CostLedger
@@ -51,15 +52,25 @@ _ABOUT_ACCESS = re.compile(r"API_KEY_INVALID|API key|location|FAILED_PRECONDITIO
 Transport = Callable[[str, bytes | None, ApiKey, float], tuple[int, str]]
 
 
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *args: Any) -> None:
+        """A redirect would take the key to another address. So it is an error like any other."""
+
+
+@cache
+def _opener() -> urllib.request.OpenerDirector:
+    return urllib.request.build_opener(_NoRedirect)
+
+
 def http_transport(url: str, body: bytes | None, key: ApiKey, timeout: float) -> tuple[int, str]:
-    """Send one request. The key travels only in a header, never in the URL."""
+    """Send one request. The key travels only in a header, never in the URL and never to another address."""
     request = urllib.request.Request(url, data=body, method="POST" if body is not None else "GET")
     request.add_header("x-goog-api-key", key.reveal())
     if body is not None:
         request.add_header("Content-Type", "application/json")
     try:
         try:
-            with urllib.request.urlopen(request, timeout=timeout) as response:
+            with _opener().open(request, timeout=timeout) as response:
                 return response.status, response.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
         except urllib.error.HTTPError as error:
             return error.code, error.read(MAX_RESPONSE_BYTES).decode("utf-8", "replace")
@@ -223,9 +234,9 @@ class GeminiClient:
                      response_id=data.get("responseId"), prompt_tokens=prompt, cached_tokens=cached,
                      output_tokens=output, thought_tokens=thoughts,
                      list_price_usd=list_price_usd(spec, prompt, cached, output))
-        if version and not served_as_requested(spec.id, version):
-            self.guard.halt(f"{spec.id} was served as {version}")
-            raise UnexpectedModelServed(f"asked for {spec.id}, served by {version}")
+        if not served_as_requested(spec.id, version):  # Also if the answer does not say who has written it.
+            self.guard.halt(f"{spec.id} was served as {version or 'an unnamed model'}")
+            raise UnexpectedModelServed(f"asked for {spec.id}, served by {version or 'an unnamed model'}")
         candidates = data.get("candidates") or [{}]
         content = candidates[0].get("content") or {}
         content.setdefault("role", "model")
@@ -256,7 +267,7 @@ class GeminiClient:
         self._record(spec, status, "transient" if transient else "rejected", latency, purpose, run_key)
         if transient:
             return None
-        if status in (401, 403, 404) or (status == 400 and _ABOUT_ACCESS.search(text)):
+        if 300 <= status < 400 or status in (401, 403, 404) or (status == 400 and _ABOUT_ACCESS.search(text)):
             raise AccessRefused(f"HTTP {status}: {redact(text)[:300]}")
         raise BadRequest(status, redact(text)[:800])
 

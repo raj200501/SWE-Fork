@@ -402,11 +402,11 @@ def _effort_figure(root: Path) -> Figure:
         model = report["by_model"][key]
         turn = model["transfer_turn"]  # Every model plays it. Only what is wrong since then counts.
         if kind != "all" and turn.get("turns", 0) >= TURNS_FOR_EFFORT:
-            median = {at: turn[at]["median"] for at in ("requests", "model_seconds", "list_price_usd")}
-            points.append((name, kind, turn["clean"]["rate"],
-                           median | {"list_price_usd": median["list_price_usd"] or None}))
+            median = {at: turn[at]["median"] for at in ("requests", "model_seconds", "prompt_tokens", "list_price_usd")}
+            points.append((name, kind, turn["clean"]["rate"], median | {
+                "prompt_tokens": median["prompt_tokens"] / 1000, "list_price_usd": median["list_price_usd"] or None}))
     return draw.effort(points, [("requests", "Requests"), ("model_seconds", "Seconds of model time"),
-                                ("list_price_usd", "List price (US$)")])
+                                ("prompt_tokens", "Thousand tokens read"), ("list_price_usd", "List price (US$)")])
 
 
 def _scaling_figure(root: Path) -> Figure:

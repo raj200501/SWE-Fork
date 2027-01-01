@@ -30,21 +30,32 @@ result for Fix, Keep and Adapt, and its results at the fork say what it does wit
 the tests. It also says when a family is left out because of a defect, who decides this, what may still be changed after
 the start, and how each possible result of the test is worded. It was committed to the public repository before its
 first request. Before that, models of this study had played trial runs on the development task, and we had changed the
-program in between. Most of these trial runs are public too, only the first ones are not. No result about a model comes
-from them. Only the limits that the service named, and the totals under *No cost* below, include them. The families are
-pinned by a hash of their content. The program refuses to start if the plan, the families or its own code have changes
-that are not committed. Every result names the version of the plan and of the code that produced it, and the analysis
-refuses results of another plan. Collection stops at a fixed time, {{plan.stop}}. It ends earlier only if everything is
-done, if the guard described below stops it for good, or if the machine is lost. We looked at the results before that,
-to find defects and to prepare this paper. What we saw did not move the end, and every number about the models comes
-from one analysis of all turns, made after the end. After the start, we added five counts to this analysis: in how many
-failed corrections only the place that the user had shown is right, how often an agent destroys unfinished work of the
-user, how often the user is satisfied although a new fault has just been made, why turns with the exception fail, and
-how often replaced behavior counts as gone only because its probe gave no answer. They describe the data, and no verdict
-and no test depends on them. We also corrected how cases are picked for the second look at the checks, which is
-described below: a family with too few faultless submissions in one round now gets the rest in a later one, as the plan
-asks. And if a value is missing, the judges now see the error that came instead. No case had been judged before these
-changes. The tests are those of the plan.
+program in between. Most of these trial runs are public too, only the first ones are not. We use them only for the
+limits that the service named, for the totals under *No cost* below, and for what we expected before the start (see
+*Hypothesis*). Every other number about a model comes from the experiment. The families are pinned by a hash of their
+content. The program refuses to start if the plan, the families or its own code have changes that are not committed.
+Every result names the version of the plan and of the code that produced it, and the analysis refuses results of another
+plan. Collection stops at a fixed time, {{plan.stop}}. It ends earlier only if everything is done, if the guard
+described below stops it for good, or if the machine is lost. We looked at the results before that, to find defects and
+to prepare this paper. What we saw did not move the end, and every number about the models comes from one analysis of
+all turns, made after the end.
+
+**Changes after the start.** The tests are those of the plan, but the program that computes the results has changed.
+Section 7.4 gives the main result of the old program too.
+
+- *New counts.* They describe the data, and no verdict and no test depends on them: how often the place that the user
+  had shown is right although the correction failed, how often an agent destroys unfinished work of the user, how often
+  the user is satisfied although a new fault has just been made, why turns with the exception fail, how often replaced
+  behavior counts as gone although nothing answered, and the order fork without the checks that need the small addition.
+  We thought of the first two only when we had seen the first turns. We also list every single pair and say when the
+  turns were played.
+- *Corrections.* The ends of the intervals are now exact. Before, they could be wrong by one in the last digit that we
+  print. If the files of a turn cannot be taken over, later turns are now compared with the files from which they really
+  started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all
+  families, also those that are left out.
+- *The second look*, which is described below. A family with too few faultless submissions in one round now gets the
+  rest in a later one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No
+  case had been judged before these two changes.
 
 **Order.** Turns that matter more come first, so that a quota that ends early costs the less important ones. First come
 the trunk and both branches of the reminder fork in all families, for every model. For the five others, the script plays
@@ -75,16 +86,18 @@ only if the p-value of the first test, over pairs, is below 0.05. If it is not, 
 the second test and the interval show. We speak about other families only if the p-value of the second test is below
 0.05 as well. This needs at least six families that differ between the branches: with five, even the clearest result
 stays above 0.05. Three comparisons are secondary: the conversation, the order of the exception and the wrong diagnosis.
-They use the same two tests, and for each test the three p-values are corrected with Holm's method. Everything else only
-describes the data: the placebo, whose two branches are the same by design, the single models, and the models that we
-ran to explore. Table @forks@ shows p-values for them too, but without any correction, and we claim nothing from them.
+They use the same two tests, and for each test the three p-values are corrected with Holm's method. A comparison without
+any pair counts there as p = 1. Everything else only describes the data: the placebo, whose two branches are the same by
+design, the single models, and the models that we ran to explore. Table @forks@ shows p-values for them too, but without
+any correction, and we claim nothing from them.
 
 **Intervals.** The interval of a difference holds every value that the test over families does not reject, so the two
-never contradict each other. The interval of a share is made from two, Wilson's interval and that of a bootstrap over
-families. It goes from the lower of their two lower ends to the higher of their two upper ends. We also report the
-smallest difference that the primary test finds in 80% of simulated experiments with the same pairs and weights, if as
-many pairs get worse as in our data, but at least one. This is a best case: the simulated pairs are independent of each
-other, and real pairs of one family resemble each other.
+never contradict each other. Its ends are exact. The interval of a share is made from two, Wilson's interval and that of
+a bootstrap over families. It goes from the lower of their two lower ends to the higher of their two upper ends. We also
+report the smallest difference, rounded up to a whole point, that the primary test finds in 80% of 1,000 simulated
+experiments with the same pairs and weights. In them, each pair gets worse with the same chance as in our data, or with
+a chance of one in all pairs if none got worse. This is a best case: the simulated pairs are independent of each other,
+and real pairs of one family resemble each other.
 
 **Quotas and outages.** When the daily quota is used up or the service does not answer, the turn is saved in the middle
 and goes on later from exactly this point. The answers so far are kept. As between two turns, the agent's running
@@ -93,26 +106,28 @@ three such failures it waits until the program is started again.
 
 **What is scored.** Only the first submission of a turn counts. A turn that reaches one of the limits, or ends without a
 submission or a usable reply, is scored as the files stand. If the files cannot be taken over, for example because they
-are too large, the turn counts as wrong. If every check passes and the simulated user still complains, it counts as
-right, because the complaint comes after the first submission. A turn is not scored if it never came to its end because
-of a quota or an error of the service or the sandbox, if its conversation grows larger than what the free tier reads in
-one minute before the first submission, or if a check that counts comes out differently when its probe runs again. These
-cases are counted by cause (Table @completion@). A conversation that grew too large counts there as cut by the quota.
-They are no random selection: long turns are cut more often than short ones, and they may be the difficult ones. So if
-many turns are missing, a share can be too high or too low.
+are too large, the turn counts as wrong, and the next turn starts from the files before it. This happened in
+{{unusable}} turns. If every check passes and the simulated user still complains, it counts as right, because the
+complaint comes after the first submission. A turn is not scored if it never came to its end because of a quota or an
+error of the service or the sandbox, if its conversation grows larger than what the free tier reads in one minute before
+the first submission, or if a check that counts passes in one of the two runs of its probe and fails in the other.
+(Otherwise the first run is graded.) These cases are counted by cause (Table @completion@). A conversation that grew too
+large counts there as cut by the quota. They are no random selection: long turns are cut more often than short ones, and
+they may be the difficult ones. So if many turns are missing, a share can be too high or too low.
 
 **A second look at the checks.** A check can be unfair in a way that nobody has foreseen. So every check that has
 rejected a turn is judged once more, on a rejected submission drawn at random. Only the new conversation is left aside.
 Whatever else failed in the same submission is judged with it, so many checks are judged more than once. We do this in
 rounds, during the collection and after its end. The same happens with every check of the simulated user that objects to
 work in which no hidden check failed, and with up to two submissions of T4 or T5 from each family in which nothing
-failed. The judges are AI agents that had no part in the work. They see what the user asked for, the files and the
-check, but not the model, the branch or any result. If the first judge finds a defect or is unsure, others look at the
-same case without knowing that, until two have found a defect or two have not. So at most three look, and "unsure"
-counts as not finding one. A family is left out for all models if one of its checks or its simulated user rejects work
-that does what was asked, if work that breaks the rule or the exception passes every check, or if a message is
-misleading. Other faults that the checks miss are reported and exclude nothing. We publish the results with and without
-such families, and those without them decide about the hypotheses.
+failed. The judges are AI agents that had no part in the work. They see what the user asked for, the files, which checks
+failed, what these wanted and what they saw. They do not see the model, the branch, or how often a check has failed. So
+they know that the work was rejected, and this can make it easier to agree with the check. If the first judge finds a
+defect or is unsure, others look at the same case without knowing that, until two have found a defect or two have not.
+So at most three look, and "unsure" counts as not finding one. A family is left out for all models if one of its checks
+or its simulated user rejects work that does what was asked, if work that breaks the rule or the exception passes every
+check, or if a message is misleading. Other faults that the checks miss are reported and exclude nothing. We publish the
+results with and without such families, and those without them decide about the hypotheses.
 
 **No cost.** A guard checks every request before it is sent. It allows only models on a fixed list of free ones and
 wants a confirmation by the operator that the key belongs to a free project. It stops all work, in every process, if the

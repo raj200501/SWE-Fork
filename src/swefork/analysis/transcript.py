@@ -93,8 +93,7 @@ def transcript(attempt: Attempt, store: Store, limit: int = 1200) -> str:
              f"{'script' if attempt.scripted else 'model'}"]
     parts += ["## Conversation", *conversation(record["conversation"], limit)]
     before = attempt.parent.last.tree if attempt.parent else None
-    looks = [attempt.first] if attempt.first is attempt.last else [attempt.first, attempt.last]
-    for number, look in enumerate(looks, 1):
+    for number, look in enumerate(attempt.looks, 1):
         change = difference(store, before, look.tree, attempt.family.start.files())
         said = {True: "satisfied", False: "not satisfied", None: "not asked"}[look.approved]
         parts += [f"## Submission {number}: ended by {look.how}, user {said}", _fenced(change or "(no file changed)"),

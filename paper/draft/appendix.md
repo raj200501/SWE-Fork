@@ -101,18 +101,20 @@ families are in the file `results/analysis/pilot-v1.all-families.json`.
 
 ## Appendix C. Running It Again
 
-Everything but the live turns can be run again without a key and without any cost. The first command fetches the Python
-packages and two public Docker images. The study of Section 5.1 downloads its data again, and the last steps also need
-pandoc and LaTeX.
+Everything but the live turns and the work of the AI agents can be run again without a key and without any cost. The
+answers of all judges are stored in `results/`. Of the blind solves only the grades are, not the solutions. The first
+command fetches the Python packages and two public Docker images. The study of Section 5.1 downloads its data again, and
+the last steps also need pandoc and LaTeX.
 
 ```
-scripts/bootstrap.sh                # environment, Docker images and a test of the sandbox
-swefork validate --all --isolated   # the gates, every probe in a container of its own
-swefork controls --all              # the scripted agents, in all turns
-python -m swefork.traces all        # the study of public conversations
-swefork analyze                     # grades all stored turns again and computes every number
-swefork paper                       # draws the figures, and writes the tables, quotes and numbers
-swefork verify-claims               # compares every number of this paper with the results
+scripts/bootstrap.sh                        # environment, Docker images and a test of the sandbox
+swefork validate --all --isolated --write   # the gates, every probe in a container of its own
+swefork controls --all --write              # the scripted agents
+swefork mutation --all --write              # small changes of the reference solutions
+python -m swefork.traces all                # the study of public conversations
+swefork analyze                             # grades all stored turns again and computes every number
+swefork paper                               # draws the figures, and writes the tables, quotes and numbers
+swefork verify-claims                       # compares the numbers of this paper with the results
 ```
 
 With a key for a free project, `scripts/collect.sh` plays a plan like ours. `swefork play` runs an agent of one's own on

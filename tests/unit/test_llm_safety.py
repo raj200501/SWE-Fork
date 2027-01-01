@@ -254,8 +254,34 @@ def test_an_answer_that_breaks_off_counts_as_a_lost_connection(monkeypatch):
         server.shutdown()
 
 
+def test_a_redirect_never_takes_the_key_to_another_address(monkeypatch):
+    asked = []
+
+    class Elsewhere(BaseHTTPRequestHandler):
+        def do_GET(self):
+            asked.append(self.path)
+            self.send_response(int(self.path[1:]))
+            self.send_header("Location", f"http://127.0.0.1:{self.server.server_port}/200")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    monkeypatch.setenv("no_proxy", "*")
+    with HTTPServer(("127.0.0.1", 0), Elsewhere) as server:
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        start = f"http://127.0.0.1:{server.server_port}"
+        for status in (301, 302, 303, 307, 308):
+            for body in (None, b"{}"):
+                assert http_transport(f"{start}/{status}", body, ApiKey("x"), 5)[0] == status
+        server.shutdown()
+    assert "/200" not in asked and len(asked) == 10
+
+
 @pytest.mark.parametrize(("status", "text"), [
-    (401, "no"), (403, "The caller does not have permission"), (404, "model not found"),
+    (302, ""), (401, "no"), (403, "The caller does not have permission"), (404, "model not found"),
     (400, "API key not valid. Please pass a valid API key."), (400, "User location is not supported for the API use.")])
 def test_refused_access_waits_like_an_outage_and_is_not_asked_again_at_once(tmp_path, status, text):
     server = FakeServer((status, text))
@@ -355,6 +381,9 @@ def test_key_is_sent_only_in_the_header_and_never_shown(tmp_path):
     ("[]", QuotaKind.UNLABELLED),
     ('{"error": {"message": "Resource exhausted"}}', QuotaKind.UNLABELLED),
     ('{"error": {"message": "limit: 0, model: x"}}', QuotaKind.NO_FREE_QUOTA),
+    ('{"error": {"message": "metric: x.com/generate_content_free_tier_requests, limit: 20"}}', QuotaKind.UNLABELLED),
+    ('{"error": {"message": "metric: x.com/generate_content_paid_tier_requests, limit: 20"}}',
+     QuotaKind.NOT_FREE_TIER),
     (quota_body("GenerateContentInputTokensPerModelPerMinute-FreeTier", "250000"), QuotaKind.PER_MINUTE)])
 def test_quota_classification(raw, kind):
     assert parse_429(raw).kind is kind

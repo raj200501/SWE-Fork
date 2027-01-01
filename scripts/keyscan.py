@@ -4,19 +4,26 @@
 Modes
   --staged            scan every staged blob and path (pre-commit)
   --message FILE      scan a commit message (commit-msg)
-  --pre-push          scan blobs and messages of outgoing commits; refs on stdin (pre-push)
-  --paths P [P ...]   scan files on disk (used by CI and tests)
+  --pre-push          scan blobs, messages, authors, tags and names of what goes out; refs on stdin (pre-push)
+  --tracked           scan every file under version control (CI, where no hook protects anybody)
+  --paths P [P ...]   scan files on disk
 
 Any match, unreadable archive or internal error exits non-zero, which blocks the
 git operation. A matched secret is never printed: output names the file, the
 rule and the line only. Standard library only, so it runs before any install.
+
+This stops accidents. It looks into archives, base64, hexadecimal numbers, UTF-16 and
+wrapped lines, but not into compressed parts of a PDF or an image, and it cannot stop
+somebody who wants to hide a key.
 """
 from __future__ import annotations
 
 import argparse
 import base64
+import bz2
 import gzip
 import io
+import lzma
 import os
 import re
 import subprocess
@@ -30,6 +37,10 @@ MAX_BLOB_BYTES = 45 * 1024 * 1024      # GitHub warns at 50 MB; refuse earlier.
 MAX_UNPACKED_BYTES = 512 * 1024 * 1024  # Bound decompression work per archive.
 MAX_DEPTH = 3
 ZERO_SHA = "0" * 40
+PACKED = {b"\x1f\x8b": gzip.open, b"BZh": bz2.open, b"\xfd7zXZ\0": lzma.open}
+CANNOT_OPEN = {b"\x28\xb5\x2f\xfd": "zstd", b"7z\xbc\xaf\x27\x1c": "7z", b"Rar!\x1a\x07": "rar"}
+ENCODED = re.compile(rb"[A-Za-z0-9+/_-]{40,}")  # Base64 in both alphabets, and hexadecimal numbers.
+HEXADECIMAL = re.compile(rb"(?:[0-9A-Fa-f]{2})+")
 
 RULES: dict[str, re.Pattern[bytes]] = {
     "google-api-key": re.compile(rb"AIza[0-9A-Za-z_\-]{35}"),
@@ -78,15 +89,17 @@ def git(*args: str) -> bytes:
 
 
 def unpack(name: str, data: bytes, depth: int) -> Iterator[tuple[str, bytes]]:
-    """Yield the members of gzip, tar and zip content so that compression hides nothing."""
+    """Yield the members of packed content so that compression hides nothing."""
     if depth > MAX_DEPTH:
         raise ScanError(f"{name}: archives nested too deeply to scan")
-    if data[:2] == b"\x1f\x8b":
-        with gzip.GzipFile(fileobj=io.BytesIO(data)) as handle:
+    if kind := next((kind for magic, kind in CANNOT_OPEN.items() if data.startswith(magic)), None):
+        raise ScanError(f"{name}: a {kind} archive cannot be scanned")
+    if opened := next((opened for magic, opened in PACKED.items() if data.startswith(magic)), None):
+        with opened(io.BytesIO(data)) as handle:
             inner = handle.read(MAX_UNPACKED_BYTES + 1)
         if len(inner) > MAX_UNPACKED_BYTES:
             raise ScanError(f"{name}: expands beyond the scan limit")
-        yield f"{name}!gunzip", inner
+        yield f"{name}!unpacked", inner
     elif len(data) > 262 and data[257:262] == b"ustar":
         with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
             for member in archive:
@@ -101,8 +114,22 @@ def unpack(name: str, data: bytes, depth: int) -> Iterator[tuple[str, bytes]]:
                 yield f"{name}!{info.filename}", archive.read(info)
 
 
-def scan_bytes(name: str, data: bytes, depth: int = 0) -> list[str]:
-    """Return one human-readable finding per match. Never includes the matched text."""
+def _from_base64(token: bytes) -> bytes:
+    token = token.translate(bytes.maketrans(b"-_", b"+/"))[:-1 if len(token) % 4 == 1 else None]
+    return base64.b64decode(token + b"=" * (-len(token) % 4))
+
+
+def plain_forms(data: bytes) -> Iterator[tuple[str, bytes]]:
+    """The same content without what could hide a key by accident."""
+    if b"\0" in data:
+        yield "UTF-16", data.replace(b"\0", b"")
+    yield "joined lines", b"".join(line.strip() for line in data.split(b"\n"))  # A terminal may have wrapped the key.
+    tokens = ENCODED.findall(data)
+    yield "base64", b"\n".join(map(_from_base64, tokens))
+    yield "hexadecimal", b"\n".join(bytes.fromhex(t.decode()) for t in tokens if HEXADECIMAL.fullmatch(t))
+
+
+def matches(name: str, data: bytes) -> list[str]:
     found: list[str] = []
     for rule, pattern in RULES.items():
         for match in pattern.finditer(data):
@@ -112,6 +139,13 @@ def scan_bytes(name: str, data: bytes, depth: int = 0) -> list[str]:
         if needle in data:
             line = data.count(b"\n", 0, data.index(needle)) + 1
             found.append(f"{name}:{line}: {rule}")
+    return found
+
+
+def scan_bytes(name: str, data: bytes, depth: int = 0) -> list[str]:
+    """Return one human-readable finding per match. Never includes the matched text."""
+    found = matches(name, data) or [
+        hit for form, text in plain_forms(data) for hit in matches(f"{name} ({form})", text)]
     try:
         for inner_name, inner in unpack(name, data, depth):
             found.extend(scan_bytes(inner_name, inner, depth + 1))
@@ -151,9 +185,12 @@ def outgoing(stdin: Iterable[str]) -> Iterable[tuple[str, bytes]]:
         if len(parts) != 4 or parts[1] == ZERO_SHA:
             continue
         local, remote = parts[1], parts[3]
+        yield parts[2], b""  # The name of a branch or tag.
+        if git("cat-file", "-t", local).strip() == b"tag":
+            yield f"message of {parts[2]}", git("cat-file", "tag", local)
         spec = [local, "--not", "--remotes"] if remote == ZERO_SHA else [f"{remote}..{local}"]
         for sha in git("rev-list", *spec).decode().split():
-            yield f"message of {sha[:10]}", git("log", "-1", "--format=%B", sha)
+            yield f"message of {sha[:10]}", git("log", "-1", "--format=%an %ae %cn %ce%n%B", sha)
             tree = git("diff-tree", "-r", "-z", "--root", "--no-commit-id",
                        "--diff-filter=ACMRT", "-m", sha).split(b"\0")[:-1]
             # strict: an odd field count means git said something unexpected, so block.
@@ -165,12 +202,30 @@ def outgoing(stdin: Iterable[str]) -> Iterable[tuple[str, bytes]]:
                 yield raw.decode("utf-8", "surrogateescape"), git("cat-file", "blob", blob)
 
 
+def tracked() -> Iterable[tuple[str, bytes]]:
+    for raw in filter(None, git("ls-files", "-z").split(b"\0")):
+        path = Path(raw.decode("utf-8", "surrogateescape"))
+        if path.is_file():
+            yield str(path), path.read_bytes()
+
+
+def masked(text: str) -> str:
+    """A file name can hold a key itself."""
+    data = text.encode("utf-8", "surrogateescape")
+    for pattern in RULES.values():
+        data = pattern.sub(b"[key]", data)
+    for needle in live_needles().values():
+        data = data.replace(needle, b"[key]")
+    return data.decode("utf-8", "replace")
+
+
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     mode = parser.add_mutually_exclusive_group(required=True)
     mode.add_argument("--staged", action="store_true")
     mode.add_argument("--message", metavar="FILE")
     mode.add_argument("--pre-push", action="store_true")
+    mode.add_argument("--tracked", action="store_true")
     mode.add_argument("--paths", nargs="+")
     args = parser.parse_args(argv)
 
@@ -180,6 +235,8 @@ def main(argv: list[str] | None = None) -> int:
         source: Iterable[tuple[str, bytes]] = staged()
     elif args.pre_push:
         source = outgoing(sys.stdin)
+    elif args.tracked:
+        source = tracked()
     else:
         names = [args.message] if args.message else args.paths
         source = ((n, Path(n).read_bytes()) for n in names)
@@ -190,7 +247,7 @@ def main(argv: list[str] | None = None) -> int:
     if findings:
         print("keyscan: BLOCKED. Possible secret or refused file:", file=sys.stderr)
         for item in findings:
-            print(f"  {item}", file=sys.stderr)
+            print(f"  {masked(item)}", file=sys.stderr)
         return 1
     print(f"keyscan: {count} item(s) clean", file=sys.stderr)
     return 0
@@ -200,5 +257,5 @@ if __name__ == "__main__":
     try:
         sys.exit(main())
     except Exception as exc:  # Fail closed on every unexpected condition.
-        print(f"keyscan: BLOCKED. Scanner error: {type(exc).__name__}: {exc}", file=sys.stderr)
+        print(f"keyscan: BLOCKED. Scanner error: {type(exc).__name__}: {masked(str(exc))}", file=sys.stderr)
         sys.exit(2)

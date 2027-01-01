@@ -136,7 +136,10 @@ def parse_429(raw: str) -> QuotaVerdict:
     def verdict(kind: QuotaKind) -> QuotaVerdict:
         return QuotaVerdict(kind, ids, limit, wait, message[:500])
 
-    if any("freetier" not in re.sub(r"[^a-z]", "", quota.lower()) for quota in ids):
+    # Without an id, what the quota measures tells the tier: generate_content_free_tier_requests, for example.
+    names = ids or [str(v["quotaMetric"]) for v in found.violations if v.get("quotaMetric")] or re.findall(
+        r"metric:\s*([\w./-]+)", message)
+    if any("freetier" not in re.sub(r"[^a-z]", "", name.lower()) for name in names):
         return verdict(QuotaKind.NOT_FREE_TIER)
     if limit == 0:
         return verdict(QuotaKind.NO_FREE_QUOTA)

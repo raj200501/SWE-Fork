@@ -2,7 +2,7 @@
 
 The name of every object is the hash of its content, and it is checked again on reading.
 Two branches that name the same parent therefore start from exactly the same state:
-files, conversation, ledger, what the user has seen and done, and the budget left.
+files, conversation, ledger, what the user has seen and done, and what was used so far.
 """
 from __future__ import annotations
 

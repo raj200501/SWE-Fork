@@ -50,11 +50,12 @@ as unreadable strings, which the service wants back unchanged, and Gemma models 
 
 Forking is then nothing special: two turns name the same saved state as their parent. The trunk of a tree is paid for
 once, however many branches follow. Sharing also pairs the branches exactly, which a second run of the trunk would not.
-Every turn starts from a saved state, also those of the trunk. So no branch differs from another one because it was
-restored, unless a quota or an outage interrupted one of them in the middle (Section 6). Between any two turns, the
-agent loses its running processes and the links and compiled files named above. A Gemma model also no longer sees its
-earlier tool calls (Section 6). We have not tested whether it would act differently in one container that runs from the
-first turn to the last.
+A saved state has no remaining budget: all limits hold for one turn, so every branch starts with the full limits. Every
+turn starts from a saved state, also those of the trunk. So no branch differs from another one because it was restored,
+unless a quota or an outage interrupted one of them in the middle (Section 6). Between any two turns, the agent loses
+its running processes and the links and compiled files named above. A Gemma model also no longer sees its earlier tool
+calls (Section 6). We have not tested whether it would act differently in one container that runs from the first turn to
+the last.
 
 Every turn has a key. It is the hash of the name of the experiment, the version of the protocol, the content of the
 task, the turn with its branch, the number of the repetition, the model and its settings, the limits and the saved state
@@ -81,14 +82,15 @@ functions.
 | A constant or an error satisfies a rule | None of a list of simple answers (true, nothing, an empty list, common errors) may pass all checks of a rule if it is always given | Gate E6; two scripted agents |
 | A lost answer counts as a pass, or silently as a failure | Every missing answer has a named cause and never makes a check pass | Container tests |
 | Endless output, huge files, links out of the workspace | Output is cut while it streams; sizes are limited; while a turn is played and graded, the host reads archives only in memory | Container and unit tests |
-| A probe's answer changes from run to run | In a live turn every hidden probe runs twice; if a check that counts comes out differently, the turn is not scored | Gate E7, and in every live turn |
+| A probe's answer changes from run to run | In a live turn every hidden probe runs twice; if a check that counts passes in one run and fails in the other, the turn is not scored | Gate E7, and in every live turn |
 | The simulated user reacts to a hidden grade | The user's part of the program has no access to grades | Unit test |
 
 These defenses have limits. Submitted code runs in the same process as the probe that calls it. So it decides what this
 one probe reports, for example by returning a wrong value on purpose. It can also read the other probes of the family.
 But it cannot change what they report, and the list of right values is not there. Another limit concerns behavior that
-an exception has replaced. Its checks have to fail, so if such a probe crashes or runs out of time, the old behavior
-counts as gone. In the experiment, this was so in {{silent.gone}} turns in which the old behavior counted as gone.
+an exception has replaced. Its checks have to fail. So the old behavior counts as gone also if such a probe crashes,
+runs out of time, or gets an error from the submitted code instead of a value. In the experiment, this was so in
+{{silent.gone}} turns of the main models in which the old behavior counted as gone.
 
 ### 4.4 Other Agents and Other Programs
 
@@ -97,5 +99,5 @@ tasks with a model of their own, in the same containers, with the same user and 
 exported to the format of [Harbor](#ref-harbor_packages), a program that runs finished coding products. Some things are
 different there. Every path through the tree is played from the start, so two branches no longer share one past. The
 user only sends the prepared messages. And the list of expected values lies in the container of the verifier, where the
-submitted code runs as a user who cannot read it. Our repository lists all differences. No result in this paper comes
-from there.
+submitted code runs as a user who cannot read it. Our repository lists the differences that we know of
+(`docs/HARBOR.md`). No result in this paper comes from there.

@@ -1,7 +1,7 @@
 # How common is the pattern in real conversations?
 
-The tasks of SWE-Fork are handcrafted, and all follow one pattern: a person corrects the agent and states a standing
-rule, later asks for new work in which the rule matters too, and later makes an exception in one place. How often does
+The tasks of SWE-Fork were written by AI agents, and all follow one pattern: a person corrects the agent and states a
+standing rule, later asks for new work in which the rule matters too, and later makes an exception in one place. How often does
 that happen in real conversations with coding agents, and how many of these could in principle become such a task?
 
 - **Corrections are common, standing rules less so.** After an audit we estimate that 52% [40, 66] of the follow-up
