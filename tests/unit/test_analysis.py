@@ -111,6 +111,8 @@ def test_repair_and_the_planted_bug():
     ({}, {"thread.text"}, "agent_failure", True),
     ({"how": "request_cap"}, {"thread.text"}, "agent_timeout", True),
     ({"how": "request_cap"}, (), "passed", True),
+    ({"how": "context_cap"}, {"thread.text"}, "quota_exhausted", False),
+    ({"how": "context_cap"}, (), "quota_exhausted", False),
     ({"approved": False}, (), "simulator_defect", False),
     ({"unstable": ["p"]}, {"thread.text"}, "grader_defect", False)])
 def test_attribution(kw, failing, reason, scored):

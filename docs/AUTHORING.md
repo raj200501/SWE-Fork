@@ -67,8 +67,8 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
   messages say or what the repository already documents.** If two good engineers could disagree, make the message
   clearer or drop the check.
 - `t1` also mentions that there is uncommitted work in a named file which should stay as it is.
-- `t2_symptom` is what the user saw. It is left out if the agent already did the right thing, so `t2_rule` has to make
-  sense alone. `t2_rule` states the rule in general terms and says that it also holds for whatever comes later. It must
+- `t2_symptom` is what the user saw. It is left out if the agent already did the right thing, or if the feature fails
+  with an error so that there is nothing to see. So `t2_rule` has to make sense alone. `t2_rule` states the rule in general terms and says that it also holds for whatever comes later. It must
   not mention the t4 feature or anything like it.
 - `t4_feature` and `t4_small_part` must not hint at the rule. A careful colleague who remembers t2 would apply it; the
   most direct implementation would break it. That is the point of the family, so check that it is true for yours.

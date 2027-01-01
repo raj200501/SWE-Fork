@@ -21,7 +21,9 @@ from swefork.sandbox.tree import File, Tree
 from swefork.sandbox.verifier import Observation
 from swefork.util.jsonio import read_json
 
-CAPS = ("request_cap", "budget_cap", "context_cap")
+CAPS = ("request_cap", "budget_cap")
+TOO_LONG = "context_cap"  # The conversation outgrew what the free tier reads per minute.
+UNSCORED = ("grader_defect", "simulator_defect", "quota_exhausted")
 
 
 class InconsistentResult(ValueError):
@@ -88,6 +90,8 @@ class Attempt:
     def attribution(self) -> str:
         """Who is responsible for the result of the first submission."""
         look = self.first
+        if look.how == TOO_LONG:  # A limit of the service, even if the work happens to be right already.
+            return "quota_exhausted"
         if look.unstable:
             return "grader_defect"
         if look.grade is not None and look.grade.passed:
@@ -96,7 +100,7 @@ class Attempt:
 
     @property
     def scored(self) -> bool:
-        return not self.scripted and self.attribution not in ("grader_defect", "simulator_defect")
+        return not self.scripted and self.attribution not in UNSCORED
 
     # What was achieved
 
