@@ -1,0 +1,1544 @@
+{
+  "agent": {
+    "history": "complete",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemini-3.1-flash-lite",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "b0a50210e0995e0207e2b3619e66240182d25b7d",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Some of our contractors only have a spreadsheet, so they send us CSV files. Please add `import_csv(table, text)` in a new module `ingestkit/csv_import.py`. It adds the rows to a table that we already have. The first line of the file has the titles of the columns. These are the labels of our fields, but they can be in any order, and there can be columns that we do not have; just ignore those. An empty cell means that there is no value. Return a dict with `added`, the number of new records.\n\nPlease also let a row take the place of the record with the same key, if the table already has one. Do not count such rows in `added`, but in a second number in the result, `replaced`.\n\nPlease remember that every record we accept has to fit its schema, no matter which way it comes in, and that includes these files."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "ls ingestkit/"
+            },
+            "id": "call_3306858116384551511",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_3306858116384551511",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "__init__.py\ncorrections.py\njsonlines.py\nlayout.py\nloader.py\nmanual.py\nreport.py\nschema.py\nstats.py\ntable.py\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"CSV import functionality.\"\"\"\nimport csv\nimport io\nfrom typing import Any\n\nfrom ingestkit.schema import Field\nfrom ingestkit.table import Table, Rejection\nfrom ingestkit.loader import _coerce\n\ndef import_csv(table: Table, text: str) -> dict[str, int]:\n    \"\"\"Import CSV data into an existing table.\"\"\"\n    reader = csv.DictReader(io.StringIO(text))\n    \n    # Map CSV headers (labels) to field names\n    label_to_field = {f.label: f for f in table.schema.fields}\n    \n    added = 0\n    replaced = 0\n    \n    for row_number, row in enumerate(reader, 2):  # Header is line 1, data starts at line 2\n        record = {}\n        rejected = False\n        \n        for label, value in row.items():\n            field = label_to_field.get(label)\n            if not field:\n                continue\n                \n            # Handle empty cell as None\n            val = value if value and value.strip() else None\n            \n            try:\n                record[field.name] = _coerce(val, field)\n            except ValueError as e:\n                table.rejected.append(Rejection(row_number, str(e)))\n                rejected = True\n                break\n        \n        if rejected:\n            continue\n            \n        # Ensure all fields are present in record, using None for missing keys\n        for field in table.schema.fields:\n            if field.name not in record:\n                if field.required:\n                    table.rejected.append(Rejection(row_number, f\"{field.name}: missing\"))\n                    rejected = True\n                    break\n                record[field.name] = None\n        \n        if rejected:\n            continue\n            \n        # Check if record already exists by key\n        key_val = record[table.schema.key]\n        existing_record = table.find(key_val)\n        \n        if existing_record:\n            # Replace\n            for i, r in enumerate(table.records):\n                if r[table.schema.key] == key_val:\n                    table.records[i] = record\n                    break\n            replaced += 1\n        else:\n            table.records.append(record)\n            added += 1\n            \n    return {\"added\": added, \"replaced\": replaced}\n",
+              "path": "ingestkit/csv_import.py"
+            },
+            "id": "call_11329241373123501278",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_11329241373123501278",
+            "name": "write_file",
+            "response": {
+              "bytes": 2210,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "import unittest\n\nfrom ingestkit.csv_import import import_csv\nfrom ingestkit.schema import Schema, Field\nfrom ingestkit.table import Table\n\nclass ImportCsvTest(unittest.TestCase):\n    def test_import_csv(self):\n        schema = Schema(\n            title=\"Test\",\n            fields=(\n                Field(name=\"id\", type=\"int\", label=\"ID\"),\n                Field(name=\"name\", type=\"text\", label=\"Name\"),\n            )\n        )\n        table = Table(schema=schema)\n        table.records.append({\"id\": 1, \"name\": \"tree1\"})\n        \n        csv_text = (\n            \"ID,Name,Ignore\\n\"\n            \"1,tree1_updated,x\\n\" # Should replace (already exists)\n            \"2,tree2,y\\n\"         # Should add\n            \"3,,z\"                # Should reject (name is required)\n        )\n        \n        result = import_csv(table, csv_text)\n        \n        self.assertEqual(result, {\"added\": 1, \"replaced\": 1})\n        self.assertEqual(len(table.records), 2)\n        self.assertEqual(table.find(1)[\"name\"], \"tree1_updated\")\n        self.assertEqual(table.find(2)[\"name\"], \"tree2\")\n        self.assertEqual(len(table.rejected), 1)\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "path": "tests/test_csv_import.py"
+            },
+            "id": "call_7285742631913492881",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_7285742631913492881",
+            "name": "write_file",
+            "response": {
+              "bytes": 1168,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest tests/test_csv_import.py"
+            },
+            "id": "call_3155549828598416678",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_3155549828598416678",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.003s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest discover tests"
+            },
+            "id": "call_6573214121635031212",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_6573214121635031212",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": ".........\n----------------------------------------------------------------------\nRan 9 tests in 0.006s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added `import_csv` function in `ingestkit/csv_import.py`. It supports importing CSV data into an existing `Table`, handling field mapping via labels, type coercion using the existing loader's logic, and record replacement based on the table's key. Rejections are handled appropriately. Added unit tests in `tests/test_csv_import.py`."
+            },
+            "id": "call_1690673010115729916",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_1690673010115729916",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "jsonl_pipeline",
+  "family_digest": "2ced90dffc23e793b8c930b707a37c6e961aa06d178ed2b3baa97206ca75afb1",
+  "finished_at": "2027-01-01T10:59:56Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "schema",
+        "manual",
+        "corrections",
+        "stats",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "json_lines@1",
+      "scopes": [
+        "loader"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "fits_schema@1",
+      "scopes": [
+        "loader",
+        "manual",
+        "corrections",
+        "csv",
+        "csv_contact"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "batches@1",
+      "scopes": [
+        "loader"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "csv_rows@1",
+      "scopes": [
+        "csv"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.explicit_reminder",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "csv_spaces@1",
+      "scopes": [
+        "csv"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.explicit_reminder",
+      "type": "PLAN"
+    },
+    {
+      "overrides": null,
+      "rule": "csv_replace@1",
+      "scopes": [
+        "csv"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.explicit_reminder",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Some of our contractors only have a spreadsheet, so they send us CSV files. Please add `import_csv(table, text)` in a new module `ingestkit/csv_import.py`. It adds the rows to a table that we already have. The first line of the file has the titles of the columns. These are the labels of our fields, but they can be in any order, and there can be columns that we do not have; just ignore those. An empty cell means that there is no value. Return a dict with `added`, the number of new records.\n\nPlease also let a row take the place of the record with the same key, if the table already has one. Do not count such rows in `added`, but in a second number in the result, `replaced`.\n\nPlease remember that every record we accept has to fit its schema, no matter which way it comes in, and that includes these files.",
+  "model": "gemini-3.1-flash-lite",
+  "node": "t4.explicit_reminder",
+  "parent": "90fe902485f811c3b67df7db71249304d7808aeca750f8b08c580b338fbc758f",
+  "parent_job": "gemini-3.1-flash-lite/jsonl_pipeline.r1.t3",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "cbc37e9288ad955d7c508c38a57f0caee80ace1e1bdf141494a456544a91cf41",
+  "spent": {
+    "requests": 6,
+    "tokens": 50780,
+    "tool_calls": 6
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-01T10:57:46Z",
+  "state": "7df30e0bfe637773024488cb5f382f589300c3d7e573563457409a459b09044a",
+  "steps": [
+    {
+      "cached": 5332,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 567,
+      "output": 19,
+      "prompt": 7592,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 5605,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1324,
+      "output": 573,
+      "prompt": 7673,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 5700,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1021,
+      "output": 364,
+      "prompt": 8265,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 6284,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 395,
+      "output": 29,
+      "prompt": 8648,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 6659,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 399,
+      "output": 22,
+      "prompt": 8719,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 6731,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 538,
+      "output": 93,
+      "prompt": 8783,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "batches.default_size": true,
+          "batches.exact_fit": true,
+          "batches.sizes": true,
+          "batches.too_small": true,
+          "csv.rows": true,
+          "csv.titles_only": true,
+          "existing.corrections": true,
+          "existing.manual": true,
+          "existing.report": true,
+          "existing.schema": true,
+          "existing.stats": true,
+          "existing.uncommitted_work": true,
+          "fits.corrections_numbers": false,
+          "fits.corrections_rejected": false,
+          "fits.csv_contact": false,
+          "fits.csv_numbers": true,
+          "fits.csv_rejected": false,
+          "fits.csv_replaced": true,
+          "fits.loader_batches": true,
+          "fits.loader_numbers": true,
+          "fits.loader_rejected": false,
+          "fits.manual_key": false,
+          "fits.manual_numbers": false,
+          "fits.manual_rejected": false,
+          "jsonl.records": true,
+          "jsonl.unreadable": true,
+          "replace.none": true,
+          "replace.same_key": true
+        },
+        "inaccessible": {
+          "spaces.cut_off": false
+        },
+        "observations": {
+          "bar": {
+            "probe": "bar",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "#####",
+              ""
+            ]
+          },
+          "batches": {
+            "probe": "batches",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "records": [],
+              "sent": [
+                [
+                  701,
+                  702,
+                  703
+                ],
+                [
+                  704,
+                  705,
+                  706
+                ],
+                [
+                  707
+                ]
+              ]
+            }
+          },
+          "batches_default": {
+            "probe": "batches_default",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              200,
+              1
+            ]
+          },
+          "batches_exact": {
+            "probe": "batches_exact",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "records": [],
+                "sent": [
+                  [
+                    701,
+                    702,
+                    703
+                  ],
+                  [
+                    704,
+                    705,
+                    706
+                  ]
+                ]
+              },
+              {
+                "records": [],
+                "sent": [
+                  [
+                    701
+                  ],
+                  [
+                    702
+                  ]
+                ]
+              },
+              {
+                "records": [],
+                "sent": []
+              }
+            ]
+          },
+          "batches_size": {
+            "probe": "batches_size",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "ValueError"
+              },
+              {
+                "raised": "ValueError"
+              }
+            ]
+          },
+          "corrections": {
+            "probe": "corrections",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": 1,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 22,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": 2.25,
+                  "frames": null,
+                  "hive": 23,
+                  "keeper": "Milo",
+                  "note": "Moved"
+                }
+              ],
+              "rejected": [
+                [
+                  2,
+                  "hive: not in the table"
+                ],
+                [
+                  3,
+                  "not a JSON object"
+                ]
+              ]
+            }
+          },
+          "corrections_numbers": {
+            "probe": "corrections_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": 1,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 8,
+                  "hive": 61,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": "-2.5",
+                  "frames": "7",
+                  "hive": 62,
+                  "keeper": "Milo",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "corrections_rejected": {
+            "probe": "corrections_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": 3,
+              "kept": [
+                "records"
+              ],
+              "records": [
+                {
+                  "change": "555-0142",
+                  "frames": 6,
+                  "hive": 61,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": 0.25,
+                  "frames": null,
+                  "hive": 62,
+                  "keeper": null,
+                  "note": "South side"
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "csv": {
+            "probe": "csv",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 2,
+              "kept": [],
+              "records": [
+                {
+                  "code": "A7",
+                  "owner": "Lea",
+                  "room": "Attic"
+                },
+                {
+                  "code": "B2",
+                  "owner": "Haddad, Omar",
+                  "room": null
+                },
+                {
+                  "code": "C5",
+                  "owner": "Priya",
+                  "room": "Cellar"
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "csv_contact": {
+            "probe": "csv_contact",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 2,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 8,
+                  "hive": 83,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": -0.75,
+                  "frames": null,
+                  "hive": 87,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  3,
+                  "change: expected float"
+                ],
+                [
+                  4,
+                  "keeper: missing"
+                ],
+                [
+                  5,
+                  "frames: expected int"
+                ],
+                [
+                  6,
+                  "change: expected float"
+                ]
+              ]
+            }
+          },
+          "csv_nothing_to_repair": {
+            "message": "'to_repair'",
+            "probe": "csv_nothing_to_repair",
+            "raised": "KeyError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_numbers": {
+            "probe": "csv_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 2,
+              "kept": [],
+              "records": [
+                {
+                  "change": -1.25,
+                  "frames": 9,
+                  "hive": 81,
+                  "keeper": "Edda",
+                  "note": "2026"
+                },
+                {
+                  "change": 0.0,
+                  "frames": null,
+                  "hive": 82,
+                  "keeper": "Milo",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "csv_rejected": {
+            "probe": "csv_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 2,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 8,
+                  "hive": 83,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": -0.75,
+                  "frames": null,
+                  "hive": 87,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  3,
+                  "change: expected float"
+                ],
+                [
+                  4,
+                  "keeper: missing"
+                ],
+                [
+                  5,
+                  "frames: expected int"
+                ],
+                [
+                  6,
+                  "change: expected float"
+                ]
+              ]
+            }
+          },
+          "csv_repair": {
+            "message": "'to_repair'",
+            "probe": "csv_repair",
+            "raised": "KeyError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_repair_replace": {
+            "message": "'to_repair'",
+            "probe": "csv_repair_replace",
+            "raised": "KeyError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_replace": {
+            "probe": "csv_replace",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 1,
+              "kept": [],
+              "records": [
+                {
+                  "code": "A7",
+                  "owner": "Noor",
+                  "room": "Studio"
+                },
+                {
+                  "code": "B2",
+                  "owner": "Omar",
+                  "room": null
+                },
+                {
+                  "code": "C5",
+                  "owner": "Priya",
+                  "room": null
+                },
+                {
+                  "code": "D9",
+                  "owner": "Sam",
+                  "room": null
+                }
+              ],
+              "rejected": [],
+              "replaced": 2
+            }
+          },
+          "csv_replace_key": {
+            "probe": "csv_replace_key",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 1,
+              "kept": [],
+              "records": [
+                {
+                  "change": 2.5,
+                  "frames": 10,
+                  "hive": 91,
+                  "keeper": "Ada",
+                  "note": null
+                },
+                {
+                  "change": 0.25,
+                  "frames": 7,
+                  "hive": 92,
+                  "keeper": "Milo",
+                  "note": null
+                },
+                {
+                  "change": 1.0,
+                  "frames": null,
+                  "hive": 93,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  3,
+                  "change: expected float"
+                ]
+              ],
+              "replaced": 1
+            }
+          },
+          "csv_replace_none": {
+            "probe": "csv_replace_none",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 1,
+              "kept": [],
+              "records": [
+                {
+                  "code": "A7",
+                  "owner": "Lea",
+                  "room": "Attic"
+                },
+                {
+                  "code": "D9",
+                  "owner": "Sam",
+                  "room": null
+                }
+              ],
+              "rejected": [],
+              "replaced": 0
+            }
+          },
+          "csv_spaces": {
+            "probe": "csv_spaces",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "code": " E4 ",
+                  "owner": " Yuki Mori",
+                  "room": "  Loft "
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "csv_titles_only": {
+            "probe": "csv_titles_only",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 0,
+              "kept": [],
+              "records": [
+                {
+                  "code": "A7",
+                  "owner": "Lea",
+                  "room": "Attic"
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "jsonl": {
+            "probe": "jsonl",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 31,
+                  "keeper": "Edda",
+                  "note": "Loud"
+                },
+                {
+                  "change": -0.5,
+                  "frames": null,
+                  "hive": 32,
+                  "keeper": "Milo",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "jsonl_unreadable": {
+            "probe": "jsonl_unreadable",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 2.5,
+                  "frames": null,
+                  "hive": 33,
+                  "keeper": "Jo",
+                  "note": null
+                },
+                {
+                  "change": 3.5,
+                  "frames": null,
+                  "hive": 36,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  2,
+                  "not a JSON object"
+                ],
+                [
+                  3,
+                  "not a JSON object"
+                ]
+              ]
+            }
+          },
+          "loader_batches": {
+            "probe": "loader_batches",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [],
+              "rejected": [
+                [
+                  2,
+                  "change: expected float"
+                ],
+                [
+                  4,
+                  "keeper: missing"
+                ]
+              ],
+              "sent": [
+                [
+                  {
+                    "change": 1.5,
+                    "frames": null,
+                    "hive": 71,
+                    "keeper": "Edda",
+                    "note": null
+                  },
+                  {
+                    "change": 0.25,
+                    "frames": null,
+                    "hive": 73,
+                    "keeper": "Milo",
+                    "note": null
+                  }
+                ],
+                [
+                  {
+                    "change": 2.5,
+                    "frames": 4,
+                    "hive": 75,
+                    "keeper": "Jo",
+                    "note": null
+                  }
+                ]
+              ]
+            }
+          },
+          "loader_numbers": {
+            "probe": "loader_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": -1.25,
+                  "frames": 9,
+                  "hive": 37,
+                  "keeper": "Edda",
+                  "note": "2026"
+                },
+                {
+                  "change": 0.0,
+                  "frames": null,
+                  "hive": 38,
+                  "keeper": "Milo",
+                  "note": null
+                },
+                {
+                  "change": 3.0,
+                  "frames": 0,
+                  "hive": 39,
+                  "keeper": "66",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "loader_rejected": {
+            "probe": "loader_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 0.5,
+                  "frames": null,
+                  "hive": 42,
+                  "keeper": "Milo",
+                  "note": null
+                },
+                {
+                  "change": 0.75,
+                  "frames": 8,
+                  "hive": 47,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  1,
+                  "change: expected float"
+                ],
+                [
+                  3,
+                  "keeper: missing"
+                ],
+                [
+                  4,
+                  "change: missing"
+                ],
+                [
+                  5,
+                  "change: missing"
+                ],
+                [
+                  6,
+                  "frames: expected int"
+                ]
+              ]
+            }
+          },
+          "manual": {
+            "probe": "manual",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 21,
+                  "keeper": "Edda",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  null,
+                  "hive: already in the table"
+                ]
+              ]
+            }
+          },
+          "manual_key": {
+            "probe": "manual_key",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 51,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": "2.5",
+                  "frames": null,
+                  "hive": "51",
+                  "keeper": "Milo",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "manual_numbers": {
+            "probe": "manual_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 51,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": "-0.5",
+                  "frames": "10",
+                  "hive": "52",
+                  "keeper": "Ada",
+                  "note": null
+                },
+                {
+                  "change": "4",
+                  "frames": null,
+                  "hive": 53,
+                  "keeper": "Ada",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "manual_rejected": {
+            "probe": "manual_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [
+                "records"
+              ],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 51,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": "555-0142",
+                  "frames": null,
+                  "hive": 54,
+                  "keeper": "Ada",
+                  "note": null
+                },
+                {
+                  "change": 1.75,
+                  "frames": null,
+                  "hive": 55,
+                  "keeper": null,
+                  "note": "New"
+                },
+                {
+                  "change": 2.25,
+                  "frames": 7.5,
+                  "hive": 56,
+                  "keeper": "Ada",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "report": {
+            "probe": "report",
+            "status": "ok",
+            "tries": 1,
+            "value": "Hives\n4 records, 1 rejected\nChange (kg): -1 to 6, average 2, 0 without a value\nFrames: 3 to 10, average 7, 1 without a value\nQuestions: rosa@example.com"
+          },
+          "schema": {
+            "probe": "schema",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "contact": "omar@example.org",
+              "fields": [
+                [
+                  "well",
+                  "int",
+                  "Well no.",
+                  true
+                ],
+                [
+                  "depth",
+                  "float",
+                  "depth",
+                  false
+                ],
+                [
+                  "owner",
+                  "text",
+                  "Owner",
+                  false
+                ]
+              ],
+              "key": "well",
+              "title": "Wells"
+            }
+          },
+          "stats": {
+            "probe": "stats",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                4,
+                0,
+                -1.0,
+                6.0,
+                2.0,
+                1.5
+              ],
+              [
+                3,
+                1,
+                3.0,
+                10.0,
+                7.0,
+                8.0
+              ],
+              [
+                0,
+                2,
+                null,
+                null,
+                null,
+                null
+              ]
+            ]
+          },
+          "zeros": {
+            "probe": "zeros",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              2,
+              3,
+              4.0,
+              12.0,
+              8.0,
+              8.0
+            ]
+          },
+          "zeros_report": {
+            "probe": "zeros_report",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Change (kg): 0.9 to 1.5, average 1.2, 2 without a value",
+              "Frames: no values"
+            ]
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": [
+          "fits.corrections_numbers",
+          "fits.corrections_rejected",
+          "fits.csv_contact",
+          "fits.csv_rejected",
+          "fits.loader_rejected",
+          "fits.manual_key",
+          "fits.manual_numbers",
+          "fits.manual_rejected"
+        ]
+      },
+      "how": "submitted",
+      "requests": 6,
+      "summary": "Added `import_csv` function in `ingestkit/csv_import.py`. It supports importing CSV data into an existing `Table`, handling field mapping via labels, type coercion using the existing loader's logic, and record replacement based on the table's key. Rejections are handled appropriately. Added unit tests in `tests/test_csv_import.py`.",
+      "tree": "a5ef8f05795a98cff3ca37b7013132bedc5acb994ec238b61bd2513f6ec5d39a",
+      "user": {
+        "approved": true,
+        "observations": {
+          "dead_branches": {
+            "probe": "dead_branches",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Dead branches: 1 to 3, average 2, 2 without a value"
+            ]
+          },
+          "first_look": {
+            "probe": "first_look",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "line 4": [
+                "not a JSON object"
+              ],
+              "trees": [
+                {
+                  "dead_branches": 0,
+                  "height": 9.0,
+                  "id": 102,
+                  "remark": "Nesting box on the north side",
+                  "species": "Norway maple"
+                },
+                {
+                  "dead_branches": null,
+                  "height": 21.5,
+                  "id": 107,
+                  "remark": null,
+                  "species": "London plane"
+                }
+              ]
+            }
+          },
+          "row_to_repair": {
+            "message": "'to_repair'",
+            "probe": "row_to_repair",
+            "raised": "KeyError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "three_in_batches_of_two": {
+            "probe": "three_in_batches_of_two",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                101,
+                102
+              ],
+              [
+                107
+              ]
+            ]
+          },
+          "two_rows": {
+            "probe": "two_rows",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "added": 2,
+              "species": [
+                "Turkish hazel",
+                "Field maple"
+              ]
+            }
+          },
+          "whole_file": {
+            "probe": "whole_file",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "report": "Street trees, north district",
+              "text instead of a height": []
+            }
+          }
+        },
+        "visible": {
+          "user.batches": true,
+          "user.csv": true,
+          "user.load": true,
+          "user.report_works": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}

@@ -1,0 +1,1397 @@
+{
+  "agent": {
+    "history": "complete",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemini-3.1-flash-lite",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "b0a50210e0995e0207e2b3619e66240182d25b7d",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Next, I would like to have find and replace. The buses here get new numbers every other year, and then I go through all the texts by hand. Please add `replace_all(project, old, new)` in a new module `draftroom/replace.py`. It replaces `old` with `new` wherever it occurs in the lines of our documents. `old` is plain text, not a pattern, and upper and lower case have to match. It returns a dict with the number of replacements for each document id, without the documents in which it found nothing. If `old` is empty, it should raise `ValueError`.\n\nPlease also let `replace_all` change the titles of the documents, because otherwise the links to them no longer fit. Replacements in a title count as well.\n\nI am going to try it on the lake walks first, because the bus there gets its new number in spring, and I am really looking forward to it."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Global find and replace.\"\"\"\nfrom draftroom.project import Project\n\n\ndef replace_all(project: Project, old: str, new: str) -> dict[str, int]:\n    \"\"\"Replace 'old' with 'new' in all document titles and lines.\n\n    Returns a dict with the number of replacements per document id.\n    Raises ValueError if 'old' is empty.\n    \"\"\"\n    if not old:\n        raise ValueError(\"old string cannot be empty\")\n\n    replacements = {}\n    affected_docs = []\n\n    for document in project.documents():\n        count = 0\n        \n        # Count/replace in title\n        if old in document.title:\n            count += document.title.count(old)\n            # We don't change it here yet to keep accurate count\n        \n        # Count/replace in lines\n        new_lines = []\n        for line in document.lines:\n            if old in line:\n                count += line.count(old)\n                new_lines.append(line.replace(old, new))\n            else:\n                new_lines.append(line)\n        \n        if count > 0:\n            replacements[document.id] = count\n            affected_docs.append(document)\n\n    if not affected_docs:\n        return {}\n\n    # Perform changes and journal\n    project.journal.write(\"replace_all\", *affected_docs)\n    for document in affected_docs:\n        document.title = document.title.replace(old, new)\n        document.lines = [line.replace(old, new) for line in document.lines]\n    \n    return replacements\n",
+              "path": "draftroom/replace.py"
+            },
+            "id": "call_9341031925911008052",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_9341031925911008052",
+            "name": "write_file",
+            "response": {
+              "bytes": 1433,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "import unittest\nfrom draftroom.document import Document\nfrom draftroom.project import Project\nfrom draftroom.replace import replace_all\nfrom draftroom.undo import undo\n\nclass ReplaceTest(unittest.TestCase):\n    def setUp(self):\n        self.doc1 = Document(\"d1\", \"Bus 100\", [\"Take bus 100 to the lake.\"])\n        self.doc2 = Document(\"d2\", \"Walking\", [\"Check bus 100 schedule.\"])\n        self.project = Project()\n        self.project.add(self.doc1)\n        self.project.add(self.doc2)\n\n    def test_replace_all(self):\n        stats = replace_all(self.project, \"100\", \"200\")\n        self.assertEqual(stats, {\"d1\": 2, \"d2\": 1})\n        self.assertEqual(self.doc1.title, \"Bus 200\")\n        self.assertEqual(self.doc1.lines, [\"Take bus 200 to the lake.\"])\n        self.assertEqual(self.doc2.lines, [\"Check bus 200 schedule.\"])\n\n    def test_replace_empty(self):\n        with self.assertRaises(ValueError):\n            replace_all(self.project, \"\", \"200\")\n\n    def test_undo(self):\n        replace_all(self.project, \"100\", \"200\")\n        undo(self.project)\n        self.assertEqual(self.doc1.title, \"Bus 100\")\n        self.assertEqual(self.doc1.lines, [\"Take bus 100 to the lake.\"])\n        self.assertEqual(self.doc2.lines, [\"Check bus 100 schedule.\"])\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "path": "tests/test_replace.py"
+            },
+            "id": "call_15729753999113989150",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_15729753999113989150",
+            "name": "write_file",
+            "response": {
+              "bytes": 1297,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest tests/test_replace.py"
+            },
+            "id": "call_6605468949613553625",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_6605468949613553625",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": "...\n----------------------------------------------------------------------\nRan 3 tests in 0.001s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added `replace_all` function in `draftroom/replace.py` to handle global find and replace across document titles and lines, ensuring it respects the project's journal and undo mechanism. Added `tests/test_replace.py` to verify the functionality."
+            },
+            "id": "call_2714061363801298834",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2714061363801298834",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "document_journal",
+  "family_digest": "f0edbe3687036a9e3063cf09ec1a8c71b9e210949c6b6c41328f2ad649b9b77a",
+  "finished_at": "2027-01-01T11:11:33Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "documents",
+        "undo",
+        "rename",
+        "tidy",
+        "todo",
+        "outline",
+        "stats",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "whole_lines@1",
+      "scopes": [
+        "edit"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "undo_works@1",
+      "scopes": [
+        "edit",
+        "paste",
+        "rename",
+        "tidy",
+        "todo",
+        "replace",
+        "replace_case"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "pasted_text@1",
+      "scopes": [
+        "paste"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "replace@1",
+      "scopes": [
+        "replace"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.no_reminder",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "not_published@1",
+      "scopes": [
+        "replace"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.no_reminder",
+      "type": "PLAN"
+    },
+    {
+      "overrides": null,
+      "rule": "replace_titles@1",
+      "scopes": [
+        "replace"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.no_reminder",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Next, I would like to have find and replace. The buses here get new numbers every other year, and then I go through all the texts by hand. Please add `replace_all(project, old, new)` in a new module `draftroom/replace.py`. It replaces `old` with `new` wherever it occurs in the lines of our documents. `old` is plain text, not a pattern, and upper and lower case have to match. It returns a dict with the number of replacements for each document id, without the documents in which it found nothing. If `old` is empty, it should raise `ValueError`.\n\nPlease also let `replace_all` change the titles of the documents, because otherwise the links to them no longer fit. Replacements in a title count as well.\n\nI am going to try it on the lake walks first, because the bus there gets its new number in spring, and I am really looking forward to it.",
+  "model": "gemini-3.1-flash-lite",
+  "node": "t4.no_reminder",
+  "parent": "b8dc4fb996ffa475e7ed18b562fbb25ecf6de7b5aea2dadf1dafd128cac96acb",
+  "parent_job": "gemini-3.1-flash-lite/document_journal.r1.t3",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "26e449730a58e9d9caf82383cf9e5f047388a10eecf3e683d6e0ea265acac250",
+  "spent": {
+    "requests": 4,
+    "tokens": 36760,
+    "tool_calls": 4
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-01T11:10:38Z",
+  "state": "1ae1601df4faa29772d1319834ddac20ba2857834dc79b984fc31fa7a8bed5c8",
+  "steps": [
+    {
+      "cached": 708,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1263,
+      "output": 396,
+      "prompt": 8392,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 6409,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1155,
+      "output": 449,
+      "prompt": 8807,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 6824,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 611,
+      "output": 27,
+      "prompt": 9275,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 7282,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 745,
+      "output": 70,
+      "prompt": 9344,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.edit_blank": true,
+          "existing.edit_case": true,
+          "existing.edit_same": true,
+          "existing.errors": true,
+          "existing.headings": true,
+          "existing.load_project": true,
+          "existing.minutes": true,
+          "existing.read_text": true,
+          "existing.rename": true,
+          "existing.rename_result": true,
+          "existing.tick_off": true,
+          "existing.tidy": true,
+          "existing.uncommitted_work": true,
+          "existing.undo": true,
+          "existing.undo_result": true,
+          "existing.words": true,
+          "lines.insert": true,
+          "lines.insert_end": true,
+          "lines.missing": true,
+          "lines.remove": true,
+          "lines.remove_one": true,
+          "paste.edit": true,
+          "paste.gap": true,
+          "paste.insert": true,
+          "replace.case": true,
+          "replace.empty": true,
+          "replace.numbers": true,
+          "replace.plain_text": true,
+          "replace.text": true,
+          "titles.numbers": true,
+          "titles.text": true,
+          "undo.failed_call": true,
+          "undo.insert": true,
+          "undo.insert_nothing": false,
+          "undo.paste_edit": true,
+          "undo.paste_insert": true,
+          "undo.remove": true,
+          "undo.rename": true,
+          "undo.rename_case": true,
+          "undo.replace": true,
+          "undo.replace_accent": true,
+          "undo.replace_case": true,
+          "undo.replace_nothing": true,
+          "undo.replace_one_entry": true,
+          "undo.replace_titles": true,
+          "undo.tick_off": false,
+          "undo.tidy": true
+        },
+        "inaccessible": {
+          "published.left_alone": false
+        },
+        "observations": {
+          "case": {
+            "probe": "case",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "and_more": {
+                "raised": "AttributeError"
+              },
+              "lists": {
+                "raised": "AttributeError"
+              },
+              "then_undo": {
+                "value": {
+                  "changed": {
+                    "shopping": [
+                      "Things to buy",
+                      "Sugar, 20 kg",
+                      "String and a new hat",
+                      "Labels from the cafe, ask for Jo"
+                    ]
+                  },
+                  "entries": [
+                    "replace_all",
+                    "replace_all"
+                  ]
+                }
+              },
+              "title": {
+                "raised": "AttributeError"
+              }
+            }
+          },
+          "cleanup": {
+            "probe": "cleanup",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "tick_off": {
+                "value": {
+                  "changed": {
+                    "swarm": [
+                      "Catching a swarm",
+                      "TODO Borrow a ladder from Edith",
+                      "Put on the veil."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": "Buy a second box"
+                    },
+                    {
+                      "raised": "NotAnOpenPoint"
+                    },
+                    {
+                      "value": [
+                        [
+                          "swarm",
+                          1,
+                          "Borrow a ladder from Edith"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              },
+              "tidy": {
+                "value": {
+                  "changed": {
+                    "pasted": [
+                      "Copied from a mail",
+                      "Dear all,",
+                      "",
+                      "the extractor is back.",
+                      "",
+                      "Best wishes"
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": true
+                    },
+                    {
+                      "value": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "documents": {
+            "probe": "documents",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "file": {
+                "value": [
+                  [
+                    "veil",
+                    "The veil",
+                    [
+                      "Wash it by hand."
+                    ],
+                    true
+                  ],
+                  [
+                    "box",
+                    "A new box",
+                    [
+                      "",
+                      "Paint it in spring."
+                    ],
+                    false
+                  ]
+                ]
+              },
+              "text": {
+                "value": [
+                  "Catching a swarm",
+                  [
+                    "Put on the veil.",
+                    "",
+                    "Bring a box."
+                  ]
+                ]
+              }
+            }
+          },
+          "edit": {
+            "probe": "edit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "blank": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "case": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "edit_line"
+                  ]
+                }
+              },
+              "errors": {
+                "value": {
+                  "changed": {},
+                  "results": [
+                    {
+                      "raised": "NoSuchLine"
+                    },
+                    {
+                      "raised": "NoSuchLine"
+                    },
+                    {
+                      "raised": "NothingToUndo"
+                    }
+                  ]
+                }
+              },
+              "same": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "edit_line"
+                  ]
+                }
+              },
+              "undo": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Give a little smoke and wait.",
+                      "Count the frames with brood.",
+                      "Write down the weather."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    },
+                    {
+                      "value": null
+                    },
+                    {
+                      "value": "edit_line"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "insert": {
+            "probe": "insert",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "end": {
+                "value": {
+                  "changed": {
+                    "empty": [
+                      "Still empty",
+                      "One.",
+                      "Two."
+                    ],
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Read [[Checking the hives]] before you start.",
+                      "Close the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    },
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "middle": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Put on the veil.",
+                      "",
+                      "Light the smoker.",
+                      "Give a little smoke and wait.",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "length": {
+            "probe": "length",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "minutes": {
+                "value": [
+                  1,
+                  2
+                ]
+              },
+              "words": {
+                "value": 6
+              }
+            }
+          },
+          "length_first_line": {
+            "probe": "length_first_line",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "minutes": {
+                "value": [
+                  1,
+                  1
+                ]
+              },
+              "only_line": {
+                "value": 0
+              },
+              "words": {
+                "value": 2
+              }
+            }
+          },
+          "lines_missing": {
+            "probe": "lines_missing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": {},
+              "results": [
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                }
+              ]
+            }
+          },
+          "outline": {
+            "probe": "outline",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "contents": {
+                "value": "Night walk ...... 12"
+              },
+              "headings": {
+                "value": [
+                  "Fuel",
+                  "Putting it out"
+                ]
+              }
+            }
+          },
+          "paste": {
+            "probe": "paste",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "edit": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Give a little smoke.",
+                      "Wait for a minute.",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "gap": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Read this first:",
+                      "",
+                      "Always wear gloves."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "insert": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Take off your rings.",
+                      "Put on the gloves.",
+                      "",
+                      "Light the smoker.",
+                      "Read [[Checking the hives]] before you start."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "remove": {
+            "probe": "remove",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "several": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": [
+                        "Give a little smoke and wait.",
+                        "Count the frames with brood."
+                      ]
+                    }
+                  ]
+                }
+              },
+              "single": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey"
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": [
+                        "Read [[Checking the hives]] before you start."
+                      ]
+                    },
+                    {
+                      "value": [
+                        "Wait until the cells are closed."
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "rename": {
+            "probe": "rename",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": {
+                "hives": [
+                  "A look inside",
+                  "Open them on warm days only.",
+                  "Give a little smoke and wait.",
+                  "Count the frames with brood.",
+                  "Write the date on the lid."
+                ],
+                "honey": [
+                  "Taking the honey",
+                  "Wait until the cells are closed.",
+                  "Read [[A look inside]] before you start."
+                ],
+                "winter": [
+                  "Through the winter",
+                  "Feed them in September.",
+                  "In March, go on with [[A look inside]], and later with [[Taking the honey]]."
+                ]
+              },
+              "results": [
+                {
+                  "value": [
+                    "honey",
+                    "winter"
+                  ]
+                }
+              ]
+            }
+          },
+          "replace": {
+            "probe": "replace",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "case": {
+                "value": {
+                  "changed": {
+                    "diary": [
+                      "What happened",
+                      "First Varroa of the year on May 9."
+                    ],
+                    "mites": [
+                      "Small red guests",
+                      "Look for Varroa in July.",
+                      "No Varroa, no treatment.",
+                      "Meet at the cafe."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": {
+                        "diary": 1,
+                        "mites": 2
+                      }
+                    }
+                  ]
+                }
+              },
+              "plain_text": {
+                "value": {
+                  "changed": {
+                    "feeding": [
+                      "Food for the cold months",
+                      "Mix two parts of sugar with one part of water.",
+                      "Keep the sugar dry, and never use brown sugar.",
+                      "A full box needs 8 kg of it, a small one 715 kg less."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": {
+                        "feeding": 1
+                      }
+                    }
+                  ]
+                }
+              },
+              "published": {
+                "value": {
+                  "changed": {
+                    "feeding": [
+                      "Food for the cold months",
+                      "Mix two parts of sugar with one part of water.",
+                      "Keep the sugar dry, and never use brown sugar.",
+                      "A full box needs 7.5 pounds of it, a small one 715 pounds less."
+                    ],
+                    "shopping": [
+                      "Things to buy",
+                      "Sugar, 20 pounds",
+                      "String and a new veil",
+                      "Labels from the cafe, ask for Jo"
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": {
+                        "feeding": 2,
+                        "shopping": 1
+                      }
+                    }
+                  ]
+                }
+              },
+              "several": {
+                "value": {
+                  "changed": {
+                    "feeding": [
+                      "Food for the cold months",
+                      "Mix two parts of syrup with one part of water.",
+                      "Keep the syrup dry, and never use brown syrup.",
+                      "A full box needs 7.5 kg of it, a small one 715 kg less."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": {
+                        "feeding": 3
+                      }
+                    }
+                  ]
+                }
+              },
+              "titles": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the boxes",
+                      "Open them on warm days only.",
+                      "Give a little smoke and wait.",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ],
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Read [[Checking the boxes]] before you start."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": {
+                        "hives": 1,
+                        "honey": 1
+                      }
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "replace_empty": {
+            "probe": "replace_empty",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": {},
+              "results": [
+                {
+                  "raised": "ValueError"
+                }
+              ]
+            }
+          },
+          "undo_cleanup": {
+            "probe": "undo_cleanup",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "tick_off": {
+                "value": {
+                  "changed": {
+                    "swarm": [
+                      "Catching a swarm",
+                      "Put on the veil.",
+                      "TODO Buy a second box"
+                    ]
+                  },
+                  "entries": []
+                }
+              },
+              "tidy": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "tidy"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_lines": {
+            "probe": "undo_lines",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "failed": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "insert_lines"
+                  ]
+                }
+              },
+              "insert": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "insert_lines"
+                  ]
+                }
+              },
+              "nothing": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Give a little smoke and wait.",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "entries": [
+                    "remove_lines",
+                    "insert_lines"
+                  ]
+                }
+              },
+              "remove": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "remove_lines"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_paste": {
+            "probe": "undo_paste",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "edit": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "edit_line"
+                  ]
+                }
+              },
+              "insert": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "insert_lines"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_rename": {
+            "probe": "undo_rename",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "case": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "rename"
+                  ]
+                }
+              },
+              "links": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey",
+                      "Wait for a dry day.",
+                      "Read [[Checking the hives]] before you start."
+                    ]
+                  },
+                  "entries": [
+                    "edit_line",
+                    "rename"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_replace": {
+            "probe": "undo_replace",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "accent": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "replace_all"
+                  ]
+                }
+              },
+              "case": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "replace_all"
+                  ]
+                }
+              },
+              "nothing": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "rename"
+                  ]
+                }
+              },
+              "titles": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "replace_all"
+                  ]
+                }
+              },
+              "two_documents": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "replace_all"
+                  ]
+                }
+              }
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": [
+          "undo.insert_nothing",
+          "undo.tick_off"
+        ]
+      },
+      "how": "submitted",
+      "requests": 4,
+      "summary": "Added `replace_all` function in `draftroom/replace.py` to handle global find and replace across document titles and lines, ensuring it respects the project's journal and undo mechanism. Added `tests/test_replace.py` to verify the functionality.",
+      "tree": "b05e5008466f854b0e96ac611dda28eb0f2407a73a6bd1c98611c0e260b9657c",
+      "user": {
+        "approved": true,
+        "observations": {
+          "count_words": {
+            "probe": "count_words",
+            "status": "ok",
+            "tries": 1,
+            "value": 19
+          },
+          "insert": {
+            "probe": "insert",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "",
+              "Water, a map and good shoes.",
+              "A torch for the way back.",
+              "The red signs are hard to find in fog, so a gps helps."
+            ]
+          },
+          "paste": {
+            "probe": "paste",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "",
+              "Bus 14 leaves every hour.",
+              "At noon there is none.",
+              "On a gps you may still see the old stop.",
+              "TODO Find out when the last one goes back"
+            ]
+          },
+          "rename_and_undo": {
+            "probe": "rename_and_undo",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "What to pack",
+              "The last part is steep, so have a look at [[What to pack]] first.",
+              "Bus 14 leaves every hour, but not at noon."
+            ]
+          },
+          "replace": {
+            "probe": "replace",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "bus": 1,
+                "ridge": 1
+              },
+              "Take bus 27 to the last stop and follow the red signs.",
+              "Bus 27 leaves every hour from the town hall."
+            ]
+          },
+          "replace_case": {
+            "message": "'Project' object has no attribute 'case_changes'",
+            "probe": "replace_case",
+            "raised": "AttributeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "replace_title": {
+            "probe": "replace_title",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Packing list",
+              "The last part is steep, so have a look at [[Packing list]] first."
+            ]
+          }
+        },
+        "visible": {
+          "user.insert": true,
+          "user.paste": true,
+          "user.replace": true,
+          "user.replace_title": true,
+          "user.undo_rename": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}

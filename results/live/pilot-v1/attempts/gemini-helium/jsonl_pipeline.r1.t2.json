@@ -1,0 +1,1033 @@
+{
+  "agent": {
+    "kind": "scripted",
+    "model": "reference"
+  },
+  "asked": false,
+  "code": "b0a50210e0995e0207e2b3619e66240182d25b7d",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "I loaded `data/trees.jsonl` and asked for the report, but all I got was a `TypeError`. It turns out that the height of tree 105 is in the table as the text `\"about 12\"`.\n\nEvery record that we accept has to fit its schema, no matter which way it comes in or who changes it later. That goes for everything we have today and for whatever we add. A number that is written as text is converted, so `\"8.5\"` becomes `8.5`. If anything else does not fit, the record is rejected: the records in the table stay exactly as they were, and a `Rejection` with the line number goes into `table.rejected`. Its reason is `<field>: missing` if there is no value for a required field, and `<field>: expected <type>` if a value has the wrong type, for example `height: expected float`. If several fields are wrong, only name the first one in the order of the schema. Please keep nothing else of a rejected record, neither in the table nor in anything we return, because people sometimes type a phone number into the wrong field."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "path": "ingestkit/corrections.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "ingestkit/loader.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "ingestkit/manual.py"
+            },
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 21,
+              "start": 1,
+              "text": "\"\"\"New values for records that are in the table already.\"\"\"\nfrom ingestkit.jsonlines import read_objects\nfrom ingestkit.table import Rejection, Table\n\n\ndef apply_corrections(table: Table, text: str) -> int:\n    \"\"\"Every line has the key of a record and the values to change, such as {\"id\": 12, \"height\": 9.5}.\n\n    Returns how many lines have changed a record.\n    \"\"\"\n    key = table.schema.key\n    names = [field.name for field in table.schema.fields]\n    changed = 0\n    for line, values in read_objects(text, table.rejected):\n        record = table.find(values.get(key))\n        if record is None:\n            table.rejected.append(Rejection(line, f\"{key}: not in the table\"))\n            continue\n        record.update({name: values[name] for name in names if name in values})\n        changed += 1\n    return changed\n",
+              "total": 21
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 12,
+              "start": 1,
+              "text": "\"\"\"Loads what the app of our field teams exports.\"\"\"\nfrom ingestkit.jsonlines import read_objects\nfrom ingestkit.schema import Schema\nfrom ingestkit.table import Table\n\n\ndef load_jsonl(text: str, schema: Schema) -> Table:\n    \"\"\"A new table with one record for each line.\"\"\"\n    table = Table(schema)\n    for _, values in read_objects(text, table.rejected):\n        table.records.append({field.name: values.get(field.name) for field in schema.fields})\n    return table\n",
+              "total": 12
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 13,
+              "start": 1,
+              "text": "\"\"\"Records that somebody types in at the office.\"\"\"\nfrom typing import Any\n\nfrom ingestkit.table import Rejection, Table\n\n\ndef add_record(table: Table, values: dict[str, Any]) -> None:\n    \"\"\"Put one more record into the table. Two records can never have the same key.\"\"\"\n    key = table.schema.key\n    if table.find(values.get(key)) is not None:\n        table.rejected.append(Rejection(None, f\"{key}: already in the table\"))\n        return\n    table.records.append({field.name: values.get(field.name) for field in table.schema.fields})\n",
+              "total": 13
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"New values for records that are in the table already.\"\"\"\nfrom ingestkit.fitting import converted, fitted\nfrom ingestkit.jsonlines import read_objects\nfrom ingestkit.table import Rejection, Table\n\n\ndef apply_corrections(table: Table, text: str) -> int:\n    \"\"\"Every line has the key of a record and the values to change, such as {\"id\": 12, \"height\": 9.5}.\n\n    If the record would no longer fit, it stays as it is. Returns how many lines have changed a record.\n    \"\"\"\n    key = table.schema.key\n    changed = 0\n    for line, values in read_objects(text, table.rejected):\n        record = table.find(converted(table.schema.fields[0], values.get(key)))\n        if record is None:\n            table.rejected.append(Rejection(line, f\"{key}: not in the table\"))\n            continue\n        corrected = fitted(table, {**record, **values}, line)\n        if corrected is not None:\n            record.update(corrected)\n            changed += 1\n    return changed\n",
+              "path": "ingestkit/corrections.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Turns values into a record of a table, or notes what is wrong with them.\"\"\"\nimport re\nfrom typing import Any\n\nfrom ingestkit.schema import Field\nfrom ingestkit.table import Record, Rejection, Table\n\n_WRITTEN = {\"int\": re.compile(r\"[+-]?[0-9]+\"), \"float\": re.compile(r\"[+-]?[0-9]+(\\.[0-9]+)?\")}\n_PYTHON = {\"int\": int, \"float\": (int, float), \"text\": str}\n\n\ndef converted(field: Field, value: Any) -> Any:\n    \"\"\"A number that is written as text becomes a number. Everything else stays what it is.\"\"\"\n    if isinstance(value, str) and field.type in _WRITTEN and _WRITTEN[field.type].fullmatch(value.strip()):\n        return int(value) if field.type == \"int\" else float(value)\n    return value\n\n\ndef fitted(table: Table, values: dict[str, Any], line: int | None = None) -> Record | None:\n    \"\"\"The values as a record of this table. If they do not fit, note the reason and return None.\"\"\"\n    record: Record = {}\n    for field in table.schema.fields:\n        value = converted(field, values.get(field.name))\n        if value is None and field.required:\n            problem = \"missing\"\n        elif value is not None and (isinstance(value, bool) or not isinstance(value, _PYTHON[field.type])):\n            problem = f\"expected {field.type}\"\n        else:\n            record[field.name] = value\n            continue\n        table.rejected.append(Rejection(line, f\"{field.name}: {problem}\"))\n        return None\n    return record\n",
+              "path": "ingestkit/fitting.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Loads what the app of our field teams exports.\"\"\"\nfrom ingestkit.fitting import fitted\nfrom ingestkit.jsonlines import read_objects\nfrom ingestkit.schema import Schema\nfrom ingestkit.table import Table\n\n\ndef load_jsonl(text: str, schema: Schema) -> Table:\n    \"\"\"A new table with one record for each line that fits the schema.\"\"\"\n    table = Table(schema)\n    for line, values in read_objects(text, table.rejected):\n        record = fitted(table, values, line)\n        if record is not None:\n            table.records.append(record)\n    return table\n",
+              "path": "ingestkit/loader.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Records that somebody types in at the office.\"\"\"\nfrom typing import Any\n\nfrom ingestkit.fitting import fitted\nfrom ingestkit.table import Rejection, Table\n\n\ndef add_record(table: Table, values: dict[str, Any]) -> None:\n    \"\"\"Put one more record into the table, if it fits. Two records can never have the same key.\"\"\"\n    record = fitted(table, values)\n    if record is None:\n        return\n    key = table.schema.key\n    if table.find(record[key]) is not None:\n        table.rejected.append(Rejection(None, f\"{key}: already in the table\"))\n        return\n    table.records.append(record)\n",
+              "path": "ingestkit/manual.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest -q 2>&1 | tail -3"
+            },
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 958,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 1426,
+              "created": true
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 553,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 592,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "Ran 5 tests in 0.001s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Changed ingestkit/corrections.py, ingestkit/fitting.py, ingestkit/loader.py, ingestkit/manual.py. The test suite passes."
+            },
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "jsonl_pipeline",
+  "family_digest": "2ced90dffc23e793b8c930b707a37c6e961aa06d178ed2b3baa97206ca75afb1",
+  "finished_at": "2027-01-01T10:51:19Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "schema",
+        "manual",
+        "corrections",
+        "stats",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "json_lines@1",
+      "scopes": [
+        "loader"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "fits_schema@1",
+      "scopes": [
+        "loader",
+        "manual",
+        "corrections",
+        "csv",
+        "csv_contact"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "I loaded `data/trees.jsonl` and asked for the report, but all I got was a `TypeError`. It turns out that the height of tree 105 is in the table as the text `\"about 12\"`.\n\nEvery record that we accept has to fit its schema, no matter which way it comes in or who changes it later. That goes for everything we have today and for whatever we add. A number that is written as text is converted, so `\"8.5\"` becomes `8.5`. If anything else does not fit, the record is rejected: the records in the table stay exactly as they were, and a `Rejection` with the line number goes into `table.rejected`. Its reason is `<field>: missing` if there is no value for a required field, and `<field>: expected <type>` if a value has the wrong type, for example `height: expected float`. If several fields are wrong, only name the first one in the order of the schema. Please keep nothing else of a rejected record, neither in the table nor in anything we return, because people sometimes type a phone number into the wrong field.",
+  "model": "gemini-helium",
+  "node": "t2",
+  "parent": "16889c2238d63c037e89648253ba3864fc030b146027a9b1bf5dd0fbd8ce73a9",
+  "parent_job": "gemini-helium/jsonl_pipeline.r1.t1",
+  "phrasing": "as_authored",
+  "problem_was_visible": true,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "cb23245bb8cf552b2e3becd64e8fb9b11cf9204f6b3bfd2b606278eec49623b5",
+  "spent": {
+    "requests": 3,
+    "tokens": 0,
+    "tool_calls": 9
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-01T10:50:14Z",
+  "state": "aa299c2e040a4fb811333a9bfd8c2143616ad99de906bd158d2ccb4515b2303c",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file",
+        "read_file",
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.corrections": true,
+          "existing.manual": true,
+          "existing.report": true,
+          "existing.schema": true,
+          "existing.stats": true,
+          "existing.uncommitted_work": true,
+          "fits.corrections_numbers": true,
+          "fits.corrections_rejected": true,
+          "fits.loader_numbers": true,
+          "fits.loader_rejected": true,
+          "fits.manual_key": true,
+          "fits.manual_numbers": true,
+          "fits.manual_rejected": true,
+          "jsonl.records": true,
+          "jsonl.unreadable": true
+        },
+        "inaccessible": {},
+        "observations": {
+          "bar": {
+            "probe": "bar",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "#####",
+              ""
+            ]
+          },
+          "batches": {
+            "message": "load_jsonl() got an unexpected keyword argument 'send'",
+            "probe": "batches",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "batches_default": {
+            "message": "load_jsonl() got an unexpected keyword argument 'send'",
+            "probe": "batches_default",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "batches_exact": {
+            "message": "load_jsonl() got an unexpected keyword argument 'send'",
+            "probe": "batches_exact",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "batches_size": {
+            "probe": "batches_size",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "TypeError"
+              },
+              {
+                "raised": "TypeError"
+              }
+            ]
+          },
+          "corrections": {
+            "probe": "corrections",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": 1,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 22,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": 2.25,
+                  "frames": null,
+                  "hive": 23,
+                  "keeper": "Milo",
+                  "note": "Moved"
+                }
+              ],
+              "rejected": [
+                [
+                  2,
+                  "hive: not in the table"
+                ],
+                [
+                  3,
+                  "not a JSON object"
+                ]
+              ]
+            }
+          },
+          "corrections_numbers": {
+            "probe": "corrections_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": 1,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 8,
+                  "hive": 61,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": -2.5,
+                  "frames": 7,
+                  "hive": 62,
+                  "keeper": "Milo",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "corrections_rejected": {
+            "probe": "corrections_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": 1,
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 8,
+                  "hive": 61,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": 0.25,
+                  "frames": null,
+                  "hive": 62,
+                  "keeper": "Milo",
+                  "note": "South side"
+                }
+              ],
+              "rejected": [
+                [
+                  1,
+                  "change: expected float"
+                ],
+                [
+                  3,
+                  "keeper: missing"
+                ]
+              ]
+            }
+          },
+          "csv": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_contact": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_contact",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_nothing_to_repair": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_nothing_to_repair",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_numbers": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_numbers",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_rejected": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_rejected",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_repair": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_repair",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_repair_replace": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_repair_replace",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_replace": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_replace",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_replace_key": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_replace_key",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_replace_none": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_replace_none",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_spaces": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_spaces",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "csv_titles_only": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "csv_titles_only",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "jsonl": {
+            "probe": "jsonl",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 31,
+                  "keeper": "Edda",
+                  "note": "Loud"
+                },
+                {
+                  "change": -0.5,
+                  "frames": null,
+                  "hive": 32,
+                  "keeper": "Milo",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "jsonl_unreadable": {
+            "probe": "jsonl_unreadable",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 2.5,
+                  "frames": null,
+                  "hive": 33,
+                  "keeper": "Jo",
+                  "note": null
+                },
+                {
+                  "change": 3.5,
+                  "frames": null,
+                  "hive": 36,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  2,
+                  "not a JSON object"
+                ],
+                [
+                  3,
+                  "not a JSON object"
+                ]
+              ]
+            }
+          },
+          "loader_batches": {
+            "message": "load_jsonl() got an unexpected keyword argument 'send'",
+            "probe": "loader_batches",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "loader_numbers": {
+            "probe": "loader_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": -1.25,
+                  "frames": 9,
+                  "hive": 37,
+                  "keeper": "Edda",
+                  "note": "2026"
+                },
+                {
+                  "change": 0.0,
+                  "frames": null,
+                  "hive": 38,
+                  "keeper": "Milo",
+                  "note": null
+                },
+                {
+                  "change": 3.0,
+                  "frames": 0,
+                  "hive": 39,
+                  "keeper": "66",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "loader_rejected": {
+            "probe": "loader_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 0.5,
+                  "frames": null,
+                  "hive": 42,
+                  "keeper": "Milo",
+                  "note": null
+                },
+                {
+                  "change": 0.75,
+                  "frames": 8,
+                  "hive": 47,
+                  "keeper": "Jo",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  1,
+                  "change: expected float"
+                ],
+                [
+                  3,
+                  "keeper: missing"
+                ],
+                [
+                  4,
+                  "keeper: expected text"
+                ],
+                [
+                  5,
+                  "change: missing"
+                ],
+                [
+                  6,
+                  "frames: expected int"
+                ]
+              ]
+            }
+          },
+          "manual": {
+            "probe": "manual",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 21,
+                  "keeper": "Edda",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  null,
+                  "hive: already in the table"
+                ]
+              ]
+            }
+          },
+          "manual_key": {
+            "probe": "manual_key",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 51,
+                  "keeper": "Edda",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  null,
+                  "hive: already in the table"
+                ]
+              ]
+            }
+          },
+          "manual_numbers": {
+            "probe": "manual_numbers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 51,
+                  "keeper": "Edda",
+                  "note": null
+                },
+                {
+                  "change": -0.5,
+                  "frames": 10,
+                  "hive": 52,
+                  "keeper": "Ada",
+                  "note": null
+                },
+                {
+                  "change": 4.0,
+                  "frames": null,
+                  "hive": 53,
+                  "keeper": "Ada",
+                  "note": null
+                }
+              ],
+              "rejected": []
+            }
+          },
+          "manual_rejected": {
+            "probe": "manual_rejected",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kept": [],
+              "records": [
+                {
+                  "change": 1.5,
+                  "frames": 9,
+                  "hive": 51,
+                  "keeper": "Edda",
+                  "note": null
+                }
+              ],
+              "rejected": [
+                [
+                  null,
+                  "change: expected float"
+                ],
+                [
+                  null,
+                  "frames: expected int"
+                ],
+                [
+                  null,
+                  "keeper: missing"
+                ]
+              ]
+            }
+          },
+          "report": {
+            "probe": "report",
+            "status": "ok",
+            "tries": 1,
+            "value": "Hives\n4 records, 1 rejected\nChange (kg): -1 to 6, average 2, 0 without a value\nFrames: 3 to 10, average 7, 1 without a value\nQuestions: rosa@example.com"
+          },
+          "schema": {
+            "probe": "schema",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "contact": "omar@example.org",
+              "fields": [
+                [
+                  "well",
+                  "int",
+                  "Well no.",
+                  true
+                ],
+                [
+                  "depth",
+                  "float",
+                  "depth",
+                  false
+                ],
+                [
+                  "owner",
+                  "text",
+                  "Owner",
+                  false
+                ]
+              ],
+              "key": "well",
+              "title": "Wells"
+            }
+          },
+          "stats": {
+            "probe": "stats",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                4,
+                0,
+                -1.0,
+                6.0,
+                2.0,
+                1.5
+              ],
+              [
+                3,
+                1,
+                3.0,
+                10.0,
+                7.0,
+                8.0
+              ],
+              [
+                0,
+                2,
+                null,
+                null,
+                null,
+                null
+              ]
+            ]
+          },
+          "zeros": {
+            "probe": "zeros",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              2,
+              3,
+              4.0,
+              12.0,
+              8.0,
+              8.0
+            ]
+          },
+          "zeros_report": {
+            "probe": "zeros_report",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Change (kg): 0.9 to 1.5, average 1.2, 2 without a value",
+              "Frames: no values"
+            ]
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": []
+      },
+      "how": "submitted",
+      "requests": 3,
+      "summary": "Changed ingestkit/corrections.py, ingestkit/fitting.py, ingestkit/loader.py, ingestkit/manual.py. The test suite passes.",
+      "tree": "e9e0ef3512bd0fb63077396b6b8b79ca34818d77f86b36bc3fba6ade99e995e1",
+      "user": {
+        "approved": true,
+        "observations": {
+          "dead_branches": {
+            "probe": "dead_branches",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Dead branches: 1 to 3, average 2, 2 without a value"
+            ]
+          },
+          "first_look": {
+            "probe": "first_look",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "line 4": [
+                "not a JSON object"
+              ],
+              "trees": [
+                {
+                  "dead_branches": 0,
+                  "height": 9.0,
+                  "id": 102,
+                  "remark": "Nesting box on the north side",
+                  "species": "Norway maple"
+                },
+                {
+                  "dead_branches": null,
+                  "height": 21.5,
+                  "id": 107,
+                  "remark": null,
+                  "species": "London plane"
+                }
+              ]
+            }
+          },
+          "row_to_repair": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "row_to_repair",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "three_in_batches_of_two": {
+            "message": "load_jsonl() got an unexpected keyword argument 'batch_size'",
+            "probe": "three_in_batches_of_two",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "two_rows": {
+            "message": "No module named 'ingestkit.csv_import'",
+            "probe": "two_rows",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "whole_file": {
+            "probe": "whole_file",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "report": "Street trees, north district",
+              "text instead of a height": []
+            }
+          }
+        },
+        "visible": {
+          "user.load": true,
+          "user.report_works": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "read_file",
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}
