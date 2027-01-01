@@ -85,7 +85,7 @@ EFFORT
 
 SERVICE
 
-**Table @service@.** Requests to the service, by model, during the whole experiment. *Temporary failures* are mostly replies that the service is overloaded. Stops for the quota of one minute are not shown. Seconds per reply are the median, and the list price is that of the answered requests. *Billed* is not measured: answers do not say what is billed, and a project on the free tier gets no bill (Section 6). Gemma has no list price. † marks exploratory models.
+**Table @service@.** Requests to the service, by model, during the whole experiment. *Temporary failures* are mostly replies that the service is overloaded. Requests over the quota of a minute were sent again later, and those over the quota of a day stopped the model until the next one. Seconds per reply are the median, and the list price is that of the answered requests. *Billed* is not measured: answers do not say what is billed, and a project on the free tier gets no bill (Section 6). Gemma has no list price. † marks exploratory models.
 
 <!-- begin table service -->
 <!-- end -->

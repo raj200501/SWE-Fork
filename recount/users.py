@@ -486,12 +486,13 @@ def service(out, calls, order):
         out[f"t.service.{row}.2"] = whole(len(here))
         out[f"t.service.{row}.3"] = share(len(good), len(here))
         out[f"t.service.{row}.4"] = share(len(busy), len(here))
-        out[f"t.service.{row}.5"] = whole(sum(c["outcome"] == "per_day" for c in here))
-        out[f"t.service.{row}.6"] = f"{statistics.median(c['latency_ms'] for c in good) / 1000:.1f}" if good else None
+        out[f"t.service.{row}.5"] = whole(sum(c["outcome"] == "per_minute" for c in here))
+        out[f"t.service.{row}.6"] = whole(sum(c["outcome"] == "per_day" for c in here))
+        out[f"t.service.{row}.7"] = f"{statistics.median(c['latency_ms'] for c in good) / 1000:.1f}" if good else None
         if model in PRICES:
             # a request without an answer costs nothing
-            out[f"t.service.{row}.7"] = f"${sum(c['list_price_usd'] for c in good):,.2f}"
-        out[f"t.service.{row}.8"] = "$0.00"
+            out[f"t.service.{row}.8"] = f"${sum(c['list_price_usd'] for c in good):,.2f}"
+        out[f"t.service.{row}.9"] = "$0.00"
 
 
 def limits_and_plan(out, root, plan, calls, order):

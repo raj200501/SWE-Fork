@@ -18,7 +18,7 @@ Everything the paper reports is computed from these files. `swefork analyze` wri
 | `second_look/` | what judges said about single submissions of the experiment, without knowing the model or the branch | AI agents; `swefork second-look pilot-v1 hand-out` and `collect` |
 | `reasoning/` | what readers said about the thoughts of the Gemma models: did the agent think of the rule? `known.json` is a trial with twelve pages whose right answer was clear | AI agents; `swefork reasoning pilot-v1 hand-out` and `collect` |
 | `traces/` | the study of public agent sessions: counts, and for 350 judged places the public id and the answers of the readers. No text from the sessions | `python -m swefork.traces all`; the readers were AI agents |
-| `probe/` | which models answered on the free tier | `swefork probe` |
+| `probe/` | which models answered on the free tier. `minute-quota.jsonl` shows how it counts the tokens of a minute: when each of these requests was sent and whether it was let in (status 429: no) | `swefork probe`; `scripts/measure_minute_quota.py` |
 | `benchmark.json` | how fast one machine grades and forks | `swefork bench --write`, while nothing else runs |
 | `ledger.json` | all model calls from our machine: requests, tokens, what they would cost at list price, and the limits that the service named. `billed_usd` is always zero by design and not measured | `swefork ledger` |
 | `analysis/` | the numbers and tests behind the tables and figures | `swefork analyze` and `scripts/analyze_at_freeze.sh` |

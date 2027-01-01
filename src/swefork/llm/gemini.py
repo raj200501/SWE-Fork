@@ -38,12 +38,13 @@ from swefork.llm.errors import (
 )
 from swefork.llm.guard import ApiKey, FreeTierGuard
 from swefork.llm.models import ModelSpec, list_price_usd, require_allowed, served_as_requested
-from swefork.llm.pacing import Pacer, backoff_delay
+from swefork.llm.pacing import Pacer, Slot, backoff_delay
 from swefork.util.clock import iso, quota_day, utc_now
 from swefork.util.redact import redact
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
 MAX_RESPONSE_BYTES = 32 * 1024 * 1024
+MAX_REFUSALS = 30  # By the limit of tokens per minute, for one request. More than that are treated like failures.
 
 # How the service words a 400 that is about the key or the place and not about the request.
 _ABOUT_ACCESS = re.compile(r"API_KEY_INVALID|API key|location|FAILED_PRECONDITION")
@@ -138,9 +139,17 @@ class GeminiClient:
     def pacer(self, spec: ModelSpec) -> Pacer:
         with self._lock:
             if spec.id not in self._pacers:
-                self._pacers[spec.id] = Pacer(spec.default_rpm, int(spec.tpm * 0.95), clock=self.clock,
-                                              sleep=self.sleep)
+                # If the requests of a day are few, none of them is risked to find out how the service counts.
+                risk = spec.rpd is None
+                self._pacers[spec.id] = Pacer(spec.default_rpm, spec.tpm if risk else int(spec.tpm * 0.95),
+                                              trials=risk, clock=self.clock, sleep=self._wait)
             return self._pacers[spec.id]
+
+    def _wait(self, seconds: float) -> None:
+        """Sleep in the line for a slot, and leave it if the operator or the guard has said stop in the meantime."""
+        self.sleep(seconds)
+        if self.stop.is_set():
+            raise Interrupted("stop requested")
 
     def list_models(self) -> list[dict[str, Any]]:
         """The Models endpoint. It lists metadata and generates nothing."""
@@ -182,12 +191,13 @@ class GeminiClient:
         payload = json.dumps(body, ensure_ascii=False).encode("utf-8", "replace")
         # All turns of an episode begin with the same message, so a new turn can use what the last one learned.
         conversation = hashlib.sha256(json.dumps(body["contents"][0]).encode()).hexdigest()
-        silent = too_large = 0
-        for attempt in range(retries + 1):
+        attempt = silent = refused = too_large = 0
+        slot: Slot | None = None
+        while True:
             spec = self.guard.check_request(model_id, body)
             budget.require_room()
-            self.pacer(spec).wait(self._size(spec, conversation, payload))
-            # The operator or the guard may have said stop while this thread was waiting for its slot.
+            pacer = self.pacer(spec)
+            slot = pacer.wait(self._size(spec, conversation, payload), again=slot)
             if self.stop.is_set():
                 raise Interrupted("stop requested")
             key = self.guard.key()
@@ -197,21 +207,31 @@ class GeminiClient:
             latency = int((self.clock() - started) * 1000)
             if status == 200 and (data := _parsed(text)) is not None:
                 reply = self._accept(spec, data, latency, purpose, run_key, budget)
+                pacer.let_in(slot, reply.usage["prompt"])
                 if reply.usage["prompt"]:
                     ratio = reply.usage["prompt"] / len(payload)
                     self._tokens_per_byte |= {(spec.id, conversation): ratio, (spec.id, ""): ratio}
                 return reply
             verdict = self._reject(spec, status, text, latency, purpose, run_key)
-            # Nobody else used up this minute, and still it is too much: the prompt alone is over the limit.
-            too_large += verdict is not None and verdict.by_tokens and self.pacer(spec).alone
-            if too_large == 2:
-                raise PromptTooLarge(f"refused twice, because only {spec.tpm} input tokens a minute are free")
+            if verdict is not None and verdict.by_tokens:
+                # Nobody else used up this minute, and still it is too much: the prompt alone is over the limit.
+                too_large += pacer.refused(slot)
+                if too_large == 2:
+                    raise PromptTooLarge(f"refused twice, because only {spec.tpm} input tokens a minute are free")
+                refused += 1
+                if retries and refused <= MAX_REFUSALS:
+                    continue  # It costs nothing, and the pacer knows when to ask again.
+            elif status == 0:
+                slot.done = True  # Nobody knows whether it was let in.
+            else:
+                pacer.let_in(slot)
             silent += status == 0 and latency >= 900 * spec.patience
             if silent == 2:
                 raise ServiceUnavailable(f"{model_id}: no answer within {spec.patience:.0f} seconds, twice")
-            if attempt < retries:
-                self.sleep(backoff_delay(attempt, server_hint=verdict and verdict.retry_after, rng=self.rng))
-        raise ServiceUnavailable(f"{model_id}: failed {retries + 1} times (last status {status})")
+            if attempt == retries:
+                raise ServiceUnavailable(f"{model_id}: failed {retries + 1} times (last status {status})")
+            self.sleep(backoff_delay(attempt, server_hint=verdict and verdict.retry_after, rng=self.rng))
+            attempt += 1
 
     def _record(self, spec: ModelSpec, status: int, outcome: str, latency: int, purpose: str,
                 run_key: str | None, **extra: Any) -> None:

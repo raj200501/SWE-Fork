@@ -406,7 +406,7 @@ def test_quota_day_follows_pacific_midnight_in_winter_and_summer():
 
 def test_pacer_spaces_requests_and_respects_the_token_window():
     now = [0.0]
-    pacer = Pacer(6, tpm=1000, clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
+    pacer = Pacer(6, tpm=1000, trials=False, clock=lambda: now[0], sleep=lambda s: now.__setitem__(0, now[0] + s))
     starts = []
     for _ in range(4):
         pacer.wait(400)

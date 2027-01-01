@@ -54,6 +54,13 @@ Section 7.4 gives the main result of the old program too.
   print. If the files of a turn cannot be taken over, later turns are now compared with the files from which they really
   started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all
   families, also those that are left out.
+- *The program that plays the turns.* It now sends more requests to the Gemma models, which may read only so many tokens
+  a minute. Before, it counted the tokens of the last minute, whenever that began. On January 1 we stopped the
+  collection for some minutes and measured how the service counts: in fixed minutes, which begin at another second for
+  each model, and with a first estimate that is lower than the real number. The new program uses this, so the two models
+  play more turns a day. Only the moment of a request changes, and nothing in what a model is told or in how a turn is
+  played. For this case the plan says that turns from before and after count alike. What the models had done until then
+  was no reason for the change.
 - *The second look*, which is described below. A family with too few faultless submissions in one round now gets the
   rest in a later one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No
   case had been judged before these two changes.

@@ -472,7 +472,8 @@ def calls(folder: Path) -> dict[str, Any]:
         days = Counter(row["quota_day"] for row in mine)
         table[model] = {
             "requests": len(mine), "answered": rate(len(good), len(mine)), "outcomes": dict(sorted(outcomes.items())),
-            "overloaded": rate(outcomes["transient"], len(mine)), "daily_quota_stops": outcomes["per_day"],
+            "overloaded": rate(outcomes["transient"], len(mine)),
+            "minute_quota_stops": outcomes["per_minute"], "daily_quota_stops": outcomes["per_day"],
             "daily_limit": max(filter(None, named), default=None),
             "quota_days": len(days), "most_requests_in_a_day": max(days.values()),
             "served_by": {version: {"requests": len(of), "first_day": min(of), "last_day": max(of)} for version, of in

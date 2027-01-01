@@ -219,7 +219,8 @@ def _effort(root: Path) -> Table:
 def _service(root: Path) -> Table:
     report = read_json(root / LIVE)
     columns = [("requests", "int", "Requests"), ("answered", "share", "Answered"),
-               ("overloaded", "share", "Temporary failures"), ("daily_quota_stops", "int", "Stops for daily quota"),
+               ("overloaded", "share", "Temporary failures"), ("minute_quota_stops", "int", "Over the minute's quota"),
+               ("daily_quota_stops", "int", "Over the daily quota"),
                ("median_latency_s", "number1", "Seconds per reply"), ("list_price_usd", "usd", "List price"),
                ("billed_usd", "usd", "Billed")]
     rows: list[list[Cell]] = []
