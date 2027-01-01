@@ -95,3 +95,14 @@ def summarize_blind_solves(families: Sequence[Family], results: Path) -> dict[st
     right = [row for report in reports for row in report["now"]["turns"].values() if not row["failed"]]
     summary["user_satisfied_with_right_turns"] = _share(not row["user_objects"] for row in right)
     return summary
+
+
+def summarize_mutation_tests(families: Sequence[Family], results: Path) -> dict[str, Any]:
+    """How many small changes of the reference solutions the hidden checks notice."""
+    noticed = {family.slug: [bool(row["failed"]) for row in
+                             _report(results / "mutation", family, itemgetter("digest"))["changes"]]
+               for family in families}
+    shares = sorted(sum(rows) / len(rows) for rows in noticed.values())
+    return {"noticed": _share(row for rows in noticed.values() for row in rows),
+            "lowest": shares[0], "highest": shares[-1],
+            "by_family": {slug: _share(rows) for slug, rows in noticed.items()}}

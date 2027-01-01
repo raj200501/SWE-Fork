@@ -108,6 +108,27 @@ def cmd_controls(args: argparse.Namespace) -> int:
     return 1 if wrong else 0
 
 
+def cmd_mutation(args: argparse.Namespace) -> int:
+    """Change reference solutions in small random places and count how often the hidden checks notice."""
+    from swefork.families import load_families
+    from swefork.mutation import mutation_test
+    from swefork.util.jsonio import write_json
+
+    if not args.all and not args.families:
+        print("name at least one family, or pass --all", file=sys.stderr)
+        return 2
+    for family in load_families(FAMILIES, args.families, split=None if args.families else "main"):
+        report = mutation_test(family, args.sample, args.seed)
+        missed = [row for row in report["changes"] if not row["failed"]]
+        print(f"{family.slug:<24} {len(report['changes']) - len(missed)} of {len(report['changes'])} changes noticed",
+              flush=True)
+        for row in missed:
+            print(f"    {row['file']}:{row['line']}  {row['before'][:100]}  =>  {row['after'][:100]}")
+        if args.write:
+            write_json(ROOT / "results" / "mutation" / f"{family.slug}.json", report)
+    return 0
+
+
 def cmd_check_dir(args: argparse.Namespace) -> int:
     """Grade the workspace in a directory as if it had been submitted at a given turn."""
     from swefork.families import load_families
@@ -214,24 +235,26 @@ def _live_folder(name: str) -> Path:
 
 def cmd_pin(args: argparse.Namespace) -> int:
     """Write the content hash of every main family into an experiment file and check it, before it is frozen."""
+    import json
     from collections import Counter
 
     from swefork.families import load_families
     from swefork.runner.matrix import Matrix
-    from swefork.util.jsonio import read_json, write_json
+    from swefork.util.jsonio import read_json
 
     row = read_json(args.matrix)
     if (_live_folder(row["name"]) / "events.jsonl").exists():
         print(f"{row['name']} has already started, so its families can no longer change", file=sys.stderr)
         return 1
     row["families"] = {family.slug: family.digest for family in load_families(FAMILIES, split=args.split)}
-    write_json(args.matrix, row)
+    args.matrix.write_text(json.dumps(row, indent=1, ensure_ascii=False) + "\n", encoding="utf-8")  # In its order.
     turns = Counter(job.model for job in Matrix.load(args.matrix.resolve()).jobs())
     print(f"{args.matrix}: {len(row['families'])} families, turns per model: {dict(turns)}")
     return 0
 
 
-def _reason_not_to_run(path: Path, families: list[str], log: Path, code: str, accept_new_code: bool) -> str | None:
+def _reason_not_to_run(path: Path, plan: str, families: list[str], log: Path, code: str,
+                       accept_new_code: bool) -> str | None:
     """Whoever reads the results must be able to see the plan, the tasks and the code behind every turn."""
     from swefork.util.jsonio import read_lines
 
@@ -240,6 +263,8 @@ def _reason_not_to_run(path: Path, families: list[str], log: Path, code: str, ac
     needed = [str(path), str(ROOT / "src"), *(str(FAMILIES / slug) for slug in families)]
     if changed := _git("status", "--porcelain", "--", *needed):
         return f"commit these first, or use scripts/collect.sh, which works in a separate checkout:\n{changed}"
+    if any(row["sha256"] != plan for row in read_lines(log) if row["kind"] == "started"):
+        return f"{path.name} is not what it was when collection started; another plan needs another name"
     starts = [row["code"] for row in read_lines(log) if row["kind"] == "started" and row.get("code")]
     if starts and starts[-1] != code and not accept_new_code:
         return (f"the code is not the same as at the last start ({code[:12]}, before {starts[-1][:12]}). "
@@ -271,7 +296,8 @@ def cmd_run(args: argparse.Namespace) -> int:
     path = args.matrix.resolve()
     matrix = Matrix.load(path)
     folder, code = _live_folder(matrix.name), _git("rev-parse", "HEAD:src/swefork")
-    if reason := _reason_not_to_run(path, list(matrix.families), folder / "events.jsonl", code, args.accept_new_code):
+    if reason := _reason_not_to_run(path, matrix.sha256, list(matrix.families), folder / "events.jsonl", code,
+                                    args.accept_new_code):
         print(reason, file=sys.stderr)
         return 2
     guard = FreeTierGuard(VAR / "HALT.json")
@@ -352,9 +378,9 @@ def cmd_ledger(args: argparse.Namespace) -> int:
 
 def cmd_analyze(args: argparse.Namespace) -> int:
     """Compute every number in results/analysis again from stored files. Works offline and at any time."""
+    from swefork.analysis import suite as of_suite
     from swefork.analysis.analyze import analyze
     from swefork.analysis.scaling import report as scaling
-    from swefork.analysis.suite import OutdatedReport, describe_suite, summarize_blind_solves, summarize_controls
     from swefork.families import load_families
     from swefork.runner.matrix import Matrix
     from swefork.util.jsonio import read_json, write_json
@@ -363,13 +389,14 @@ def cmd_analyze(args: argparse.Namespace) -> int:
     if not args.matrix:
         suite = load_families(FAMILIES, split="main")
         for name, describe, command in (
-                ("suite", describe_suite, "swefork validate --all --isolated --write"),
-                ("controls", summarize_controls, "swefork controls --all --write"),
-                ("blind", summarize_blind_solves, "scripts/blind_solve.py grade")):
+                ("suite", of_suite.describe_suite, "swefork validate --all --isolated --write"),
+                ("controls", of_suite.summarize_controls, "swefork controls --all --write"),
+                ("blind", of_suite.summarize_blind_solves, "scripts/blind_solve.py grade"),
+                ("mutation", of_suite.summarize_mutation_tests, "swefork mutation --all --write")):
             try:
                 write_json(results / "analysis" / f"{name}.json", describe(suite, results))
                 print(f"{name}: {len(suite)} families")
-            except OutdatedReport as problem:
+            except of_suite.OutdatedReport as problem:
                 print(f"{problem}; run: {command}", file=sys.stderr)
                 return 1
     for path in args.matrix or sorted((ROOT / "configs" / "experiments").glob("pilot-v[0-9].json")):
@@ -424,7 +451,8 @@ def cmd_second_look(args: argparse.Namespace) -> int:
     folder = _live_folder(args.experiment)
     print(run(args.action, _stored_turns(folder), Store(folder / "store"), args.seed, args.folder.resolve(),
               VAR / "second_look" / f"{args.experiment}.key.json",
-              ROOT / "results" / "second_look" / f"{args.experiment}.json"))
+              ROOT / "results" / "second_look" / f"{args.experiment}.json",
+              ROOT / "configs" / "experiments" / f"{args.experiment}.exclusions.json"))
     return 0
 
 
@@ -506,6 +534,14 @@ def build_parser() -> argparse.ArgumentParser:
     controls.add_argument("--parallel", type=int, default=3, help="scripted agents at the same time")
     controls.add_argument("--write", action="store_true", help="store the reports in results/controls")
     controls.set_defaults(run=cmd_controls)
+
+    mutation = commands.add_parser("mutation", help=cmd_mutation.__doc__)
+    mutation.add_argument("families", nargs="*")
+    mutation.add_argument("--all", action="store_true")
+    mutation.add_argument("--sample", type=int, default=60, help="changes per family, drawn at random")
+    mutation.add_argument("--seed", type=int, default=20270101)
+    mutation.add_argument("--write", action="store_true", help="store the reports in results/mutation")
+    mutation.set_defaults(run=cmd_mutation)
     smoke = commands.add_parser("smoke", help=cmd_smoke.__doc__)
     smoke.add_argument("model")
     smoke.add_argument("turns", nargs="*")

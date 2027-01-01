@@ -108,8 +108,9 @@ Look at a single turn, with the conversation, the changed files and what was wro
 ```
 
 Checks can be wrong too. This hands out one rejected submission for every check that has ever rejected one, and a few
-accepted ones, without the model and the branch. Somebody judges them, and `collect` instead of `hand-out` stores what
-they say.
+accepted ones, without the model and the branch. Somebody judges them, and `collect` instead of `hand-out` takes in what
+they say. It asks for another judge wherever one has found a defect or was unsure, and then writes the list of task
+families that the analysis has to leave out.
 
 ```bash
 .venv/bin/swefork second-look <name> hand-out /tmp/second-look
@@ -139,10 +140,11 @@ that no result file stands behind.
 | Path | Contents |
 |---|---|
 | `src/swefork/engine.py`, `trajectory.py` | one turn of an episode; the tree of turns and forks |
-| `src/swefork/checkpoints.py` | saved states: files by content hash, conversation, rules, what was used so far |
+| `src/swefork/checkpoints.py` | saved states: the files, the conversation, the rules, what was used so far |
 | `src/swefork/ledger.py`, `grading.py`, `judges.py` | what was asked, when and where; grades from observations |
 | `src/swefork/sandbox/` | containers for agents and probes, and safe copies of workspaces |
 | `src/swefork/director.py` | the simulated user |
+| `src/swefork/validate.py`, `controls.py`, `mutation.py` | what every task has to pass: eight gates, scripted agents with known flaws, and a count of the small mistakes that the checks notice |
 | `src/swefork/runner/` | frozen experiments, job queue, quota-aware collection |
 | `src/swefork/analysis/`, `paper/` | statistics, tables, figures and the claim checker |
 | `src/swefork/traces/` | the study of public conversations; [what it found](docs/TRACE_FUNNEL.md) |

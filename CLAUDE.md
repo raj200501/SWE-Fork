@@ -9,6 +9,7 @@ scripts/bootstrap.sh                                   # environment, git hooks,
 .venv/bin/ruff check src tests
 .venv/bin/swefork validate <family>                    # gates E1-E8; --isolated --write for reported runs
 .venv/bin/swefork controls <family>                    # scripted agents with known flaws
+.venv/bin/swefork mutation <family>                    # how many small changes of the reference the checks notice
 .venv/bin/swefork second-look <experiment> hand-out|collect <folder>   # were failed checks fair? judged blind
 .venv/bin/swefork analyze && .venv/bin/swefork figures && .venv/bin/swefork paper
 .venv/bin/swefork verify-claims                        # must print "0 problems"

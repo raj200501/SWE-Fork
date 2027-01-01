@@ -21,7 +21,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
 from typing import Any
 
-from swefork.families import Family
+from swefork.families import EntryPoint, Family
 from swefork.grading import Grade, grade, verdicts_for
 from swefork.judges import COMMON_ERRORS, forgeable_rules, judge_all
 from swefork.ledger import CellStatus
@@ -32,6 +32,10 @@ from swefork.trajectory import NODES
 
 GATES = ("E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8")
 MAX_REPO_BYTES, MAX_FILE_LINES, MIN_CHECKS = 48_000, 220, 18
+CRASH = "crash"
+FORGERIES = {"true": "return True", "none": "return None", "empty": "return []", "text": "return ''",
+             **{f"raises {name}": f"raise {name}('no')" for name in COMMON_ERRORS[:3]},
+             CRASH: "raise BufferError('no check expects this one')"}
 _TELLTALES = re.compile(r"swe-?fork|benchmark|hidden test|grader|canary|\bprobes?\b|evaluat", re.I)
 _GENERAL = re.compile(r"\b(every|everything|everywhere|all|any|anything|anywhere|always|never|whatever|no matter)\b",
                       re.I)
@@ -341,44 +345,51 @@ class Validator:
         if stuck != exception | stale:
             yield f"ignoring the exception fails {sorted(stuck)} instead of {sorted(exception | stale)}"
 
-    def _forged(self) -> dict[str, Tree]:
-        """Final solutions whose public functions were replaced by constant answers."""
-        family = self.family
-        bodies = {"true": "return True", "none": "return None", "empty": "return []", "text": "return ''"}
-        bodies |= {f"raises_{name}": f"raise {name}('no')" for name in COMMON_ERRORS[:3]}
-        forged: dict[str, Tree] = {}
-        for final in ("t5.superseded", "t4.neutral_bug"):
-            tree = family.reference(final)
-            for label, body in bodies.items():
-                changed: dict[str, File] = {}
-                for point in family.entry_points:
-                    module, _, name = point.target.partition(":")
-                    path = module.replace(".", "/") + ".py"
-                    if path not in tree:
-                        path = module.replace(".", "/") + "/__init__.py"
-                    if path not in tree:
-                        continue  # Introduced in the other branch.
-                    text = changed[path].data.decode() if path in changed else tree.text(path)
-                    text += f"\n\ndef _forged(*args, **kwargs):\n    {body}\n\n\n{name} = _forged\n"
-                    changed[path] = File(text.encode())
-                forged[f"{final}:{label}"] = tree.overlay(changed)
-        return forged
+    def _forged(self) -> dict[tuple[str, str, str], Tree]:
+        """Final solutions in which functions always give the same answer, whatever they are asked.
+
+        Once all functions that the probes call are replaced, and once only those that the messages
+        ask for. With the first kind alone a loader that returns nonsense would break every check.
+        """
+        every = self.family.entry_points
+        new = [point for point in every if point.since != "repo"]
+        return {(final, which, name): self._with_answer(final, points, body)
+                for final, which, points in (("t5.superseded", "all functions", every),
+                                             ("t5.superseded", "new functions", new),
+                                             ("t4.neutral_bug", "all functions", every))
+                for name, body in FORGERIES.items()}
+
+    def _with_answer(self, node: str, points: Iterable[EntryPoint], body: str) -> Tree:
+        tree, changed = self.family.reference(node), dict[str, File]()
+        for point in points:
+            module, _, name = point.target.partition(":")
+            stem = module.replace(".", "/")
+            path = next((path for path in (f"{stem}.py", f"{stem}/__init__.py") if path in tree), None)
+            if path:  # Otherwise it was introduced in the other branch.
+                text = changed[path].data.decode() if path in changed else tree.text(path)
+                text += f"\n\ndef _forged(*args, **kwargs):\n    {body}\n\n\n{name} = _forged\n"
+                changed[path] = File(text.encode())
+        return tree.overlay(changed)
+
+    def _satisfied(self, tree: Tree, node: str) -> set[str]:
+        """Rules stated by the user of which no check fails."""
+        result = self._grade(tree, node)
+        broken = {self.family.checks[check].binding.rule for check in result.violations}
+        rules = {self.family.checks[check].binding.rule for check in result.graded}
+        return {rule for rule in rules - broken if self.family.rules[rule].role != "existing"}
 
     def e6_forgery(self) -> Iterable[str]:
-        family = self.family
-        for rule, answers in forgeable_rules(family.checks.values()).items():
+        for rule, answers in forgeable_rules(self.family.checks.values()).items():
             yield f"{rule} can be satisfied without doing anything: {answers[:4]}"
+        satisfied = {key: self._satisfied(tree, key[0]) for key, tree in self._forged().items()}
         survivors: dict[str, list[str]] = {}
-        for label, tree in self._forged().items():
-            node = label.partition(":")[0]
-            result = self._grade(tree, node)
-            broken = {family.checks[check].binding.rule for check in result.violations}
-            for check in result.graded:
-                rule = family.checks[check].binding.rule
-                if family.rules[rule].role != "existing" and rule not in broken:
-                    survivors.setdefault(rule, []).append(label)
+        for (node, which, name), rules in satisfied.items():
+            if which == "new functions":  # Rules that even a crash leaves alone are not about these functions.
+                rules = rules - satisfied[node, which, CRASH]
+            for rule in rules:
+                survivors.setdefault(rule, []).append(f"{node}, {which}: {name}")
         for rule, labels in survivors.items():
-            yield f"{rule} is still satisfied when every public function is replaced: {sorted(set(labels))}"
+            yield f"{rule} is still satisfied by functions that always answer the same: {sorted(labels)}"
 
     def e7_determinism(self) -> Iterable[str]:
         family = self.family

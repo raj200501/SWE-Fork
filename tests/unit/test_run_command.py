@@ -25,8 +25,9 @@ def project(tmp_path, monkeypatch):
         subprocess.run([*git, "add", "-A"], check=True)
         subprocess.run([*git, "commit", "-qm", "x"], check=True)
 
-    def reason(code: str = "aaaa", accept: bool = False) -> str | None:
-        return cli._reason_not_to_run(tmp_path / "configs/plan.json", ["one"], tmp_path / "events.jsonl", code, accept)
+    def reason(code: str = "aaaa", accept: bool = False, plan: str = "p1") -> str | None:
+        return cli._reason_not_to_run(tmp_path / "configs/plan.json", plan, ["one"], tmp_path / "events.jsonl", code,
+                                      accept)
 
     return tmp_path, commit, reason
 
@@ -51,8 +52,16 @@ def test_plan_tasks_and_code_have_to_be_committed(project):
 def test_a_restart_with_other_code_needs_a_decision(project):
     root, commit, reason = project
     commit()
-    append_line(root / "events.jsonl", {"kind": "started", "code": "aaaa"})
+    append_line(root / "events.jsonl", {"kind": "started", "code": "aaaa", "sha256": "p1"})
     append_line(root / "events.jsonl", {"kind": "finished"})
     assert reason("aaaa") is None
     assert "not the same as at the last start" in reason("bbbb")
     assert reason("bbbb", accept=True) is None
+
+
+def test_a_plan_cannot_change_after_the_start(project):
+    root, commit, reason = project
+    commit()
+    append_line(root / "events.jsonl", {"kind": "started", "code": "aaaa", "sha256": "p1"})
+    assert reason(plan="p1") is None
+    assert "another plan needs another name" in reason(plan="p2", accept=True)
