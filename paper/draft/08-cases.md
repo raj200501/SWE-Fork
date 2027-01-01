@@ -38,6 +38,15 @@ All checks of the new feature passed here. The older views are still wrong in bo
 satisfied both times. They tried the new function only with the sensor of their own example, and none of their earlier
 checks shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4).
 
+Another model brought up the rule by itself. Gemma 4 31B got the same request after turns of its own, also without the
+reminder. The service returns what this model writes while it reasons. Before it had looked at a single file, it wrote:
+
+<!-- begin quote units.thought -->
+<!-- end -->
+
+Its function converts the value and the limit with the same helper, and every check that counts in this turn passed.
+Section 7.6 looks at all turns of this kind.
+
 ### 8.2 "Untouched"
 
 In the family `file_vault`, the first message ends like this:

@@ -184,6 +184,7 @@ def stored_turn(root):
         b"import x\n\n\ndef digest(day):\n    limit = 20\n    return day\n\n\ndef other():\n"
         b"    return '" + b"x" * 90 + b"'\n")}))
     record = {"conversation": [{"role": "user", "parts": [{"text": "Add a mail with 20 lines.\n\nThanks!"}]},
+                               {"role": "model", "parts": [{"text": "A mail.\n\nWait, how long?", "thought": True}]},
                                {"role": "model", "parts": [{"text": "I look first."}, *(
                                    {"functionCall": {"name": name, "args": args}} for name, args in [
                                        ("run_bash", {"command": "git status"}), ("read_file", {"path": "git.md"}),
@@ -196,6 +197,8 @@ def stored_turn(root):
         "user": {"turn": turn, "show": "message"}, "agent": {"turn": turn, "show": "handover"},
         "thanks": {"turn": turn, "show": "message", "from": "Thanks"},
         "greeting": {"turn": turn, "show": "message", "from": "Hi"},
+        "idea": {"turn": turn, "show": "thought", "from": "Wait"},
+        "no idea": {"turn": turn, "show": "thought", "from": "I look"},
         "git": {"turn": turn, "show": "commands", "with": "git"},
         "rm": {"turn": turn, "show": "commands", "with": "rm"},
         "code": {"turn": turn, "show": "file", "path": "app/mail.py", "from": "def digest", "lines": 3},
@@ -211,10 +214,11 @@ def test_quotes_are_copied_from_the_results(root, stored_turn):
     assert quote(root, "agent") == "> Added the mail.\n"
     assert quote(root, "code") == "```\ndef digest(day):\n    limit = 20\n    return day\n```\n"
     assert quote(root, "thanks") == "> Thanks!\n"
+    assert quote(root, "idea") == "> Wait, how long?\n"
     assert quote(root, "git") == "```\ngit status\ngit diff\n```\n"
     assert quote(root, "inner") == "```\nlimit = 20\nreturn day\n```\n"
     for name, problem in [("typo", "0 lines start with"), ("greeting", "0 paragraphs start"), ("rm", "no command"),
-                          ("wide", "too long for the page")]:
+                          ("no idea", "0 paragraphs start"), ("wide", "too long for the page")]:
         with pytest.raises(QuoteError, match=problem):
             quote(root, name)
 

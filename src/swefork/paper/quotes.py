@@ -8,7 +8,8 @@
 ``show`` is one of: message (what the user said, with ``from`` only the paragraph that starts like this), handover
 (what the agent said when it had finished), commands (all shell commands of the turn that contain the text ``with``),
 file (lines of a file as the agent left it), wrong (the failed checks with the value that was seen, or only ``check``),
-instructions (what the agent was told before the first message).
+instructions (what the agent was told before the first message), thought (the paragraph that starts with ``from`` in
+what the agent wrote while it reasoned; only the Gemma models return that).
 
 An entry with ``family`` in place of ``turn`` quotes the files of a task family: part (the part of a message with this
 name), answer (what the user says if the agent asks about the detail that nobody has mentioned), probes (lines of the
@@ -36,6 +37,13 @@ class QuoteError(ValueError):
 
 def _marked(text: str) -> str:
     return "".join(f"> {line}".rstrip() + "\n" for line in text.strip().splitlines())
+
+
+def _paragraph(text: str, first: str, name: str) -> str:
+    found = [paragraph for paragraph in text.split("\n\n") if paragraph.startswith(first)]
+    if len(found) != 1:
+        raise QuoteError(f"{name}: {len(found)} paragraphs start with {first!r}")
+    return _marked(found[0])
 
 
 def _code(lines: list[str], where: str) -> str:
@@ -100,12 +108,10 @@ def quote(root: Path, name: str) -> str:
     first, show = record["submissions"][0], wanted["show"]
     if show == "message":
         text = "\n\n".join(part["text"] for part in record["conversation"][0]["parts"] if "text" in part)
-        if "from" in wanted:
-            paragraphs = [p for p in text.split("\n\n") if p.startswith(wanted["from"])]
-            if len(paragraphs) != 1:
-                raise QuoteError(f"{name}: {len(paragraphs)} paragraphs start with {wanted['from']!r}")
-            text = paragraphs[0]
-        return _marked(text)
+        return _paragraph(text, wanted["from"], name) if "from" in wanted else _marked(text)
+    if show == "thought":
+        parts = [part for item in record["conversation"] for part in item["parts"] if part.get("thought")]
+        return _paragraph("\n\n".join(part.get("text", "") for part in parts), wanted["from"], name)
     if show == "instructions":
         return _marked(record["agent"]["system_prompt"])
     if show == "handover":

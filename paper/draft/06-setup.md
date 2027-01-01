@@ -60,7 +60,9 @@ Section 7.4 gives the main result of the old program too.
   each model, and with a first estimate that is lower than the real number. The new program uses this, so the two models
   play more turns a day. Only the moment of a request changes, and nothing in what a model is told or in how a turn is
   played. For this case the plan says that turns from before and after count alike. What the models had done until then
-  was no reason for the change.
+  was no reason for the change. The new version also has corrections for rare cases: it halts if an answer does not name
+  its model, it does not follow redirects to other addresses, and it understands quota messages that do not name a
+  quota.
 - *The second look*, which is described below. A family with too few faultless submissions in one round now gets the
   rest in a later one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No
   case had been judged before these two changes.
