@@ -400,7 +400,7 @@ class Validator:
             again = list(pool.map(lambda item: self._observe(item[1], family.probes_source, family.probe_names), work))
         for (node, tree), seen in zip(work, again, strict=True):
             first = self._hidden(tree)
-            if differs := sorted(name for name in first if first[name].value != seen[name].value):
+            if differs := sorted(name for name in first if not first[name].same_as(seen[name])):
                 yield f"probes give different answers on the same code at {node}: {differs}"
 
     def e8_leaks(self) -> Iterable[str]:
@@ -417,11 +417,11 @@ class Validator:
 
 _SCAN = r'''
 import json, os, subprocess, sys
-needles = json.load(sys.stdin)
+needles = {label: text.encode() for label, text in json.load(sys.stdin).items()}
 report = {"hits": [], "env": sorted(os.environ), "mounts": []}
 def look(name, data):
-    for needle in needles:
-        if needle.encode() in data: report["hits"].append([needle, name])
+    for label, text in needles.items():
+        if text in data: report["hits"].append([label, name])
 for top in ("/workspace", "/home", "/tmp", "/opt", "/srv", "/mnt", "/media", "/root", "/run", "/var/tmp"):
     for folder, _, files in os.walk(top):
         for name in files:
@@ -449,7 +449,9 @@ print(json.dumps(report))
 def leak_audit(family: Family) -> list[str]:
     """Look at a real agent container the way a curious agent could."""
     later = [p.target.partition(":")[2].rpartition(".")[2] for p in family.entry_points if p.since != "repo"]
-    needles = [family.canary, "SWEFORK", *later]
+    needles = {name: name for name in (family.canary, "SWEFORK", *later)}
+    needles |= {f"all of {path}": data.decode() for path, data in Tree.from_directory(family.root).files().items()
+                if path.split("/")[0] not in ("repo", "wip") and data.strip()}
     problems: list[str] = []
     with AgentBox(family.start_with_git.nested("workspace")) as box:
         report = json.loads(box.python(_SCAN, json.dumps(needles).encode()))

@@ -85,8 +85,10 @@ def test_e6_a_rule_that_a_constant_satisfies(broken):
     assert "csv_columns@1 can be satisfied without doing anything" in "\n".join(validator.e6_forgery())
 
 
-def test_e7_a_probe_that_depends_on_hash_order(broken):
-    probe = "\n\ndef shaky():\n    return [hash('a'), hash('b')]\n\n\nPROBES['existing_list'] = shaky\n"
+@pytest.mark.parametrize("body", ["return [hash('a'), hash('b')]",
+                                  "raise type('E' + str(abs(hash('a'))), (Exception,), {})('never the same')"])
+def test_e7_a_probe_that_depends_on_hash_order(broken, body):
+    probe = f"\n\ndef shaky():\n    {body}\n\n\nPROBES['existing_list'] = shaky\n"
     source = json.loads((ORIGINAL / "hidden/checks.json").read_text())
     name = source[0]["probe"]
     validator = broken("hidden/probes.py", lambda s: s + probe.replace("existing_list", name))
@@ -96,3 +98,10 @@ def test_e7_a_probe_that_depends_on_hash_order(broken):
 def test_e8_a_trace_of_the_future_in_the_repository(broken):
     validator = broken("repo/helpdesk/text.py", lambda s: s + "\n# TODO: build_digest will need this too.\n")
     assert "found in the agent's container" in "\n".join(validator.e8_leaks())
+
+
+def test_e8_a_hidden_file_in_the_repository(broken):
+    secret = (ORIGINAL / "user/checks.json").read_text()
+    validator = broken("repo/README.md", lambda s: s + "\n" + secret)
+    found = "\n".join(validator.e8_leaks())
+    assert "['all of user/checks.json', '/workspace/README.md']" in found
