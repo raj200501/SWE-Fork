@@ -39,7 +39,8 @@ satisfied both times. They tried the new function only with the sensor of their 
 checks shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4).
 
 Another model brought up the rule by itself. Gemma 4 31B got the same request after turns of its own, also without the
-reminder. The service returns what this model writes while it reasons. Before it had looked at a single file, it wrote:
+reminder. The service returns what this model writes while it reasons. Before it looked at any file in this turn, it
+wrote:
 
 <!-- begin quote units.thought -->
 <!-- end -->
