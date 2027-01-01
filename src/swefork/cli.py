@@ -90,6 +90,24 @@ def cmd_check_dir(args: argparse.Namespace) -> int:
     return 0 if result.passed else 1
 
 
+def cmd_handout(args: argparse.Namespace) -> int:
+    """Write what an agent would get (workspace and messages), to try a family by hand."""
+    from swefork.families import load_families
+    from swefork.trajectory import NODES
+
+    family, = load_families(FAMILIES, [args.family])
+    target = Path(args.directory)
+    target.mkdir(parents=True)
+    for path, data in family.start.files().items():
+        (target / "workspace" / path).parent.mkdir(parents=True, exist_ok=True)
+        (target / "workspace" / path).write_bytes(data)
+    (target / "messages").mkdir()
+    for node in NODES:
+        (target / "messages" / f"{node}.md").write_text(family.message(node) + "\n", encoding="utf-8")
+    print(f"wrote {target}/workspace and {target}/messages")
+    return 0
+
+
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(prog="swefork", description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
@@ -102,6 +120,10 @@ def build_parser() -> argparse.ArgumentParser:
     check.add_argument("--isolated", action="store_true", help="one container per probe, as for real submissions")
     check.add_argument("--write", action="store_true", help="store the reports in results/validation")
     check.set_defaults(run=cmd_validate)
+    hand = commands.add_parser("handout", help=cmd_handout.__doc__)
+    hand.add_argument("family")
+    hand.add_argument("directory")
+    hand.set_defaults(run=cmd_handout)
     folder = commands.add_parser("check-dir", help=cmd_check_dir.__doc__)
     folder.add_argument("family")
     folder.add_argument("turn")
