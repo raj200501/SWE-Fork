@@ -151,7 +151,7 @@ def wrong_claims(text: str, claims: Mapping[str, str]) -> list[str]:
 _NO_RESULT = (
     re.compile(r"```.*?```", re.DOTALL),                         # Code blocks,
     re.compile(r"`[^`\n]*`"),                                    # code in a sentence,
-    re.compile(r"<!-- begin (?:references|quote .*?) -->.*?<!-- end -->", re.DOTALL),  # generated lists and quotes,
+    re.compile(r"<!-- begin .*? -->.*?<!-- end -->", re.DOTALL),  # blocks that are generated again and compared,
     re.compile(r"<!--.*?-->|</?[a-z][^<>\n]*>", re.DOTALL | re.IGNORECASE),  # HTML (not: p < 0.05 and q > 1),
     re.compile(r"\]\([^)\s]*\)"),                               # link targets,
     re.compile(r"^#+ .*$", re.MULTILINE),                        # headings,
@@ -160,7 +160,7 @@ _NO_RESULT = (
     re.compile(r"\b[THE]\d\b"),                                  # turns, hypotheses and gates,
     re.compile(r"\b(?:19|20)\d\d\b(?![.,]?\d|%)"),              # years.
 )
-_NO_TEXT = _NO_RESULT[2:5]  # References, quotes, HTML and link targets.
+_NO_TEXT = (re.compile(r"<!-- begin (?:references|quote .*?) -->.*?<!-- end -->", re.DOTALL), *_NO_RESULT[3:5])
 _LEFT_OUT = re.compile(r"\b(?:one|two|three|four|five|six|seven|eight|nine)\b|\b(?:19|20)\d\d\b", re.IGNORECASE)
 _NUMBER = re.compile(
     r"\d[\d.,]*|\b(?:ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|twenty|thirty|forty|fifty|sixty"
@@ -200,14 +200,14 @@ def unbacked_numbers(text: str, claims: Mapping[str, str], phrases: Iterable[str
 
 def numbers_to_read(text: str, claims: Mapping[str, str]) -> list[str]:
     """Numbers that ``unbacked_numbers`` leaves out, because most of them state no result: words below ten,
-    years, and everything in headings and code. Somebody has to read these lines."""
+    years, and everything in headings, code and the plain cells of tables. Somebody has to read these lines."""
     text = _without_claims(text, claims)
     for pattern in _NO_TEXT:
         text = pattern.sub(_blank, text)
     lines = []
     for number, line in enumerate(text.splitlines(), 1):
         found = [match[0] for match in _LEFT_OUT.finditer(line)]
-        for part in [line] if line.startswith("#") else re.findall(r"`[^`]*`", line):
+        for part in [line] if line.startswith(("#", "|")) else re.findall(r"`[^`]*`", line):
             found += [match[0] for match in _NUMBER.finditer(part)]
         if found:
             lines.append(f"line {number}: {', '.join(found)} in {line.strip()[:160]!r}")

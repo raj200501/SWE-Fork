@@ -95,7 +95,8 @@ def test_numbers_without_a_claim_are_found(text):
     "## 3.2 Design", "as Figure 3 and Tables 2 and 4 show", "`max=20`", "```\n1 2 3\n```", "from T1 to T3, and H1",
     "[paper](https://arxiv.org/abs/2606.30573) of 2026", '<img width="40">', "One rule in one place",
     "Gemini 3.1 wrote", "1. first\n2. second",
-    "<!-- begin references -->\n1. Some 100 tasks (2026).\n<!-- end -->"])
+    "<!-- begin references -->\n1. Some 100 tasks (2026).\n<!-- end -->",
+    "<!-- begin table suite -->\n| At most 300 notes per day |\n<!-- end -->"])
 def test_what_is_not_a_result_is_left_alone(text):
     assert unbacked_numbers(text, CLAIMS, ["Gemini 3.1"]) == []
 
@@ -106,6 +107,8 @@ def test_line_numbers_survive_the_filters():
 
 def test_numbers_that_nobody_checks_are_listed_for_reading():
     text = ("# Results of 24 families\n\nAll three models passed 41<!--n--> checks.\n\nSince 2026, `repeats=2` holds.\n"
-            "\nNothing here.\n\n<!-- begin references -->\nFour authors, 1999\n<!-- end -->\n")
+            "\nNothing here.\n\n<!-- begin table main -->\n| Rounds to 2 places | 41<!--n--> |\n<!-- end -->\n"
+            "\n<!-- begin references -->\nFour authors, 1999\n<!-- end -->\n")
     found = numbers_to_read(text, {"n": "41"})
-    assert [line.split(" in ")[0] for line in found] == ["line 1: 24", "line 3: three", "line 5: 2026, 2"]
+    assert [line.split(" in ")[0] for line in found] == [
+        "line 1: 24", "line 3: three", "line 5: 2026, 2", "line 10: 2"]

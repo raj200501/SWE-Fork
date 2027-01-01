@@ -30,6 +30,7 @@ MODELS = {
     "gemini-helium": "Gemini Helium", "gemini-3.8-flash": "Gemini 3.8 Flash", "gemini-3.6-flash": "Gemini 3.6 Flash",
     "gemini-3-flash-preview": "Gemini 3 Flash Preview"}
 POOLED = "all_confirmatory"
+EXPLORATORY = "\u2020"  # A dagger behind the name. The captions explain it.
 
 FORKS = {"reminder": "Reminder", "placebo": "Placebo: same message twice", "history": "Conversation known",
          "adaptation": "Exception at once", "premise": "Wrong diagnosis"}
@@ -72,9 +73,8 @@ GATES = {
     "head_commits": "every state has a commit", "all_completed": "every session completed",
     "permissive_licence": "permissive licence", "human_text_recovered": "the people's words are known",
     "own_words": "a follow-up in own words", "english": "follow-ups in English",
-    "correction": "a follow-up corrects the agent", "standing_rule": "a follow-up states a standing rule",
-    "work_after_rule": "new work after the rule",
-    "exception_or_revision_after_rule": "an exception or revision after it"}
+    "correction": "a follow-up corrects the agent", "standing_rule": "then or with it a standing rule",
+    "work_after_rule": "then new work", "exception_or_revision_after_rule": "then an exception or revision"}
 # What one later message of a person can do, as the detectors of the trace study name it.
 SIGNS = {"correction": "corrects the agent", "standing_rule": "states a standing rule",
          "scoped_exception": "makes an exception", "revision": "changes an earlier wish"}
@@ -88,7 +88,7 @@ def _rows(report: Mapping[str, Any]) -> list[tuple[str, str, str]]:
     """(key in the report, name, kind) for the pooled models, the main ones and the exploratory ones."""
     groups = report["groups"]
     return ([(POOLED, "All main models", "all")] + [(m, MODELS[m], "main") for m in groups["confirmatory"]]
-            + [(m, f"{MODELS[m]} (exploratory)", "side") for m in groups["exploratory"]])
+            + [(m, MODELS[m] + EXPLORATORY, "side") for m in groups["exploratory"]])
 
 
 # Tables ------------------------------------------------------------------------------------
@@ -149,16 +149,16 @@ def _forks(root: Path) -> Table:
     report = read_json(root / LIVE)
     rows: list[list[Cell]] = []
     for fork, title in FORKS.items():
+        rows.append([f"**{title}**", *[""] * 7])
         for key, name, _ in _rows(report):
             at = f"by_model/{key}/forks/{fork}"
             if report["by_model"][key]["forks"][fork]["pairs"]:
-                rows.append([title, name, Claim(LIVE, at, "pairs"), Claim(LIVE, f"{at}/mean_first", "percent"),
+                rows.append([name, Claim(LIVE, at, "pairs"), Claim(LIVE, f"{at}/mean_first", "percent"),
                              Claim(LIVE, f"{at}/mean_second", "percent"), Claim(LIVE, at, "points_ci"),
                              Claim(LIVE, at, "gained_lost"), Claim(LIVE, f"{at}/p_pairs", "p_value"),
                              Claim(LIVE, f"{at}/p_family", "p_value")])
-                title = ""
-    return Table(["Comparison", "Models", "Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost",
-                  "p (pairs)", "p (families)"], "llrrrrrrr", rows)
+    return Table(["Models", "Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost",
+                  "p (pairs)", "p (families)"], "lrrrrrrr", rows)
 
 
 def _completion(root: Path) -> Table:
@@ -329,7 +329,7 @@ def _episode_figure(root: Path) -> Figure:
 
 def _capability_figure(root: Path) -> Figure:
     report = read_json(root / LIVE)
-    return draw.capabilities([(name.replace(" (exploratory)", ""), report["by_model"][key]["capabilities"], kind)
+    return draw.capabilities([(name.removesuffix(EXPLORATORY), report["by_model"][key]["capabilities"], kind)
                               for key, name, kind in _rows(report) if kind != "all"
                               and any(report["by_model"][key]["capabilities"][c]["n"] for c in draw.CAPABILITY_TITLES)])
 

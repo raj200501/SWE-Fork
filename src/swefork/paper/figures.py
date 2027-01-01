@@ -6,6 +6,7 @@ same bytes. Text is never colored by data; names and values are printed next to 
 """
 from __future__ import annotations
 
+import math
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 from typing import Any
@@ -162,8 +163,8 @@ def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
             axis.set(title=title, xscale="log", xlim=(0.5, most * 150))  # Room for two columns of numbers.
             axis.grid(axis="y", visible=False)
             _row_labels(axis, [label for label, _ in rows])
-        axis.xaxis.set_major_locator(mpl.ticker.LogLocator(numticks=12))
-        axis.xaxis.set_major_formatter(lambda v, _: f"{v:,.0f}" if 1 <= v <= most * 3 else "")
+        axis.xaxis.set_major_locator(mpl.ticker.FixedLocator([10**n for n in range(len(str(3 * most)))]))
+        axis.xaxis.set_major_formatter(lambda v, _: f"{v:,.0f}")
         axis.xaxis.set_minor_locator(mpl.ticker.NullLocator())
         axis.set_xlabel("Conversations left (log scale); in gray: removed by this gate")
         return figure
@@ -174,6 +175,9 @@ def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
     """Turn 4 without new faults, against what it takes. Each point is (label, kind, rate, values by measure)."""
     with mpl.rc_context(STYLE):
         figure, panels = _canvas(2.35, len(measures), sharey=True)
+        panels[0].yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
+        panels[0].set_ylabel("Turn 4: nothing new is wrong")
+        names = []
         for axis, (name, title) in zip(panels, measures, strict=True):
             chosen = [(label, kind, 100 * y, x) for label, kind, y, values in points if (x := values[name])]
             axis.set_xscale("log")
@@ -183,16 +187,21 @@ def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
             for _, kind, y, x in chosen:
                 axis.scatter([x], [y], s=46, color=BLUE if kind == "main" else GRAY, edgecolors="white", linewidths=1.2,
                              zorder=3)
-            _log_ticks(axis.xaxis, high / low)
-            _name_points(figure, axis, [(label, x, y) for label, _, y, x in chosen])
-        panels[0].yaxis.set_major_formatter(lambda v, _: f"{v:.0f}%")
-        panels[0].set_ylabel("Turn 4: nothing new is wrong")
+            _log_ticks(axis.xaxis, *axis.get_xlim())
+            names.append([(label, x, y) for label, _, y, x in chosen])
+        for axis, points in zip(panels, names, strict=True):  # Last, because everything else moves the panels.
+            _name_points(figure, axis, points)
         return figure
 
 
-def _log_ticks(axis: Any, span: float) -> None:
-    """Labels at 1, 2 and 5 if the data cover less than two powers of ten, else at every power."""
-    axis.set_major_locator(mpl.ticker.LogLocator(subs=(1, 2, 5) if span < 30 else (1,), numticks=12))
+def _log_ticks(axis: Any, low: float, high: float) -> None:
+    """The fewest round numbers that still give three labels, if there are as many between the limits."""
+    powers = [10.0 ** n for n in range(math.floor(math.log10(low)), math.ceil(math.log10(high)) + 1)]
+    for steps in ((1,), (1, 2, 5), (1, 1.5, 2, 3, 5, 7)):
+        ticks = [step * power for power in powers for step in steps if low <= step * power <= high]
+        if len(ticks) >= 3:
+            break
+    axis.set_major_locator(mpl.ticker.FixedLocator(ticks))
     axis.set_major_formatter(lambda v, _: f"{v:,.0f}" if v >= 1 else f"{v:g}")
     axis.set_minor_locator(mpl.ticker.NullLocator())
 
@@ -241,8 +250,7 @@ def scaling(panels: Sequence[tuple[str, Sequence[tuple[str, Sequence[tuple[float
             axis.set_xlim(70, 10_000 * (2.2 if all(not name for name, *_ in lines) else 14))
             axis.set_xticks([100, 1000, 10_000], ["100", "1,000", "10,000"])
             axis.xaxis.set_minor_locator(mpl.ticker.NullLocator())
-            heights = [y for _, points, _ in lines for _, y in points]
-            _log_ticks(axis.yaxis, max(heights) / min(heights))
+            _log_ticks(axis.yaxis, *axis.get_ylim())
             axis.tick_params(axis="y", colors=SOFT, labelsize=7)
             axis.set_xlabel("Task families")
         return figure

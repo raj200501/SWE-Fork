@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 from pathlib import Path
 
@@ -173,6 +174,25 @@ def test_numbering():
     assert build.numbering_problems("## 1. A\n### 1.1 B\n## 2. C\n") == []
     assert build.numbering_problems("## 1. A\n## 3. C\n") and build.numbering_problems("**Table 1.** Never mentioned\n")
     assert build.numbering_problems("**Figure 2.** x\nFigure 2")
+
+
+def printed(head, align, rows):
+    """What LaTeX gets for one table."""
+    before, _, rest = TEXT.partition("<!-- begin table main -->\n")
+    text = before + build.Table(head, align, rows).markdown("x", PAPER) + rest.partition("<!-- end -->\n")[2]
+    return build.latex(text, PAPER).partition(r"\begin{figure}")[2]
+
+
+@needs_pandoc
+def test_a_table_gets_the_form_that_its_size_needs():
+    small = printed(["Model", "Share"], "lr", [["Some model", "4%"]])
+    assert r"\begin{tabular}{@{}lr@{}}" in small and r"\small" in small and "longtable" not in small
+    sentence = "Notes that were meant for the team alone are never shown to a customer. " * 2
+    wide = printed(["Family", "Rule", "Lines"], "llr", [["`some_very_long_family_name`", sentence, "4"]])
+    assert re.search(r"\{@\{\}l>\{.*?\}p\{0\.\d+\\linewidth\}r@\{\}\}", wide) and r"\footnotesize" in wide
+    tall = printed(["Family", "Rule", "Lines"], "llr", [["`some_very_long_family_name`", sentence, "4"]] * 40)
+    assert r"\begin{longtable}" in tall and r"\begin{table}" not in tall
+    assert tall.count("Family & Rule & Lines") == 2 and r"\endfirsthead" in tall and r"\endhead" in tall
 
 
 def test_rows_of_a_table_must_fit(tmp_path):
