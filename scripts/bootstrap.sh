@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 
 git config core.hooksPath .githooks          # The key scanner runs before every commit and push.
 [ -d .venv ] || uv venv --quiet --python 3.12 .venv
-uv pip install --quiet --python .venv/bin/python -e '.[dev,analysis]'
+uv pip install --quiet --python .venv/bin/python -e '.[dev,analysis,traces]'
 
 if ! docker info >/dev/null 2>&1; then
   if [ "$(id -u)" -eq 0 ] && command -v dockerd >/dev/null; then
