@@ -7,9 +7,9 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-again() {  # For everything that needs the network: five tries in about four minutes.
+again() {  # For everything that needs the network: six tries in about nine minutes.
   local pause
-  for pause in 5 20 60 120; do
+  for pause in 5 20 60 120 300; do
     "$@" && return
     echo "This failed. Once more in $pause seconds: $*" >&2
     sleep "$pause"
@@ -17,13 +17,10 @@ again() {  # For everything that needs the network: five tries in about four min
   "$@"
 }
 
-tests() {  # On GitHub, a test that fails gets a second try, which the log shows. Before a push it does not.
-  local code=0
-  pytest -q "$@" || code=$?
-  if [ "$code" = 0 ] || [ -z "${GITHUB_ACTIONS:-}" ]; then return "$code"; fi
-  # Any other status than 1 means that pytest itself was cut off. Then it does not know which tests are missing.
-  if [ "$code" = 1 ]; then set -- --last-failed --last-failed-no-failures none "$@"; fi
-  echo "Once more:"
+tests() {  # On GitHub, there is a second try if a test fails, which the log shows. Before a push there is not.
+  pytest -q "$@" && return
+  [ -n "${GITHUB_ACTIONS:-}" ] || return 1
+  echo "Once more, all of them:"
   pytest -q "$@"
 }
 
@@ -50,7 +47,7 @@ containers() {
 }
 
 job() {  # PART COMMIT FOLDER: what a job on GitHub does, with nothing of this machine but its programs.
-  local name keep=() python=.venv/bin/python
+  local name keep=() as=() python=.venv/bin/python
   [ -x "$python" ] || python=python3.12
   git init -q "$3/repo"
   git -C "$3/repo" fetch -q --depth 1 "file://$PWD" "$2"
@@ -60,7 +57,11 @@ job() {  # PART COMMIT FOLDER: what a job on GitHub does, with nothing of this m
   for name in $(compgen -e | grep -iE '_proxy$|^(ssl|requests|curl|pip|docker)_|^tmpdir$'); do
     keep+=("$name=${!name}")  # For the network, Docker and the temporary folder. GitHub's machine has no other ones.
   done
-  env -i PIP_CACHE_DIR="$HOME/.cache/pip" DOCKER_CONFIG="$HOME/.docker" "${keep[@]}" CI=true LANG=C.UTF-8 \
+  if [ "$(id -u)" = 0 ]; then  # Root may read and write every file, but GitHub's user may not.
+    as=(setpriv --bounding-set=-dac_override,-dac_read_search --inh-caps=-dac_override,-dac_read_search)
+  fi
+  ${as[@]+"${as[@]}"} env -i \
+    PIP_CACHE_DIR="$HOME/.cache/pip" DOCKER_CONFIG="$HOME/.docker" "${keep[@]}" CI=true LANG=C.UTF-8 \
     HOME="$3/home" PATH="$3/env/bin:$PATH" bash "$3/repo/scripts/ci.sh" "$1"
 }
 
@@ -83,7 +84,11 @@ push() {
   # The stored turns of live runs come in many small commits. Only the finished paper depends on them.
   if git cat-file -e "$commit:paper/report.md" 2> /dev/null; then skip=nothing; fi
   content=$(git ls-tree -r "$commit" | grep -v $'\t'"$skip" | sha256sum | cut -c1-20)
-  if [ -e "var/checked/$content" ]; then online; return; fi
+  if [ -e "var/checked/$content" ]; then
+    echo "The same content has already passed all checks."
+    online
+    return
+  fi
 
   echo "Checking $(git log -1 --format='%h (%s)' "$commit") before it goes to GitHub. This takes some minutes."
   folder=$(mktemp -d)
@@ -97,6 +102,7 @@ push() {
   wait -n
   mkdir -p var/checked
   touch "var/checked/$content"
+  echo "All checks have passed."
   online
 }
 

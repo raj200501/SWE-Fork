@@ -3,6 +3,19 @@
 # And nothing goes to main that would fail on GitHub: the same checks run here first, on a clean copy.
 root=$(git rev-parse --show-toplevel) || exit 1
 outgoing=$(cat)
-printf '%s\n' "$outgoing" | python3 -I "$root/scripts/keyscan.py" --pre-push || exit 1
-commit=$(printf '%s\n' "$outgoing" | awk '$3 == "refs/heads/main" && $2 !~ /^0+$/ { print $2 }') || exit 1
-[ -z "$commit" ] || exec bash "$root/scripts/ci.sh" push "$commit"
+while [ -n "$outgoing" ]; do
+  printf '%s\n' "$outgoing" | python3 -I "$root/scripts/keyscan.py" --pre-push || exit 1
+  commit=$(printf '%s\n' "$outgoing" |
+    awk '$(NF-1) == "refs/heads/main" && $(NF-2) !~ /^0+$/ { print $(NF-2) }') || exit 1
+  [ -z "$commit" ] || bash "$root/scripts/ci.sh" push "$commit" || exit 1
+
+  # Over HTTPS, Git looks up every name again after this hook and sends what it stands for by then. So whatever
+  # somebody has committed in the meantime has to pass as well.
+  now=$(printf '%s\n' "$outgoing" | while read -r line; do  # NAME COMMIT THEIR_NAME THEIR_COMMIT
+    name=${line% * * *}
+    rest=${line#"$name" }
+    echo "$name $(git rev-parse --verify --quiet "$name" || echo "${rest%% *}") ${rest#* }"
+  done)
+  [ "$now" != "$outgoing" ] || exit 0
+  outgoing=$now
+done

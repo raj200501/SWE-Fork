@@ -31,11 +31,11 @@ class Folders:
 def cached(name, work):
     path = os.path.join(Folders.pieces, name + ".json")
     if os.path.exists(path):
-        with open(path) as handle:
+        with open(path, encoding="utf-8") as handle:
             return json.load(handle)
     found = work()
     os.makedirs(Folders.pieces, exist_ok=True)
-    with open(path + ".new", "w") as handle:
+    with open(path + ".new", "w", encoding="utf-8") as handle:
         json.dump(found, handle)
     os.replace(path + ".new", path)
     return found
@@ -259,7 +259,7 @@ LABELS = ["correction", "standing_rule", "scoped_exception", "revision"]
 
 
 def audit(root):
-    with open(os.path.join(root, "results/traces/audit_labels.json")) as handle:
+    with open(os.path.join(root, "results/traces/audit_labels.json"), encoding="utf-8") as handle:
         items = json.load(handle)["items"]
     found = {"items": len(items), "messages": {}, "kappa": {}, "same": {}, "third": {}, "reuse": {}}
     judged = [item for item in items if item["label"] != "reuse_opportunity"]
@@ -829,7 +829,7 @@ def numbers(root, work=None):
     if work:
         Folders.data, Folders.pieces = os.path.join(work, "data"), os.path.join(work, "recount")
         Folders.source = os.path.join(root, "src")
-        with open(os.path.join(root, "results/traces/agentlogs.json")) as handle:
+        with open(os.path.join(root, "results/traces/agentlogs.json"), encoding="utf-8") as handle:
             plan = json.load(handle)  # Only for the revision, the lists of events and licences. No count comes from it.
         talks["agentlogs"] = funnel_claims(AgentLogs(Folders.data, plan), out)
         talks["dataclaw"] = dataclaw_claims(Folders.data, out)

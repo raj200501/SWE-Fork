@@ -1,6 +1,7 @@
 """Nothing goes to main that would fail on GitHub: the hook before a push runs the same checks on a clean copy."""
 from __future__ import annotations
 
+import hashlib
 import os
 import re
 import subprocess
@@ -13,6 +14,8 @@ from test_keyscan import ROOT, git, repo  # noqa: F401  (repo is a fixture)
 
 # Stands in for the checks inside a clean copy. It notes what it sees and fails if the file note.txt asks for it.
 CHECKS = """cd "$(dirname "$0")/.."
+mkdir -m 555 closed
+if touch closed/file 2> /dev/null; then ONLY_HERE="the rights of root"; fi
 echo "$1: $(cat note.txt) | $PWD | $$ | $(git status --short | wc -l) changed, ${ONLY_HERE:-nothing else}" >> "$SEEN"
 case "$1: $(cat note.txt)" in
   "$1: $1 is broken") exit 1 ;;
@@ -20,6 +23,9 @@ case "$1: $(cat note.txt)" in
   "containers: only containers goes on") exec sleep 300 ;;
 esac
 """
+# GitHub reports a mistake in this file as a failed run. So check every change of it, then put the new digest here:
+#   docker run --rm --volume "$PWD:/repo:ro" --workdir /repo rhysd/actionlint:latest
+WORKFLOW, DIGEST = ROOT / ".github/workflows/tests.yml", "87026f8820c6088a"
 # Stands in for docker and curl, so that no test asks a real service.
 SERVICE = """[ ! -e "$DOWN/${0##*/}" ] || exit 1
 echo '{"name":"Actions","status":"'$(cat "$DOWN/status")'","updated_at":""}'
@@ -43,6 +49,22 @@ def test_a_push_to_main_waits_for_the_checks(repo: Path, tmp_path: Path) -> None
     assert git(repo, "push", "origin", "topic:main", "topic").returncode == 0
     asked = [git(repo, "rev-parse", name).stdout.strip() for name in ("main", "topic")]
     assert log.read_text().splitlines() == [f"push {commit}" for commit in asked], "only main, and the right commit"
+
+
+@pytest.mark.parametrize(("source", "end", "subjects"), [
+    ("main", "0", ["base", "later"]), ("main", "1", ["base", "later"]), ("HEAD@{0 days ago}", "1", ["base", "later"]),
+    ("the commit", "1", ["base"])])
+def test_what_is_committed_during_the_check_has_to_pass_as_well(repo: Path, tmp_path: Path, source, end, subjects):  # noqa: F811
+    """Over HTTPS, Git would send it along, because it looks up the name of a branch again after the hook."""
+    remote, script = tmp_path / "remote.git", repo / "scripts/ci.sh"
+    git(tmp_path, "init", "-q", "--bare", str(remote))
+    script.write_text('subject=$(git log -1 --format=%s "$2"); echo "$subject" >> "$0.log"\n'
+                      f'if [ "$subject" = base ]; then git commit -q --allow-empty -m later; else exit {end}; fi\n')
+    if source == "the commit":
+        source = git(repo, "rev-parse", "main").stdout.strip()
+    done = git(repo, "push", str(remote), f"{source}:refs/heads/main")
+    assert (repo / "scripts/ci.sh.log").read_text().split() == subjects
+    assert (done.returncode == 0) == (len(subjects) == 1 or end == "0"), done.stderr
 
 
 @pytest.fixture
@@ -147,8 +169,10 @@ def test_programs_that_github_may_not_have_cannot_be_started() -> None:
 
 
 def test_github_runs_the_same_script_and_fixed_versions() -> None:
-    workflow = (ROOT / ".github/workflows/tests.yml").read_text()
-    assert re.findall(r"- run: (.*)", workflow) == ["bash scripts/ci.sh unit", "bash scripts/ci.sh containers"]
+    workflow = WORKFLOW.read_bytes()
+    assert hashlib.sha256(workflow).hexdigest().startswith(DIGEST), "read the comment at DIGEST"
+    assert re.findall(rb"- run: (.*)", workflow) == [b"bash scripts/ci.sh unit", b"bash scripts/ci.sh containers"]
+    assert all(os.access(hook, os.X_OK) for hook in (ROOT / ".githooks").iterdir()), "Git would ignore it"
     lines = [line for line in (ROOT / "constraints.txt").read_text().splitlines() if not line.startswith("#")]
     tools = tomllib.loads((ROOT / "pyproject.toml").read_text())["build-system"]["requires"]
     assert lines and all(re.fullmatch(r"[\w.-]+==[\w.]+", line) for line in lines + tools)

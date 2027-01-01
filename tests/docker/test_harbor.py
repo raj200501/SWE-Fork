@@ -24,9 +24,9 @@ def last_step(tmp_path_factory):
     write(export(FAMILY, "t5.superseded")[1], folder)
     image = f"swefork-test-harbor-{uuid.uuid4().hex[:8]}"
     subprocess.run(["docker", "build", "-q", "-t", image, str(folder / "steps/t5-superseded/tests")], check=True,
-                   capture_output=True)
+                   capture_output=True, timeout=300)
     yield image
-    subprocess.run(["docker", "rmi", "-f", image], capture_output=True)
+    subprocess.run(["docker", "rmi", "-f", image], capture_output=True, timeout=300)
 
 
 def reward(image: str, workspace: Tree) -> dict[str, float]:

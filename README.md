@@ -1,5 +1,7 @@
 # SWE-Fork
 
+[![Tests](https://github.com/raj200501/SWE-Fork/actions/workflows/tests.yml/badge.svg)](https://github.com/raj200501/SWE-Fork/actions/workflows/tests.yml)
+
 **When does a coding agent stop following a rule that you gave it?** SWE-Fork is a benchmark for long conversations
 with coding agents. It plays a conversation up to a saved point, makes exact copies of the saved state (files,
 conversation, rules) and continues each copy with **one thing changed** in what the user says. So a difference between

@@ -184,9 +184,9 @@ def groups(family, events):
 class Family:
     def __init__(self, folder):
         self.name = folder.name
-        self.spec = json.loads((folder / "family.json").read_text())
-        self.checks = json.loads((folder / "hidden/checks.json").read_text())
-        self.user_checks = json.loads((folder / "user/checks.json").read_text())
+        self.spec = json.loads((folder / "family.json").read_text(encoding="utf-8"))
+        self.checks = json.loads((folder / "hidden/checks.json").read_text(encoding="utf-8"))
+        self.user_checks = json.loads((folder / "user/checks.json").read_text(encoding="utf-8"))
         self.role = {rule["key"]: rule["role"] for rule in self.spec["rules"]}
         self.check_role = {c["id"]: self.role[c["rule"]] for c in self.checks}
         self.scope = {c["id"]: c["scope"] for c in self.checks}
@@ -256,7 +256,7 @@ class Turn:
 class Records:
     def __init__(self, root, all_families=False):
         self.root = Path(root)
-        self.plan = json.loads((self.root / f"configs/experiments/{EXPERIMENT}.json").read_text())
+        self.plan = json.loads((self.root / f"configs/experiments/{EXPERIMENT}.json").read_text(encoding="utf-8"))
         self.live = self.root / f"results/live/{EXPERIMENT}"
         self.families = {name: Family(self.root / "fixtures/families" / name) for name in self.plan["families"]}
         self.main = list(self.plan["analysis_plan"]["confirmatory_models"])
@@ -265,10 +265,10 @@ class Records:
         excluded = self.root / f"configs/experiments/{EXPERIMENT}.exclusions.json"
         self.excluded = set()
         if excluded.exists() and not all_families:
-            self.excluded = set(json.loads(excluded.read_text()))
+            self.excluded = set(json.loads(excluded.read_text(encoding="utf-8")))
         self.turns = {}
         for file in sorted((self.live / "attempts").glob("*/*.json")):
-            record = json.loads(file.read_text())
+            record = json.loads(file.read_text(encoding="utf-8"))
             for large in ("conversation", "steps"):  # not needed here
                 record.pop(large, None)
             turn = Turn(record, self.families[record["family"]])
@@ -280,13 +280,14 @@ class Records:
                 turn.kept = self.parent(turn).kept
             only = turn.kept is turn.record["submissions"][0]
             turn.end = turn.first if only or turn.kept is None else Grade(turn.family, turn.record["ledger"], turn.kept)
-        self.events = [json.loads(line) for line in (self.live / "events.jsonl").read_text().splitlines() if line]
+        events = (self.live / "events.jsonl").read_text(encoding="utf-8")
+        self.events = [json.loads(line) for line in events.splitlines() if line]
         # Why a turn that was begun never came to its end: what the last entry of the log says about it. corrected: a
         # failure of the sandbox leaves no file below suspended/, and a turn that was cut because we stopped the program
         # was "not finished when the collection ended" (plan), which is no error of the service.
         self.cut = {}
         for file in sorted((self.live / "suspended").glob("*/*.json")):
-            self.cut[f"{file.parent.name}/{file.stem}"] = json.loads(file.read_text())["reason"]
+            self.cut[f"{file.parent.name}/{file.stem}"] = json.loads(file.read_text(encoding="utf-8"))["reason"]
         for event in self.events:
             if event["kind"] == "infra_error" and event["job_status"] in ("ready", "dead"):
                 self.cut[event["job"]] = "sandbox"

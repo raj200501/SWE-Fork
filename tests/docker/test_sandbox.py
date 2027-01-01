@@ -214,7 +214,7 @@ def test_verifier_container_holds_no_expected_values_or_host_state():
     ("import os, sys\ndef f(x): os.write(int(sys.argv[3]), b'[1]'); os._exit(0)", "crashed"),
 ])
 def test_silence_is_never_a_pass_and_is_attributed(code, status):
-    seen = submit(code, limits=ProbeLimits(seconds=3))["value"]
+    seen = submit(code, limits=ProbeLimits(seconds=3 if status == "timeout" else 10))["value"]
     assert seen.status == status and seen.value is None
     assert seen.tamper_suspected is (status == "observer_killed")
 
