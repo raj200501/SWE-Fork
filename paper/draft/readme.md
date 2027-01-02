@@ -12,8 +12,8 @@ The first experiment ran from {{collected.from}}, to {{collected.to}}, with nine
   open. | family: | none:]]
 - **How much is chance?** In {{placebo.disagree}} pairs, only one of two runs with the identical message followed the
   rule.
-- **Is it enough that the user is satisfied?** The simulated user tries out every result. Of the turns that they
-  approved, {{approvals.wrong}} were wrong by the hidden checks.
+- **Is it enough that the user is satisfied?** The simulated user tries out every result. Of the turns that it approved,
+  {{approvals.wrong}} were wrong by the hidden checks.
 - **Why not just run the final tests after every turn?** They reject {{controls.final_only.rejected}} of the correct
   turns of our scripted agents, because they check things that nobody has asked for yet.
 - **How common are such conversations?** Of {{funnel.total}} public conversations with coding agents, we estimate that
