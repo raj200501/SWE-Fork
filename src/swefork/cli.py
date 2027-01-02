@@ -60,6 +60,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
     failed = 0
     for family in families:
         started = time.monotonic()
+        print(f"{family.slug}: the gates run"
+              f"{', every probe in a container of its own. This takes some minutes.' if args.isolated else '.'}",
+              file=sys.stderr)
         try:
             report = validate(family, isolated=args.isolated)
         except FamilyError as error:
@@ -126,6 +129,7 @@ def cmd_mutation(args: argparse.Namespace) -> int:
         print("name at least one family, or pass --all", file=sys.stderr)
         return 2
     for family in load_families(FAMILIES, args.families, split=None if args.families else "main"):
+        print(f"{family.slug}: small changes of the reference solution are tried out.", file=sys.stderr)
         report = mutation_test(family, args.sample, args.seed)
         missed = [row for row in report["changes"] if not row["failed"]]
         print(f"{family.slug:<24} {len(report['changes']) - len(missed)} of {len(report['changes'])} changes noticed",

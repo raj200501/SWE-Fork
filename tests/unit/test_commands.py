@@ -6,7 +6,7 @@ import sys
 
 import pytest
 
-from swefork import cli, controls, families, grading
+from swefork import cli, controls, families, grading, mutation, validate
 from swefork.judges import Verdict
 from swefork.llm.costs import CostLedger
 from swefork.sandbox import docker
@@ -60,6 +60,17 @@ def test_controls_run_in_a_fresh_clone(clone, capsys, monkeypatch):
         {"as_expected": folder.is_dir(), "policy": "null", "turn": "t1", "problem": None}]})
     assert cli.main(["controls", "helpdesk_portal"]) == 0
     assert "1 of 1 turns graded as declared" in capsys.readouterr().out
+
+
+@pytest.mark.parametrize("command", [["validate"], ["validate", "--isolated"], ["mutation"]])
+def test_long_work_says_that_it_has_begun(capsys, monkeypatch, command):
+    def work(family, *args, **options):
+        assert capsys.readouterr().err.startswith(f"{family.slug}: ")
+        raise families.FamilyError("stopped here")
+
+    monkeypatch.setattr(validate, "validate", work)
+    monkeypatch.setattr(mutation, "mutation_test", work)
+    assert cli.main([*command, "helpdesk_portal"]) != 0
 
 
 def test_only_the_collecting_machine_writes_the_ledger(clone, capsys):
