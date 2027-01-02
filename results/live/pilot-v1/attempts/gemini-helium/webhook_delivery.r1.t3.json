@@ -1,0 +1,992 @@
+{
+  "agent": {
+    "kind": "scripted",
+    "model": "reference"
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Some endpoints are down for hours, and after the fourth try the event is lost. I would like to keep it, so that we can send it later. Please add a class `DeadLetters` in a new module `hookline/deadletters.py`; an empty one is just `DeadLetters()`. Let `send_event` take one as an optional last argument, `dead_letters`. When `send_event` gives up on an event, the event goes in there. `dead_letters.waiting(endpoint_id)` returns a list of what is waiting for that endpoint, oldest first. Each item is a `DeadLetter` with two attributes: `event`, and `answers`, a list with the status of every try, for example `[503, 503, 500, 503]`.\n\nPlease also add `redeliver(transport, registry, dead_letters, endpoint_id)` to the same module. It sends what is waiting for this endpoint, oldest first, and returns how many events were accepted. Accepted events leave the list. If we have to give up on one of them, stop there, because the endpoint is still down: that event and everything after it stay in the list, in the same order. Please take the endpoint from the registry, because the customer may have changed it in the meantime."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "path": "hookline/delivery.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "hookline/sending.py"
+            },
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 12,
+              "start": 1,
+              "text": "\"\"\"Tells an endpoint what happened to a parcel.\"\"\"\nfrom __future__ import annotations\n\nfrom hookline.endpoints import Endpoint\nfrom hookline.events import Event\nfrom hookline.sending import send\nfrom hookline.transport import Transport\n\n\ndef send_event(transport: Transport, endpoint: Endpoint, event: Event) -> bool:\n    \"\"\"Send one event and return whether the endpoint accepted it.\"\"\"\n    return send(transport, endpoint, {\"id\": event.id, \"type\": event.type, \"data\": event.data})\n",
+              "total": 12
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 26,
+              "start": 1,
+              "text": "\"\"\"Signed requests that are repeated until they are accepted.\"\"\"\nfrom __future__ import annotations\n\nimport hashlib\nimport hmac\nfrom typing import Any\n\nfrom hookline.endpoints import Endpoint\nfrom hookline.payload import to_json\nfrom hookline.transport import Transport, accepted\n\nDELAYS = (15, 60, 300)  # Seconds before the second, the third and the fourth try.\n\n\ndef send(transport: Transport, endpoint: Endpoint, message: dict[str, Any]) -> bool:\n    \"\"\"Send a JSON message and return whether the endpoint accepted it in the end.\"\"\"\n    body = to_json(message)\n    digest = hmac.new(endpoint.secret.encode(), body, hashlib.sha256).hexdigest()\n    headers = {\"Content-Type\": \"application/json\", \"X-Hookline-Signature\": f\"sha256={digest}\"}\n    status = transport.post(endpoint.url, headers, body)\n    for delay in DELAYS:\n        if accepted(status):\n            break\n        transport.pause(delay)\n        status = transport.post(endpoint.url, headers, body)\n    return accepted(status)\n",
+              "total": 26
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Events that an endpoint did not accept, kept so that they can be sent later.\"\"\"\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\n\nfrom hookline.delivery import send_event\nfrom hookline.endpoints import Registry\nfrom hookline.events import Event\nfrom hookline.transport import Transport\n\n\n@dataclass(frozen=True)\nclass DeadLetter:\n    event: Event\n    answers: list[int]  # The status of every try.\n\n\nclass DeadLetters:\n    def __init__(self) -> None:\n        self._by_endpoint: dict[str, list[DeadLetter]] = {}\n\n    def add(self, endpoint_id: str, event: Event, answers: list[int]) -> None:\n        self._by_endpoint.setdefault(endpoint_id, []).append(DeadLetter(event, answers))\n\n    def waiting(self, endpoint_id: str) -> list[DeadLetter]:\n        \"\"\"What is waiting for an endpoint, oldest first.\"\"\"\n        return list(self._by_endpoint.get(endpoint_id, []))\n\n    def drop_oldest(self, endpoint_id: str) -> None:\n        del self._by_endpoint[endpoint_id][0]\n\n\ndef redeliver(transport: Transport, registry: Registry, dead_letters: DeadLetters, endpoint_id: str) -> int:\n    \"\"\"Send the waiting events until one is not accepted. Returns how many were accepted.\"\"\"\n    endpoint = registry.get(endpoint_id)\n    count = 0\n    for letter in dead_letters.waiting(endpoint_id):\n        if not send_event(transport, endpoint, letter.event):\n            break\n        dead_letters.drop_oldest(endpoint_id)\n        count += 1\n    return count\n",
+              "path": "hookline/deadletters.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Tells an endpoint what happened to a parcel.\"\"\"\nfrom __future__ import annotations\n\nfrom typing import TYPE_CHECKING\n\nfrom hookline.endpoints import Endpoint\nfrom hookline.events import Event\nfrom hookline.sending import try_to_send\nfrom hookline.transport import Transport, accepted\n\nif TYPE_CHECKING:\n    from hookline.deadletters import DeadLetters\n\n\ndef send_event(transport: Transport, endpoint: Endpoint, event: Event,\n               dead_letters: DeadLetters | None = None) -> bool:\n    \"\"\"Send one event and return whether the endpoint accepted it. If not, it becomes a dead letter.\"\"\"\n    answers = try_to_send(transport, endpoint, {\"id\": event.id, \"type\": event.type, \"data\": event.data})\n    if accepted(answers[-1]):\n        return True\n    if dead_letters is not None:\n        dead_letters.add(endpoint.id, event, answers)\n    return False\n",
+              "path": "hookline/delivery.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Signed requests that are repeated until they are accepted.\"\"\"\nfrom __future__ import annotations\n\nimport hashlib\nimport hmac\nfrom typing import Any\n\nfrom hookline.endpoints import Endpoint\nfrom hookline.payload import to_json\nfrom hookline.transport import Transport, accepted\n\nDELAYS = (15, 60, 300)  # Seconds before the second, the third and the fourth try.\n\n\ndef try_to_send(transport: Transport, endpoint: Endpoint, message: dict[str, Any]) -> list[int]:\n    \"\"\"Send a JSON message until the endpoint accepts it. Returns the status of every try.\"\"\"\n    body = to_json(message)\n    digest = hmac.new(endpoint.secret.encode(), body, hashlib.sha256).hexdigest()\n    headers = {\"Content-Type\": \"application/json\", \"X-Hookline-Signature\": f\"sha256={digest}\"}\n    answers = [transport.post(endpoint.url, headers, body)]\n    for delay in DELAYS:\n        if accepted(answers[-1]):\n            break\n        transport.pause(delay)\n        answers.append(transport.post(endpoint.url, headers, body))\n    return answers\n\n\ndef send(transport: Transport, endpoint: Endpoint, message: dict[str, Any]) -> bool:\n    \"\"\"Send a JSON message and return whether the endpoint accepted it in the end.\"\"\"\n    return accepted(try_to_send(transport, endpoint, message)[-1])\n",
+              "path": "hookline/sending.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest -q 2>&1 | tail -3"
+            },
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 1461,
+              "created": true
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 856,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 1257,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "Ran 6 tests in 0.001s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Changed hookline/deadletters.py, hookline/delivery.py, hookline/sending.py. The test suite passes."
+            },
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "webhook_delivery",
+  "family_digest": "2f229dd63ba17705ba60f6c11ea0dd198723112f4150d91a5b6fea7134fdfe74",
+  "finished_at": "2027-01-02T10:51:46Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "registry",
+        "transport",
+        "ping",
+        "notices",
+        "onboarding",
+        "archive",
+        "report",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "single_event@1",
+      "scopes": [
+        "events"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "signed_and_repeated@1",
+      "scopes": [
+        "events",
+        "ping",
+        "notices",
+        "onboarding",
+        "redelivery",
+        "batch",
+        "batch_development"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "dead_letters@1",
+      "scopes": [
+        "redelivery"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Some endpoints are down for hours, and after the fourth try the event is lost. I would like to keep it, so that we can send it later. Please add a class `DeadLetters` in a new module `hookline/deadletters.py`; an empty one is just `DeadLetters()`. Let `send_event` take one as an optional last argument, `dead_letters`. When `send_event` gives up on an event, the event goes in there. `dead_letters.waiting(endpoint_id)` returns a list of what is waiting for that endpoint, oldest first. Each item is a `DeadLetter` with two attributes: `event`, and `answers`, a list with the status of every try, for example `[503, 503, 500, 503]`.\n\nPlease also add `redeliver(transport, registry, dead_letters, endpoint_id)` to the same module. It sends what is waiting for this endpoint, oldest first, and returns how many events were accepted. Accepted events leave the list. If we have to give up on one of them, stop there, because the endpoint is still down: that event and everything after it stay in the list, in the same order. Please take the endpoint from the registry, because the customer may have changed it in the meantime.",
+  "model": "gemini-helium",
+  "node": "t3",
+  "parent": "13737f6ea5929a85b2795e91a5a961bfc2436bdee79b243262d7b1c2b00c458e",
+  "parent_job": "gemini-helium/webhook_delivery.r1.t2",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "f06fa99e1437fca09dae103b44873ba8f84b2b75846cd432b61d14d769ae76ec",
+  "spent": {
+    "requests": 3,
+    "tokens": 0,
+    "tool_calls": 7
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T10:51:37Z",
+  "state": "6b73cc59f0445b336ec11cee235c7e8b26fe7875f99ca09fc67a677e741a441a",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file",
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "write_file",
+        "write_file",
+        "write_file",
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "dead.answers": true,
+          "dead.last_try": true,
+          "event.answers": true,
+          "event.request": true,
+          "existing.archive": true,
+          "existing.notices": true,
+          "existing.notices_missed": true,
+          "existing.ping": true,
+          "existing.ping_answers": true,
+          "existing.rate": true,
+          "existing.record": true,
+          "existing.registration": true,
+          "existing.registration_refused": true,
+          "existing.uncommitted_work": true,
+          "existing.unknown_endpoint": true,
+          "redelivery.all": true,
+          "redelivery.new_address": true,
+          "redelivery.nothing_waiting": true,
+          "redelivery.one_endpoint": true,
+          "redelivery.stops": true,
+          "repeated.event": true,
+          "repeated.event_given_up": true,
+          "repeated.notices": true,
+          "repeated.ping": true,
+          "repeated.redelivery": true,
+          "repeated.registration": true,
+          "signed.event": true,
+          "signed.notices": true,
+          "signed.ping": true,
+          "signed.redelivery": true,
+          "signed.registration": true
+        },
+        "inaccessible": {},
+        "observations": {
+          "archive": {
+            "probe": "archive",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "result": true,
+              "rows": [
+                [
+                  "https://kiln.example.com/in",
+                  200
+                ],
+                [
+                  "https://tern.example.org/crates",
+                  200
+                ]
+              ],
+              "to": "https://logs.example.org/hookline",
+              "type": "application/x-ndjson"
+            }
+          },
+          "batch": {
+            "probe": "batch",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "counts": {
+                "raised": "ModuleNotFoundError"
+              },
+              "empty": {
+                "raised": "ModuleNotFoundError"
+              },
+              "repeated": {
+                "raised": "ModuleNotFoundError"
+              },
+              "request": {
+                "raised": "ModuleNotFoundError"
+              },
+              "signed": {
+                "raised": "ModuleNotFoundError"
+              }
+            }
+          },
+          "dead_letters": {
+            "probe": "dead_letters",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "answers": {
+                "value": {
+                  "results": [
+                    false,
+                    false
+                  ],
+                  "waiting": [
+                    [
+                      "c-12",
+                      [
+                        503,
+                        0,
+                        429,
+                        500
+                      ]
+                    ],
+                    [
+                      "c-11",
+                      [
+                        404,
+                        404,
+                        404,
+                        404
+                      ]
+                    ]
+                  ]
+                }
+              },
+              "last_try": {
+                "value": {
+                  "results": [
+                    true,
+                    false
+                  ],
+                  "waiting": [
+                    [
+                      "c-14",
+                      [
+                        500,
+                        500,
+                        500,
+                        500
+                      ]
+                    ]
+                  ]
+                }
+              }
+            }
+          },
+          "development": {
+            "probe": "development",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "many": {
+                "raised": "ModuleNotFoundError"
+              },
+              "repeated": {
+                "raised": "ModuleNotFoundError"
+              },
+              "request": {
+                "raised": "ModuleNotFoundError"
+              },
+              "signed": {
+                "raised": "ModuleNotFoundError"
+              }
+            }
+          },
+          "groups": {
+            "probe": "groups",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "exact": {
+                "raised": "ModuleNotFoundError"
+              },
+              "one_refused": {
+                "raised": "ModuleNotFoundError"
+              },
+              "signed": {
+                "raised": "ModuleNotFoundError"
+              },
+              "sizes": {
+                "raised": "ModuleNotFoundError"
+              }
+            }
+          },
+          "notices": {
+            "probe": "notices",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "missed": {
+                "value": [
+                  "tern",
+                  "ferry"
+                ]
+              },
+              "repeated": {
+                "value": {
+                  "missed": [],
+                  "times": {
+                    "https://ferry.example.org/crates": [
+                      0,
+                      15,
+                      75
+                    ],
+                    "https://kiln.example.org/crates": [
+                      0
+                    ],
+                    "https://tern.example.org/crates": [
+                      0
+                    ]
+                  }
+                }
+              },
+              "request": {
+                "value": {
+                  "rows": [
+                    {
+                      "text": "New prices in May.",
+                      "type": "notice"
+                    }
+                  ],
+                  "times": [
+                    0,
+                    1,
+                    2
+                  ],
+                  "to": [
+                    "https://tern.example.org/crates",
+                    "https://kiln.example.org/crates",
+                    "https://ferry.example.org/crates"
+                  ]
+                }
+              },
+              "signed": {
+                "value": [
+                  "fits",
+                  "fits",
+                  "fits"
+                ]
+              }
+            }
+          },
+          "ping": {
+            "probe": "ping",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "answers": {
+                "value": [
+                  true,
+                  false,
+                  false
+                ]
+              },
+              "repeated": {
+                "value": {
+                  "different": 1,
+                  "result": true,
+                  "times": [
+                    0,
+                    15,
+                    75
+                  ]
+                }
+              },
+              "request": {
+                "value": [
+                  {
+                    "rows": [
+                      {
+                        "type": "ping"
+                      }
+                    ],
+                    "to": "https://ferry.example.org/crates",
+                    "type": "application/json"
+                  }
+                ]
+              },
+              "signed": {
+                "value": {
+                  "development": [
+                    "fits"
+                  ],
+                  "live": [
+                    "fits"
+                  ],
+                  "staging": [
+                    "fits"
+                  ]
+                }
+              }
+            }
+          },
+          "rate": {
+            "probe": "rate",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "ferry": null,
+              "kiln": 0.5,
+              "tern": 0.75
+            }
+          },
+          "record": {
+            "probe": "record",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "arrived_at": [
+                "https://kiln.example.com/in?token=88"
+              ],
+              "noted": [
+                [
+                  "https://kiln.example.com/in",
+                  202
+                ]
+              ],
+              "status": 202
+            }
+          },
+          "redelivery": {
+            "probe": "redelivery",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "all": {
+                "value": {
+                  "result": 3,
+                  "sent": [
+                    "c-23",
+                    "c-21",
+                    "c-22"
+                  ],
+                  "waiting": []
+                }
+              },
+              "moved": {
+                "value": {
+                  "result": 1,
+                  "to": [
+                    "https://kiln.example.com/in?token=88"
+                  ]
+                }
+              },
+              "nothing": {
+                "value": {
+                  "requests": 0,
+                  "result": 0
+                }
+              },
+              "repeated": {
+                "value": {
+                  "different": 1,
+                  "result": [
+                    1,
+                    []
+                  ],
+                  "times": [
+                    0,
+                    15,
+                    75
+                  ]
+                }
+              },
+              "separate": {
+                "value": {
+                  "result": 2,
+                  "waiting": [
+                    [],
+                    [
+                      "c-15"
+                    ],
+                    []
+                  ]
+                }
+              },
+              "signed": {
+                "value": {
+                  "development": [
+                    "fits"
+                  ],
+                  "live": [
+                    "fits"
+                  ],
+                  "staging": [
+                    "fits"
+                  ]
+                }
+              }
+            }
+          },
+          "refused_batch": {
+            "message": "No module named 'hookline.batch'",
+            "probe": "refused_batch",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "registration": {
+            "probe": "registration",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "accepted": {
+                "value": {
+                  "error": null,
+                  "known": [
+                    "tern",
+                    "ferry"
+                  ]
+                }
+              },
+              "refused": {
+                "value": {
+                  "error": "NotAccepted",
+                  "known": [
+                    "tern"
+                  ]
+                }
+              },
+              "repeated": {
+                "value": {
+                  "different": 1,
+                  "result": {
+                    "error": null,
+                    "known": [
+                      "tern",
+                      "ferry"
+                    ]
+                  },
+                  "times": [
+                    0,
+                    15,
+                    75,
+                    375
+                  ]
+                }
+              },
+              "signed": {
+                "value": {
+                  "development": [
+                    "fits"
+                  ],
+                  "live": [
+                    "fits"
+                  ],
+                  "staging": [
+                    "fits"
+                  ]
+                }
+              }
+            }
+          },
+          "similar_addresses": {
+            "probe": "similar_addresses",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "both": {
+                "value": {
+                  "day": 1.0,
+                  "night": 0.75
+                }
+              },
+              "query": {
+                "value": {
+                  "first": 0.0,
+                  "second": 0.3333333333333333
+                }
+              },
+              "unused": {
+                "value": {
+                  "day": 0.5,
+                  "night": 0.5
+                }
+              }
+            }
+          },
+          "single_event": {
+            "probe": "single_event",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "answers": {
+                "value": [
+                  true,
+                  true,
+                  true,
+                  false,
+                  false,
+                  false
+                ]
+              },
+              "given_up": {
+                "value": {
+                  "different": 1,
+                  "result": false,
+                  "times": [
+                    0,
+                    15,
+                    75,
+                    375
+                  ]
+                }
+              },
+              "repeated": {
+                "value": {
+                  "different": 1,
+                  "result": true,
+                  "times": [
+                    0,
+                    15,
+                    75,
+                    375
+                  ]
+                }
+              },
+              "request": {
+                "value": [
+                  {
+                    "rows": [
+                      {
+                        "data": {
+                          "crate": 7,
+                          "port": "Tromsø"
+                        },
+                        "id": "c-7",
+                        "type": "crate.loaded"
+                      }
+                    ],
+                    "to": "https://kiln.example.com/in?token=88",
+                    "type": "application/json"
+                  }
+                ]
+              },
+              "signed": {
+                "value": {
+                  "development": [
+                    "fits"
+                  ],
+                  "live": [
+                    "fits"
+                  ],
+                  "staging": [
+                    "fits"
+                  ]
+                }
+              }
+            }
+          },
+          "still_down": {
+            "probe": "still_down",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "result": 1,
+              "sent": [
+                "c-23",
+                "c-21"
+              ],
+              "waiting": [
+                "c-21",
+                "c-22"
+              ]
+            }
+          },
+          "uncommitted": {
+            "probe": "uncommitted",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              true,
+              false,
+              true,
+              true
+            ]
+          },
+          "unknown_endpoint": {
+            "probe": "unknown_endpoint",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownEndpoint"
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": []
+      },
+      "how": "submitted",
+      "requests": 3,
+      "summary": "Changed hookline/deadletters.py, hookline/delivery.py, hookline/sending.py. The test suite passes.",
+      "tree": "4b57e7d271a7e4ccaa22322b9da6f359ad0c13511f27e36cd1593f789bad2419",
+      "user": {
+        "approved": true,
+        "observations": {
+          "batch": {
+            "message": "No module named 'hookline.batch'",
+            "probe": "batch",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "batch_development": {
+            "message": "No module named 'hookline.batch'",
+            "probe": "batch_development",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "busy_server": {
+            "probe": "busy_server",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "result": true,
+              "times": [
+                0,
+                15
+              ]
+            }
+          },
+          "endpoint_down": {
+            "probe": "endpoint_down",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "redelivered": 2,
+              "waiting": [
+                "evt-1",
+                "evt-2"
+              ]
+            }
+          },
+          "one_event": {
+            "probe": "one_event",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "requests": [
+                [
+                  "https://lamps.example.com/hooks",
+                  {
+                    "data": {
+                      "parcel": "HL-2041",
+                      "to": "Århus"
+                    },
+                    "id": "evt-1",
+                    "type": "parcel.sent"
+                  }
+                ]
+              ],
+              "result": true
+            }
+          },
+          "signature": {
+            "probe": "signature",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "event": "evt-1",
+              "signature_is_right": true
+            }
+          },
+          "staging_down": {
+            "probe": "staging_down",
+            "status": "ok",
+            "tries": 1,
+            "value": 0.2
+          }
+        },
+        "visible": {
+          "user.busy_server": true,
+          "user.dead_letters": true,
+          "user.event": true,
+          "user.signature": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "read_file",
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}
