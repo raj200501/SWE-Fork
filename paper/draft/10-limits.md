@@ -21,24 +21,25 @@ this. Other wordings of the reminder or of the wrong explanation may act differe
 branch can do harm by themselves, so a part of a gain from the reminder may be a loss from the neutral words. In the
 diagnosis fork, they can hide a part of the harm that the wrong explanation does. We have no branch in which this place
 is simply empty. And if the user sees the rule broken in T2 or T3, it complains and so points to the rule again. An
-agent that makes this mistake therefore hears more about the rule before T4. All branches share this past, so the forks
-are not affected, but it is one more reason not to rank models by Reuse.
+agent that makes this mistake therefore hears more about the rule before T4. All branches share this past, so every
+comparison stays fair. But a reminder may do less for an agent that has just heard the rule again. And it is one more
+reason not to rank models by Reuse.
 
 **Nine models from one company, in our own harness.** Two of the main models are the light versions of Gemini, and the
 other two are made to run on people's own computers. We cannot say how the strongest models of today would do. Products
 for coding have other instructions, files for lasting rules and ways to shorten a long conversation, and all of this can
 decide whether a rule survives. We only test rules that stand in the conversation. The free tier also limits the number
-of pairs, so effects below the smallest detectable difference would often go unnoticed.
+of pairs, so effects below the detectable lift (Table @forks@) would often go unnoticed.
 
 **Not all models see the same past.** The exploratory models continue tidy work that they did not do, and the Gemma
 models see their own past in short form (Section 6.1). In both cases less stands between the rule and the new request
 than in the complete conversation of a model that did the work itself, which may make the rule easier to follow.
 
 **Noise, leaks and the sandbox.** The repeat measures the noise for the message without the reminder. The order fork and
-the diagnosis fork have no identical copy, so for them the noise is only known from the test. Later models may have seen
-the tasks, because the repository is public. The files with the hidden probes carry a marker string, so that leaks into
-training data can be searched for. As the free tier allows, the operator of the service may also use our requests to
-improve its products. And a flaw in the kernel or in Docker could open the sandbox. We do not defend against this.
+the diagnosis fork have no repeat of their own. Their tests allow for chance, but we cannot say how often two identical
+runs would differ there. Later models may have seen the tasks, because the repository is public (Section 9). As the free
+tier allows, the operator of the service may also use our requests to improve its products. And a flaw in the kernel or
+in Docker could open the sandbox. We do not defend against this.
 
 ### 10.2 Conclusion
 
