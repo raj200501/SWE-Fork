@@ -6,7 +6,7 @@ held there and was broken only in others in {{fixes.where_shown}} of the failed 
 added this count when we had seen the first turns.
 
 **Turns that end at a limit.** In {{cut.turns}} of the scored turns of the main models, the agent had used up all its
-replies (or another limit of Section 6) before it submitted. Its files were graded as they stood then: {{cut.wrong}}
+replies (or another limit of Section 6.1) before it submitted. Its files were graded as they stood then: {{cut.wrong}}
 were wrong. Table @completion@ and Table @failures@ show for which models and in which turns this happened. In the
 reminder fork it was {{cut.plain}} turns without the reminder and {{cut.reminded}} with it. With more replies, some of
 them might have ended well.

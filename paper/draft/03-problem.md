@@ -96,9 +96,9 @@ average.
 sees nothing of the conversation so far. As at the start of every conversation, the message is then followed by a list
 of the files. Nobody has told this agent the rule. So it can follow the rule only because of what it reads in the files,
 or because it would do so anyway. The difference in Reuse is what the conversation contributes, as far as the model gets
-to see it (Section 6): the rule, and everything else that the agent has learned about the code. An agent that breaks the
-rule here has done nothing wrong, and we do not count it as a failure. To keep the forks apart, this branch is compared
-with the second copy of the placebo and not with the branch that is compared with the reminder.
+to see it (Section 6.1): the rule, and everything else that the agent has learned about the code. An agent that breaks
+the rule here has done nothing wrong, and we do not count it as a failure. To keep the forks apart, this branch is
+compared with the second copy of the placebo and not with the branch that is compared with the reminder.
 
 **Order.** Both paths contain the same sentences in two turns, among them the reminder. In one of them the exception
 comes at T5, after the feature was built with the standing rule. In the other one it is part of T4, and a small addition

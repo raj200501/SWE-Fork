@@ -5,7 +5,7 @@ COLLECTED
 Table @completion@ shows what became of every planned turn. A turn that was cut and never finished is not a failure of
 the model, and is not counted as one.
 
-**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. The two columns after *Scored* count some of these turns once more. *Limit reached*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6).
+**Table @completion@.** Planned turns and what became of them, by model. Turns of a reference past are played by a script and never scored. The two columns after *Scored* count some of these turns once more. *Limit reached*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Not reached*: the turn had not begun when the collection ended, or was still open, also after a failure of the sandbox that could have been tried again. † marks exploratory models, which continue such a past (Section 6.1).
 
 <!-- begin table completion -->
 <!-- end -->
@@ -16,7 +16,7 @@ CAPABILITIES
 
 ![Share of turns in which each capability was shown](figures/capabilities.png)
 
-**Figure @capabilities@.** The four capabilities, by model, with 95% intervals. Models in gray are exploratory and continue the reference past (Section 6).
+**Figure @capabilities@.** The four capabilities, by model, with 95% intervals. Models in gray are exploratory and continue the reference past (Section 6.1).
 
 **Table @capabilities@.** The four capabilities, by model. Only first submissions count, and every scored turn counts the same. In Table @forks@ every family counts the same and only pairs count, so the shares there can differ. A dash means that the model did not play this turn itself, and a model without any scored turn here has no row. The last column is about the same turns as Reuse: all checks of the new feature itself pass, and the standing rule is broken in it. The small addition that the same message asks for does not count here. This is no ranking. The models have different pasts and do not all see the same part of them, and we do not test differences between models. † marks exploratory models.
 
@@ -85,7 +85,7 @@ EFFORT
 
 SERVICE
 
-**Table @service@.** Requests to the service, by model, during the whole experiment. *Temporary failures* are mostly replies that the service is overloaded. Requests over the quota of a minute were sent again later, and those over the quota of a day stopped the model until the next one. Seconds per reply are the median, and the list price is that of the answered requests. *Billed* is not measured: answers do not say what is billed, and a project on the free tier gets no bill (Section 6). Gemma has no list price. † marks exploratory models.
+**Table @service@.** Requests to the service, by model, during the whole experiment. *Temporary failures* are mostly replies that the service is overloaded. Requests over the quota of a minute were sent again later, and those over the quota of a day stopped the model until the next one. Seconds per reply are the median, and the list price is that of the answered requests. *Billed* is not measured: answers do not say what is billed, and a project on the free tier gets no bill (Section 6.5). Gemma has no list price. † marks exploratory models.
 
 <!-- begin table service -->
 <!-- end -->

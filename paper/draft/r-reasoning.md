@@ -14,4 +14,4 @@ neither: So neither of the two stands behind most of these failures.]]
 These readings only describe the data. The readers were AI agents. What a model writes does not always show what guides
 it ([Reasoning Models Don't Always Say What They Think](#ref-unsaid)), so an agent that says nothing about the rule can
 still follow it. We thought of this study when we had seen the first turns. And nothing here speaks about the Gemini
-models. As Section 6 says, they see more of the conversation than Gemma.
+models. As Section 6.1 says, they see more of the conversation than Gemma.

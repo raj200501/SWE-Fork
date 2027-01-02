@@ -90,7 +90,7 @@ from now on, and the last one takes its place.
 
 ## Appendix B. The Comparisons With All Families
 
-By our plan, a family with a defect is left out of every comparison (Section 6), and the results without it answer the
+By our plan, a family with a defect is left out of every comparison (Section 6.4), and the results without it answer the
 hypotheses. Table @forks_all@ shows the same comparisons with every family that was played. All other numbers with all
 families are in the file `results/analysis/pilot-v1.all-families.json`.
 
@@ -119,3 +119,33 @@ swefork verify-claims                       # compares the numbers of this paper
 
 With a key for a free project, `scripts/collect.sh` plays a plan like ours. `swefork play` runs an agent of one's own on
 any family and grades it (`docs/OWN_AGENT.md`).
+
+## Appendix D. Changes After the Start
+
+This is what we changed after the first request of the experiment. The plan itself, the tasks, their checks and the
+messages have stayed as they were.
+
+- *New counts.* They describe the data, and no verdict and no test depends on them: how often the place that the user
+  had shown is right although the correction failed, how often an agent destroys unfinished work of the user, how often
+  a turn ends at a limit, what the Gemma models write about the rule while they build the new feature, how often the
+  user is satisfied although a new fault has just been made, why turns with the exception fail, how often replaced
+  behavior counts as gone although nothing answered, and the order fork without the checks that need the small addition.
+  We thought of the first four only when we had seen the first turns. We also list every single pair and say when the
+  turns were played.
+- *Corrections.* The ends of the intervals are now exact. Before, they could be wrong by one in the last digit that we
+  print. If the files of a turn cannot be taken over, later turns are now compared with the files from which they really
+  started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all
+  families, also those that are left out.
+- *The program that plays the turns.* It now sends more requests to the Gemma models, which may read only so many tokens
+  a minute. Before, it counted the tokens of the last minute, whenever that began. On January 1, we stopped the
+  collection for some minutes and measured how the service counts: in fixed minutes, which begin at another second for
+  each model, and with a first estimate that is lower than the real number. The new program uses this, so the two models
+  play more turns a day. Only the moment of a request changes, and nothing in what a model is told or in how a turn is
+  played. For this case the plan says that turns from before and after count alike. What the models had done until then
+  was no reason for the change. The new version also has corrections for rare cases: it halts if an answer does not name
+  its model, it does not follow redirects to other addresses, and it understands quota messages that do not name a
+  quota.
+- *Two gates.* E7 and E8 have become stricter, and all families have passed them again (Section 5.3).
+- *The second look* (Section 6.4). A family with too few faultless submissions in one round now gets the rest in a later
+  one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No case had been
+  judged before these two changes.

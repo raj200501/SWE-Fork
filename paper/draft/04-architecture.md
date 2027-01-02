@@ -52,10 +52,10 @@ Forking is then nothing special: two turns name the same saved state as their pa
 once, however many branches follow. Sharing also pairs the branches exactly, which a second run of the trunk would not.
 A saved state has no remaining budget: all limits hold for one turn, so every branch starts with the full limits. Every
 turn starts from a saved state, also those of the trunk. So no branch differs from another one because it was restored,
-unless a quota or an outage interrupted one of them in the middle (Section 6). Between any two turns, the agent loses
+unless a quota or an outage interrupted one of them in the middle (Section 6.4). Between any two turns, the agent loses
 its running processes and the links and compiled files named above. A Gemma model also no longer sees its earlier tool
-calls (Section 6). We have not tested whether it would act differently in one container that runs from the first turn to
-the last.
+calls (Section 6.1). We have not tested whether it would act differently in one container that runs from the first turn
+to the last.
 
 Every turn has a key. It is the hash of the name of the experiment, the version of the protocol, the content of the
 task, the turn with its branch, the number of the repetition, the model and its settings, the limits and the saved state

@@ -6,7 +6,7 @@ several: WRITE which versions, and from when to when]] After the end we computed
 observations. In {{regraded}} turns this changed the grade.
 
 **The second look.** The judges looked at {{look.checks}} cases in which a check had rejected a submission. Every check
-that had rejected one is among them at least once (Section 6). In {{look.wrong}} cases they found that the work was
+that had rejected one is among them at least once (Section 6.4). In {{look.wrong}} cases they found that the work was
 wrong, in {{look.unfair}} that the check was unfair, in {{look.misleading}} that a message was misleading, and in
 {{look.unsure}} they were unsure. The judges also looked at {{look.objections}} objections of the simulated user to work
 without a failed check [[...]]. And they looked at {{look.accepted}} submissions in which no check had failed. In
