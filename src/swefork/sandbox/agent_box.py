@@ -23,6 +23,8 @@ ROOTS = {"/workspace": "workspace", "/home/agent": "home", "/tmp": "tmp"}
 KEEPER_USER = "65534:65534"
 AGENT_USER = "1000:1000"
 SETUP_TIMEOUT = 60.0
+# How Docker answers, with exit code 1 like many a command, if the container has ended or is gone.
+_LOST = (b"Error response from daemon", b"Error: No such container")
 
 
 @dataclass(frozen=True)
@@ -147,7 +149,7 @@ class AgentBox:
                             timeout=limit + 15, keep=self.limits.output_bytes, hard_cap=self.limits.output_hard_cap)
         if output.overflowed or output.timed_out:
             self.quiesce()  # The client is gone but the process may still be running.
-        if output.exit_code not in (0, 1):
+        if output.exit_code not in (0, 1) or output.stderr.startswith(_LOST):
             self._require_alive()
         timed_out = output.timed_out or (output.exit_code in (124, 137) and output.seconds >= limit)
         return Output(output.exit_code, output.stdout, output.stderr, output.stdout_bytes, output.stderr_bytes,

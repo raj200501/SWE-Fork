@@ -7,8 +7,8 @@ import sys
 
 import pytest
 
-from swefork.sandbox.agent_box import AgentBox
-from swefork.sandbox.docker import AGENT_IMAGE, LABEL, docker, remove_leftovers
+from swefork.sandbox.agent_box import AgentBox, BoxLimits
+from swefork.sandbox.docker import AGENT_IMAGE, LABEL, InfraError, docker, remove_leftovers
 from swefork.sandbox.tree import File, Tree, WorkspaceRejected
 from swefork.sandbox.verifier import ProbeLimits, observe, observe_trusted, self_test
 
@@ -86,6 +86,7 @@ def test_file_tools_read_write_edit_and_report_errors(box):
     assert "No such file" in box.file(op="read", path="missing.py")["error"]
     assert "directory" in box.file(op="read", path="pkg")["error"]
     assert "Read-only" in box.file(op="write", path="/usr/evil", content="x")["error"]
+    assert box.file(op="no such operation", path="pkg") == {"error": "the file operation failed: no output"}
 
 
 def test_snapshot_restores_everything_except_processes_and_bytecode():
@@ -112,6 +113,29 @@ def test_oversized_workspace_is_the_agents_fault_not_an_infra_error():
         sparse.bash("truncate -s 20G huge.bin")
         with pytest.raises(WorkspaceRejected):
             sparse.snapshot()
+
+
+@pytest.mark.parametrize("end", [["kill"], ["rm", "-f"]])
+def test_a_container_that_is_gone_is_never_the_agents_fault(end):
+    with AgentBox(START) as lost:
+        assert lost.bash("false").exit_code == 1
+        assert lost.bash("echo 'Error response from daemon: no' >&2; exit 1").exit_code == 1, "said by the agent's code"
+        docker(*end, lost.name)
+        for use in (lambda: lost.bash("true"), lambda: lost.file(op="read", path="app.py"), lost.snapshot):
+            with pytest.raises(InfraError):
+                use()
+    with pytest.raises(InfraError, match="closed"):
+        lost.bash("true")
+
+
+def test_a_start_that_fails_leaves_no_container():
+    def ours() -> bytes:
+        return docker("ps", "-aq", "--filter", f"label={LABEL}={os.getpid()}").stdout
+
+    before = ours()
+    with pytest.raises(InfraError, match="loading /workspace failed"):
+        AgentBox(Tree({"workspace/large": File(bytes(3 << 20))}), BoxLimits(workspace_mb=1))
+    assert ours() == before
 
 
 PROBES = """
