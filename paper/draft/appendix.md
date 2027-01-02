@@ -1,7 +1,15 @@
-## Appendix A. One Task Family in Full
+## Appendix A. The Task Families
 
-These are the messages of the family `sensor_units`, word for word. Its repository is a small package for sites with
-sensors. Section 8.1 shows what one agent made of two of these branches. Before the first message, every agent is told:
+Table @suite@ lists all task families. After it comes one of them in full.
+
+**Table @suite@.** The task families, with the standing rule of T2 and the exception of T5 in the words of their authors. Lines are all lines of Python that are committed at the start, with tests, comments and blank lines. The family `jsonl_pipeline` is left out of the results about models, because the second look found a gap in its checks (Section 7.2 names the exceptions).
+
+<!-- begin table suite -->
+<!-- end -->
+
+**One family in full.** These are the messages of the family `sensor_units`, word for word. Its repository is a small
+package for sites with sensors. Section 8.1 shows what one agent made of two of these branches. Before the first
+message, every agent is told:
 
 <!-- begin quote family.told -->
 <!-- end -->
@@ -33,8 +41,8 @@ all. Then it states the standing rule:
 <!-- begin quote family.t4_small_part -->
 <!-- end -->
 
-With the reminder, the message ends with the first of the next two paragraphs. Without it, and in the two copies of that
-branch, it ends with the second one:
+With the reminder, the message ends with the first of the next two paragraphs. Without it, it ends with the second one.
+The repeat and the new conversation get this message, too:
 
 <!-- begin quote family.t4_reminder -->
 <!-- end -->
@@ -79,8 +87,8 @@ Fahrenheit, and the second reading is above the limit. The probe returns the tex
 <!-- end -->
 
 It runs in a container, together with the submitted code. Three checks on the host look at what it returned. After its
-name, each check says which rule it belongs to and where. Wanda is an ordinary contact, and Otto belongs to the
-calibration crew:
+name, each check says which rule it belongs to (`@1` is the version of the rule) and where. Wanda is an ordinary
+contact, and Otto belongs to the calibration crew:
 
 <!-- begin quote family.checks -->
 <!-- end -->
@@ -88,13 +96,30 @@ calibration crew:
 In T4 the first two count. In T5 the exception holds for Otto. The first check still counts, the second one must fail
 from now on, and the last one takes its place.
 
-## Appendix B. The Comparisons With All Families
+**What another agent wrote about the rule.** Gemma 4 31B had played T1 to T3 of this family itself. Then it got the same
+request as the agent in Section 8.1, also without the reminder. Before it looked at any file in this turn, it wrote:
 
-By our plan, a family with a defect is left out of every comparison (Section 6.4), and the results without it answer the
-hypotheses. Table @forks_all@ shows the same comparisons with every family that was played. All other numbers with all
-families are in the file `results/analysis/pilot-v1.all-families.json`.
+<!-- begin quote units.thought -->
+<!-- end -->
 
-**Table @forks_all@.** The comparisons of Table @forks@ with all families, also those that the second look took out (Section 7.2). The columns mean the same as there. No hypothesis is decided by this table.
+Its function converts the value and the limit with the helper of the repository, and every check that counts in this
+turn passed. Section 7.6 looks at all turns of this kind.
+
+## Appendix B. Single Models, and All Families
+
+Table @forks_by_model@ has the comparisons of Section 7.4 for every model by itself. These numbers only describe the
+data, also where the table prints p-values.
+
+**Table @forks_by_model@.** The five forks for every model by itself. The columns mean the same as in Table @forks@, but no p-value is corrected for the number of comparisons. If all families show the same difference, the interval has no width, which is not certainty. With five families or fewer it goes from −100 to +100 points, because then the test over families can reject nothing. † marks the exploratory models. They played only the reminder fork, after the reference past.
+
+<!-- begin table forks_by_model -->
+<!-- end -->
+
+By our plan, a family with a defect is left out of every comparison (Section 6.4), and the results without it decide
+about the hypotheses. Table @forks_all@ shows the comparisons of Table @forks@ once more, now with every family that was
+played. All other numbers with all families are in the file `results/analysis/pilot-v1.all-families.json`.
+
+**Table @forks_all@.** The comparisons of Table @forks@ with all families, also those that the second look took out (Section 7.2). The columns mean the same as there. This table decides about no hypothesis.
 
 <!-- begin table forks_all -->
 <!-- end -->
@@ -115,23 +140,28 @@ python -m swefork.traces all                # the study of public conversations
 swefork analyze                             # grades all stored turns again and computes every number
 swefork paper                               # draws the figures, writes tables, quotes and numbers
 swefork verify-claims                       # compares the numbers of this paper with the results
+python3 recount/check.py                    # the same numbers, counted again by other programs
 ```
 
 With a key for a free project, `scripts/collect.sh` plays a plan like ours. `swefork play` runs an agent of one's own on
 any family and grades it (`docs/OWN_AGENT.md`).
+
+**If you use the suite.** `docs/DATASHEET.md` says what the data holds, how it was made and under which terms. Code,
+tasks and records have the MIT license. The suite is made to compare two versions of an agent, or two ways of telling it
+something, from the same saved state. It is not made to rank models or to train them. Report the four capabilities
+together, because a high Keep or Adapt says little about an agent with a low Fix (Section 3.2). Play the repeat as well,
+because two runs of the same message can end differently, and give the number of pairs. Say what the agent sees of its
+past (Section 6.1). Leave out `jsonl_pipeline`, whose checks have a known gap (Section 7.2). And everything is public.
+So an agent with a network can look the checks up, and a newer model may have seen them.
 
 ## Appendix D. Changes After the Start
 
 This is what we changed after the first request of the experiment. The plan itself, the tasks, their checks and the
 messages have stayed as they were.
 
-- *New counts.* They describe the data, and no verdict and no test depends on them: how often the place that the user
-  had shown is right although the correction failed, how often an agent destroys unfinished work of the user, how often
-  a turn ends at a limit, what the Gemma models write about the rule while they build the new feature, how often the
-  user is satisfied although a new fault has just been made, why turns with the exception fail, how often replaced
-  behavior counts as gone although nothing answered, and the order fork without the checks that need the small addition.
-  We thought of the first four only when we had seen the first turns. We also list every single pair and say when the
-  turns were played.
+- *New counts.* The last two rows of Table @planned@ name them, and say which ones we thought of only when we had seen
+  the first turns. They describe the data, and no verdict and no test depends on them. We also list every single pair,
+  say when the turns were played, and count the turns whose files could not be taken over.
 - *Corrections.* The ends of the intervals are now exact. Before, they could be wrong by one in the last digit that we
   print. If the files of a turn cannot be taken over, later turns are now compared with the files from which they really
   started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all
@@ -139,12 +169,11 @@ messages have stayed as they were.
 - *The program that plays the turns.* It now sends more requests to the Gemma models, which may read only so many tokens
   a minute. Before, it counted the tokens of the last minute, whenever that began. On January 1, we stopped the
   collection for some minutes and measured how the service counts: in fixed minutes, which begin at another second for
-  each model, and with a first estimate that is lower than the real number. The new program uses this, so the two models
-  play more turns a day. Only the moment of a request changes, and nothing in what a model is told or in how a turn is
-  played. For this case the plan says that turns from before and after count alike. What the models had done until then
-  was no reason for the change. The new version also has corrections for rare cases: it halts if an answer does not name
-  its model, it does not follow redirects to other addresses, and it understands quota messages that do not name a
-  quota.
+  each model, and with a first estimate that is lower than the real number. The new program uses this, so these models
+  can play more turns a day. Only the moment of a request changes, and nothing in what a model is told or in how a turn
+  is played. What the models had done until then was no reason for the change. The new version also handles rare cases
+  better: it halts if an answer does not name its model, it does not follow redirects to other addresses, and it
+  understands quota messages that do not name a quota.
 - *Two gates.* E7 and E8 have become stricter, and all families have passed them again (Section 5.3).
 - *The second look* (Section 6.4). A family with too few faultless submissions in one round now gets the rest in a later
   one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No case had been

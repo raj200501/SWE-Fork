@@ -6,7 +6,7 @@ from pathlib import Path
 from fill import wrapped
 from outcome import choose
 here = Path(__file__).resolve().parent
-order = ["01-intro", "02-related", "03-problem", "04-architecture", "05-tasks", "06-setup", "07a-controls", "07b-live", "08-cases", "09-scaling", "10-limits", "99-references", "appendix"]
+order = ["01-intro", "02-related", "03-problem", "04-architecture", "05-tasks", "06-setup", "07a-controls", "07b-live", "08-cases", "09-scaling", "10-limits", "99-references", "appendix", "appendix-e", "appendix-f", "appendix-g"]
 def read(name):
     text = (here / f"{name}.md").read_text()
     return wrapped(choose(text, sys.argv[2])) if len(sys.argv) > 2 and name.startswith("r-") else text

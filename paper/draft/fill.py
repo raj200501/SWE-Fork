@@ -1,4 +1,7 @@
-"""Wrap the prose of the draft at 120 characters. Tables, captions, headings, formulas and comments stay as they are."""
+"""Wrap the prose of the draft at 120 characters. Tables, captions, headings, formulas and comments stay as they are.
+
+"Section 6.1" always stays on one line, because the check of the numbers reads line by line.
+"""
 import re
 import sys
 import textwrap
@@ -17,9 +20,9 @@ def wrapped(text):
         for item in items:
             mark = re.match(r"(- |\d+\. )", item)
             indent = " " * len(mark.group(1)) if mark else ""
-            words = " ".join(item.split())
+            words = re.sub(r"\b(Sections?|Appendix|Appendices) (?=[A-Z\d])", "\\1\u00a0", " ".join(item.split()))
             done.append("\n".join(textwrap.wrap(words, 120, subsequent_indent=indent, break_long_words=False,
-                                                 break_on_hyphens=False)))
+                                                 break_on_hyphens=False)).replace("\u00a0", " "))
         out.append("\n".join(done))
     return "\n\n".join(out) + "\n"
 
