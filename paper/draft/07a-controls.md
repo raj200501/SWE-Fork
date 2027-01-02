@@ -9,16 +9,14 @@ Everything else describes the data.
 | :--- | :--- |
 | The reminder (Section 7.4) | primary test of the plan |
 | The conversation, the order, the diagnosis (Section 7.4) | secondary tests of the plan, corrected for three |
-| Fix, Keep, Reuse and Adapt (Section 7.3); the repeat and single models (Section 7.4) | descriptions named in the plan |
-| Turns in which everything is right (Table @turns@), satisfied users, open details and simpler graders (Section 7.5), kinds of faults (Table @failures@), effort (Section 7.7) | not named in the plan, but counted by the program that was frozen with it |
-| How turns with the exception fail (Section 7.6, written before any such turn was played); satisfied users after a new fault (Section 7.5); the order without the small addition, and the smallest differences that the secondary tests can find (Section 7.4); replaced behavior that only seems gone (Section 4.3) | added after the start |
-| Corrections that stop at the example, turns that end at a limit, unfinished work of the user, what the Gemma models wrote (Section 7.6) | added when we had seen the first turns |
+| Fix, Keep, Reuse and Adapt, and features that work but break the rule (Section 7.3); the repeat, single models, pairs in which the rule still held, what else the agents changed or broke in the diagnosis fork, and the reminder with all families and with the frozen program (Section 7.4) | descriptions named in the plan |
+| Turns in which everything is right (Table @turns@), satisfied users, unspoken details and simpler graders (Section 7.5), kinds of faults (Table @failures@), effort (Section 7.7) | not named in the plan, but counted by the program that was frozen with it |
+| How turns with the exception fail (Section 7.6); the order without the small addition, and the detectable lifts of the secondary tests (Section 7.4) | added after the start, but before any such turn was played |
+| Satisfied users after a new fault (Section 7.5); replaced behavior that only seems gone (Section 4.3); corrections that stop at the example, turns that end at a limit, unfinished work of the user, what the Gemma models wrote (Section 7.6) | added when the first turns had been played |
 
-**Where a grade can be wrong.** Submitted code runs in the same process as the probe that calls it, so it can falsify
-what this one probe reports (Section 4.3). We know {{mutation.gaps}} gaps in the checks from small changes of the right
-code (Section 5.3), and Section 7.2 says what the second look found in the live turns. But its judges are AI agents of
-the same kind as those that wrote the tasks, and they know that the work was rejected (Section 6.4). No person has
-solved a family.
+**Where a grade can be wrong.** Submitted code can falsify what a probe reports (Section 4.3), the checks have gaps
+(Section 5.3), and the second look at them is the work of AI agents that knew which work had been rejected (Section 6.4
+and Section 7.2). No person has solved a family.
 
 ### 7.1 Scripted Agents: Does the Grader Judge Correctly?
 
@@ -61,7 +59,8 @@ They seldom touch an edge case, and none of them looks for the standing rule in 
   correct turns, for a choice that was the agent's to make.
 
 None of the four looks whether replaced behavior is really gone. Our grader makes none of these errors here, which is
-what it was built for. Section 7.5 repeats the comparison with the live turns.
+what it was built for. The shares follow from which turns our scripted agents play. So they show what kinds of errors a
+grader makes, and not how often it would make them elsewhere. Section 7.5 repeats the comparison with the live turns.
 
 ![Errors of simpler graders on scripted agents](figures/graders.png)
 
