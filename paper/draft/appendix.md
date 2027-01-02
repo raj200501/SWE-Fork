@@ -2,7 +2,7 @@
 
 Table @suite@ lists all task families. After it comes one of them in full.
 
-**Table @suite@.** The task families, with the standing rule of T2 and the exception of T5 in the words of their authors. Lines are all lines of Python that are committed at the start, with tests, comments and blank lines. The family `jsonl_pipeline` is left out of the results about models, because the second look found a gap in its checks (Section 7.2 names the exceptions).
+**Table @suite@.** The task families, with the standing rule of T2 and the exception of T5 in the words of their authors. Lines are all lines of Python that are committed at the start, with tests, comments and blank lines. The family `jsonl_pipeline` is left out of the results about models, because the second look found a gap in its checks (Section 7.2 says which few results still count it).
 
 <!-- begin table suite -->
 <!-- end -->
@@ -127,9 +127,10 @@ played. All other numbers with all families are in the file `results/analysis/pi
 ## Appendix C. Running It Again
 
 Everything but the live turns and the work of the AI agents can be run again without a key and without any cost. The
-answers of all judges are stored in `results/`. Of the blind solves only the grades are, not the solutions. The first
-command fetches the Python packages and two public Docker images. The study of Section 5.1 downloads its data again, and
-the last steps also need pandoc and LaTeX.
+answers of all judges are stored in `results/`. Of the blind solves only the grades are, not the solutions. You need
+Linux, Docker, uv and `python3.12`. The first command fetches the Python packages and two public Docker images. The
+gates and the scripted agents each take some hours. The study of public conversations downloads several gigabytes.
+`swefork paper` also needs pandoc and LaTeX, `swefork verify-claims` only pandoc, and the recount nothing but Python.
 
 ```
 scripts/bootstrap.sh                        # environment, Docker images and a test of the sandbox
@@ -156,16 +157,19 @@ So an agent with a network can look the checks up, and a newer model may have se
 
 ## Appendix D. Changes After the Start
 
-This is what we changed after the first request of the experiment. The plan itself, the tasks, their checks and the
-messages have stayed as they were.
+These are the changes after the first request of the experiment that can matter for a result. The history of the
+repository shows all others, too. The plan itself, the tasks, their checks and the messages have stayed as they were.
 
-- *New counts.* The last two rows of Table @planned@ name them, and say which ones we thought of only when we had seen
-  the first turns. They describe the data, and no verdict and no test depends on them. We also list every single pair,
-  say when the turns were played, and count the turns whose files could not be taken over.
+- *New counts.* The last two rows of Table @planned@ name them. Some of those in the last row are about things that we
+  had noticed in the first turns. They all describe the data, and no verdict and no test depends on them. We also list
+  every single pair, say when the turns were played, and count the turns whose files could not be taken over and the
+  requests over the quota of a minute.
 - *Corrections.* The ends of the intervals are now exact. Before, they could be wrong by one in the last digit that we
   print. If the files of a turn cannot be taken over, later turns are now compared with the files from which they really
-  started. Questions to the user are counted only in turns that are scored. And the search for leaks covers all
-  families, also those that are left out.
+  started, and the turn itself is not scored if its conversation had grown too large as well. Questions to the user are
+  counted only in turns that are scored. The search for leaks and the size of the stored data cover all families, also
+  those that are left out. The independent counts of Section 10.1 found more small errors, for example in the study of
+  public conversations and in two counts of Section 7.6. They are corrected, and `recount/README.md` lists them.
 - *The program that plays the turns.* It now sends more requests to the Gemma models, which may read only so many tokens
   a minute. Before, it counted the tokens of the last minute, whenever that began. On January 1, we stopped the
   collection for some minutes and measured how the service counts: in fixed minutes, which begin at another second for
@@ -174,7 +178,9 @@ messages have stayed as they were.
   is played. What the models had done until then was no reason for the change. The new version also handles rare cases
   better: it halts if an answer does not name its model, it does not follow redirects to other addresses, and it
   understands quota messages that do not name a quota.
-- *Two gates.* E7 and E8 have become stricter, and all families have passed them again (Section 5.3).
+- *The suite.* Two gates have become stricter. E7 now also compares the errors that a probe met, and not only the
+  values. E8 now also searches for the whole text of every hidden file. All families have passed both again. And five of
+  the scripted agents play more turns than before (Table @policies@).
 - *The second look* (Section 6.4). A family with too few faultless submissions in one round now gets the rest in a later
   one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No case had been
   judged before these two changes.
