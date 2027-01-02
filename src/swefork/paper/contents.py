@@ -90,13 +90,13 @@ GATES = {
     "has_session": "has a recorded session", "one_pull_request": "about exactly one pull request",
     "two_human_requests": "two or more sessions by people", "typed_followup": "a later request was typed",
     "head_commits": "every state has a commit", "all_completed": "every session completed",
-    "permissive_licence": "permissive license", "human_text_recovered": "the people's words are known",
-    "own_words": "a follow-up in own words", "english": "most follow-ups in English",
-    "correction": "a follow-up corrects the agent", "standing_rule": "then or with it a standing rule",
-    "work_after_rule": "then new work", "exception_or_revision_after_rule": "then an exception or revision"}
+    "permissive_licence": "permissive license", "human_text_recovered": "the people\u2019s words are known",
+    "own_words": "a later message in own words", "english": "most later messages in English",
+    "correction": "a later message corrects the agent", "standing_rule": "then or with it a standing rule",
+    "work_after_rule": "then new work", "exception_or_revision_after_rule": "then an exception or a change of mind"}
 # What one later message of a person can do, as the detectors of the trace study name it.
 SIGNS = {"correction": "corrects the agent", "standing_rule": "states a standing rule",
-         "scoped_exception": "makes an exception", "revision": "changes an earlier wish"}
+         "scoped_exception": "makes an exception", "revision": "changes an earlier wish (a change of mind)"}
 TURNS_FOR_EFFORT = 20  # Below this, a point in the effort figure would mostly show chance.
 
 DRAWN_FROM = {"graders": CONTROLS, "capabilities": LIVE, "forks": LIVE, "pairs": LIVE, "funnel": AGENTLOGS,
@@ -121,7 +121,8 @@ def _related(root: Path) -> Table:
                                *(Claim(RELATED, f"works/{key}/{at}", form) for at, form in columns.items())]
                               for key, work in read_json(root / RELATED)["works"].items()]
     rows.append(["SWE-Fork", Claim(SUITE, "families", "int"), "written by AI agents", "script, sees no grades",
-                 "yes", "reminder, diagnosis; order", "yes, also in one scope", "reported, not in the grade"])
+                 "yes", "reminder; wrong explanation; exception later or at once", "yes, also in one scope",
+                 "reported, not in the grade"])
     return Table(["Work", "Tasks", "Origin", "User", "Forks midway", "One user variable at a time",
                   "Grades changed rules", "Unstated rules"], "lrllllll", rows)
 
@@ -179,7 +180,8 @@ def _failures(root: Path) -> Table:
                  "l" + "r" * (len(FAULTS) + 4), rows)
 
 
-COMPARISON = ("Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost", "p (pairs)", "p (families)")
+COMPARISON = ("Pairs (families)", "First", "Second", "Lift [95% interval]", "Gained / lost", "p (pairs)",
+              "p (families)")
 
 
 def _comparison(file: str, at: str, over_pairs: str = "", over_families: str = "") -> list[Cell]:
@@ -273,8 +275,7 @@ def _service(root: Path) -> Table:
     columns = [("requests", "int", "Requests"), ("answered", "share", "Answered"),
                ("overloaded", "share", "Temporary failures"), ("minute_quota_stops", "int", "Over the minute's quota"),
                ("daily_quota_stops", "int", "Over the daily quota"),
-               ("median_latency_s", "number1", "Seconds per reply"), ("list_price_usd", "usd", "List price"),
-               ("billed_usd", "usd", "Billed")]
+               ("median_latency_s", "number1", "Seconds per reply"), ("list_price_usd", "usd", "List price")]
     rows: list[list[Cell]] = []
     for key, name, _ in _rows(report):
         if calls := report["calls"].get(key):
@@ -300,7 +301,8 @@ def _policies(root: Path) -> Table:
     report = read_json(min((root / "results" / "controls").glob("*.json")))  # Every family has the same turns.
     plays = {key: [row["turn"] for row in report["rows"] if row["policy"] == key] for key in POLICIES}
     rows: list[list[Cell]] = [[
-        f"`{key}`", title, "all twelve" if len(plays[key]) == len(TURNS) else ", ".join(TURNS[n] for n in plays[key]),
+        f"`{key}`", title, "all twelve" if len(plays[key]) == len(TURNS)
+        else ", ".join(TURNS[n].replace(" ", "\u00a0") for n in plays[key]),  # No line break within a name.
         Claim(CONTROLS, f"policies/{key}/turns", "int"), Claim(CONTROLS, f"policies/{key}/as_declared", "of"),
         Claim(CONTROLS, f"policies/{key}/approved_by_user", "share")]
         for key, title in POLICIES.items()]
@@ -397,7 +399,7 @@ def _episode_figure(root: Path) -> Figure:
     def quote(part: str, *pieces: str, width: int = 37, lead: str = "") -> str:
         assert all(piece in family.parts[part] for piece in pieces), f"the figure misquotes {part}"
         goes_on = "" if family.parts[part].split("\n\n")[-1].endswith(pieces[-1]) else "\u00a0\u2026"
-        words = (lead + "\u201c" + " \u2026 ".join(pieces) + goes_on + "\u201d").replace("`", "")
+        words = (lead + "\u201c" + " \u2026 ".join(pieces) + goes_on + "\u201d").replace("`", "").replace("'", "\u2019")
         return "\n".join(textwrap.wrap(words, width))
 
     def card(*lines: str) -> str:
@@ -491,7 +493,7 @@ def _funnel_figure(root: Path) -> Figure:
 
     return draw.funnel([
         ("All conversations, by metadata", [("all conversations", first["total"]), *steps(first["gates_in_order"])]),
-        ("Conversations of a random sample that pass all of the above, by text",
+        ("A random sample of these, by what people wrote",
          [("in the sample", start), *steps(text)])])
 
 
@@ -522,7 +524,7 @@ def _scaling_figure(root: Path) -> Figure:
         ("Cost: days on the free tier", [
             ("shared past", line(lambda row: row["models"][first]["free_tier_days"]), True),
             ("separate runs", line(lambda row: row["models"][first]["free_tier_days_without_sharing"]), False)]),
-        ("Gain: smallest detectable difference, in points",
+        ("Gain: detectable lift, in points",
          [("", line(lambda row: 100 * row["detectable_lift"]), True)])])
 
 

@@ -632,7 +632,7 @@ def test_the_funnel_in_the_paper_keeps_all_and_sample_apart(tmp_path):
     assert "| has a recorded session | 100<!--t.x.3.2--> | 900<!--" in first
     assert "| two or more sessions by people | 300<!--" in second, "a filter of both studies is shown for everything"
     assert "after the filters above |  | 600<!--t.x.6.3--> |" in sample, "what is left of the sample by metadata"
-    assert "| a follow-up corrects the agent | 200<!--" in third and "| 400<!--" in third
+    assert "| a later message corrects the agent | 200<!--" in third and "| 400<!--" in third
     upper, lower = contents.FIGURES["funnel"](tmp_path).axes
     assert [text.get_text() for text in lower.texts if text.get_text()] == ["600", "400", "\u2212200"]
     assert upper.get_xlim() == lower.get_xlim()

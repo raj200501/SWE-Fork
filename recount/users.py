@@ -492,7 +492,6 @@ def service(out, calls, order):
         if model in PRICES:
             # a request without an answer costs nothing
             out[f"t.service.{row}.8"] = f"${sum(c['list_price_usd'] for c in good):,.2f}"
-        out[f"t.service.{row}.9"] = "$0.00"
 
 
 def limits_and_plan(out, root, plan, calls, order):
