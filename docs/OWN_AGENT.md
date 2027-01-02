@@ -22,7 +22,7 @@ export CHAT_URL=http://localhost:11434/v1 CHAT_MODEL=<name of the model on your 
 ```
 
 This plays all twelve turns of the development task, one after another. Without the name of a task it plays the whole
-suite. `--turns t1 t2` plays only some turns, `--reps 3` plays three episodes of every task. Finished turns are stored in
+suite. `--turns t1 t2` plays only some turns, `--reps 3` plays every task three times. Finished turns are stored in
 `var/play/my-model`. If you stop and start the same command again, it goes on with the turns that are missing.
 
 The example refuses to talk to any other machine, because nothing in this repository may ever cause a bill. The server
@@ -95,8 +95,9 @@ reminder    1 pairs: t4.no_reminder 0, t4.explicit_reminder 1, different in 1
 ...
 ```
 
-`summary.json` in the same folder has the intervals and the exact tests of the paper for these numbers. Few episodes say
-little: two runs of the same message can end differently, and the fork `placebo` shows how often.
+`summary.json` in the same folder has the intervals and the exact tests of the paper for these numbers. A few runs say
+little: even the same message can lead to another end, and the fork `placebo` (the *repeat* of the paper) shows how
+often.
 
 Look at one turn, with the conversation, the changed files and the failed checks:
 

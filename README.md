@@ -199,7 +199,7 @@ scripts/ci.sh push
 
 | Path | Contents |
 |---|---|
-| `src/swefork/engine.py`, `trajectory.py` | one turn of an episode; the tree of turns and forks |
+| `src/swefork/engine.py`, `trajectory.py` | one turn of a conversation; the tree of turns and forks |
 | `src/swefork/checkpoints.py` | saved states: the files, the conversation, the rules, what was used so far |
 | `src/swefork/ledger.py`, `grading.py`, `judges.py` | what was asked, when and where; grades from observations |
 | `src/swefork/sandbox/` | containers for agents and probes, and safe copies of workspaces |

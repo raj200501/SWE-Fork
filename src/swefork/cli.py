@@ -652,7 +652,7 @@ def build_parser() -> argparse.ArgumentParser:
     own.add_argument("families", nargs="*", help="only these families (default: the whole suite)")
     own.add_argument("--turns", nargs="+", default=list(NODES), choices=list(NODES), metavar="TURN",
                      help="only these turns, parents first (default: all twelve)")
-    own.add_argument("--reps", type=int, default=1, help="how many episodes of every family")
+    own.add_argument("--reps", type=int, default=1, help="how often to play every family")
     own.set_defaults(run=cmd_play)
     hand = commands.add_parser("handout", help=cmd_handout.__doc__)
     hand.add_argument("family")
