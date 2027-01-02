@@ -12,14 +12,20 @@ from swefork.checkpoints import Store
 from swefork.director import USE_JUDGEMENT
 from swefork.engine import NUDGE, Suspended, TurnEngine, TurnLimits, overview
 from swefork.families import load_families
-from swefork.llm.errors import DailyQuotaExhausted, QuotaKind, QuotaVerdict
+from swefork.llm.errors import (
+    AttemptCapReached,
+    DailyQuotaExhausted,
+    PromptTooLarge,
+    QuotaKind,
+    QuotaVerdict,
+)
 from swefork.llm.gemini import Reply
 from swefork.policies import reference_player
 from swefork.sandbox.verifier import observe_trusted
 from swefork.util.jsonio import read_json
 
 pytestmark = pytest.mark.docker
-FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
+FAMILY, OTHER = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal", "sensor_units"])
 LIMITS = TurnLimits(grade_repeats=1, requests=4)
 
 
@@ -153,6 +159,51 @@ def test_how_a_turn_ends_without_a_submission(past):
     how, agent = ends("I am done.", "Yes, done.")
     assert how == "text_only" and agent.seen[1][-1]["parts"][-1]["text"] == NUDGE
     assert ends("", "", "")[0] == "no_usable_reply:STOP"
+    assert ends([bash("true")], PromptTooLarge("more than the quota of a minute"))[0] == "context_cap"
+    assert ends([bash("true")], AttemptCapReached("no tokens left"))[0] == "budget_cap"
+
+
+def test_files_that_cannot_be_taken_over_count_for_nothing(past):
+    """The next turn then starts from the files before."""
+    store, checkpoint = past
+    before = store.get_state(checkpoint).tree
+    agent = Talker([bash("mkdir many && cd many && seq 4100 | xargs touch"), SUBMIT], [bash("ls"), SUBMIT])
+    engine = TurnEngine(FAMILY, agent, store, LIMITS)
+    record = engine.run("t4.explicit_reminder", checkpoint, "x")
+    only, = record["submissions"]
+    assert "4000" in only["rejected"].replace(",", "") and only["tree"] == before and only["how"] == "submitted"
+    assert "hidden" not in only and "user" not in only, "nobody has looked at it"
+    later = engine.run("t5.superseded", record["state"], "y")
+    assert "many" not in later["conversation"][-1]["parts"][0]["functionResponse"]["response"]["stdout"]
+
+
+def test_a_state_goes_on_only_where_it_stopped(past):
+    store, checkpoint = past
+    stop = DailyQuotaExhausted("some-model", QuotaVerdict(QuotaKind.PER_DAY))
+    with pytest.raises(Suspended) as pause:
+        TurnEngine(FAMILY, Talker(stop), store, LIMITS).run("t4.no_reminder", checkpoint, "x")
+    for family, node, state, complaint in (
+            (FAMILY, "t5.superseded", checkpoint, "t5.superseded must follow t4.explicit_reminder, not t3"),
+            (FAMILY, "t4.explicit_reminder", pause.value.state, "suspended turn is t4.no_reminder, not"),
+            (OTHER, "t4.no_reminder", checkpoint, "state belongs to another version of sensor_units")):
+        with pytest.raises(ValueError, match=complaint):
+            TurnEngine(family, Talker(), store, LIMITS).run(node, state, "x")
+
+
+def test_an_answer_carries_the_id_of_its_call(past):
+    class Numbered(Talker):
+        def reply(self, *args) -> Reply:
+            reply = super().reply(*args)
+            for number, part in enumerate(reply.content["parts"]):
+                part["functionCall"]["id"] = f"call-{number}"
+            return reply
+
+    store, checkpoint = past
+    agent = Numbered([bash("echo one"), bash("echo two")], [SUBMIT])
+    TurnEngine(FAMILY, agent, store, LIMITS).run("t4.no_reminder", checkpoint, "x")
+    answers = [part["functionResponse"] for part in agent.seen[1][-1]["parts"]]
+    assert [(answer["id"], answer["response"]["stdout"]) for answer in answers] == \
+        [("call-0", "one\n"), ("call-1", "two\n")]
 
 
 def test_an_agent_of_ones_own_plays_from_the_command_line(tmp_path, monkeypatch, capsys):
