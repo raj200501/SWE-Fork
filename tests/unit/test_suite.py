@@ -89,7 +89,7 @@ def test_the_table_of_turns_lists_the_whole_tree():
 
 def test_the_table_of_scripted_agents_says_what_each_one_plays():
     rows = contents.TABLES["policies"](ROOT).markdown("policies", ROOT).splitlines()[2:]
-    plays = {row.split(" | ")[0].strip("| `"): row.split(" | ")[2] for row in rows}
+    plays = {row.split(" | ")[0].strip("| `"): row.split(" | ")[2].replace("\u00a0", " ") for row in rows}
     assert plays["gold_oracle"] == plays["null"] == "all twelve" and plays["tests_edited"] == "T1, T2, T3"
     assert plays["global_over_adapt"] == "T5 *exception later*, T5 *exception at once*"
 
@@ -99,6 +99,14 @@ def test_tables_of_the_suite(results, tmp_path):
     text = contents.TABLES["suite"](tmp_path).markdown("suite", tmp_path)
     assert "| Customers never see internal notes, on any page or in anything we send. | " in text
     assert f"{len(FAMILY.checks)}<!--t.suite.1.5-->" in text
+
+
+def test_the_checks_behind_a_capability_are_counted(results):
+    """By hand: the ticket page, the list and the search after turn 2; three kinds of digest in turn 4; in turn 5 all
+    seven checks of the rule about notes, one of them now the other way round, and the one of the exception."""
+    found = describe_suite([FAMILY], results)
+    assert found["rows"][FAMILY.slug]["checks_for"] == {"fix": 3, "reuse": 3, "adapt": 8}
+    assert [found["checks_for"][ability]["median"] for ability in ("fix", "reuse", "adapt")] == [3, 3, 8]
 
 
 def test_the_short_table_shows_families_of_the_suite():

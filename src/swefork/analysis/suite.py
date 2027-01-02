@@ -41,6 +41,17 @@ def _spread(values: Sequence[float]) -> dict[str, float]:
     return {"min": min(values), "median": statistics.median(values), "max": max(values), "total": sum(values)}
 
 
+def _checks_for(family: Family) -> dict[str, int]:
+    """How many checks decide about a capability, if nothing was broken before. One that fails is enough to miss it."""
+    def due(node: str, *roles: str) -> int:
+        parts = family.partition(family.ledger_at(node))
+        return sum(family.rules[family.checks[check].binding.rule].role in roles
+                   for check in {*parts.graded, *parts.stale})
+
+    return {"fix": due("t2", "standing"), "reuse": len(family.transfer_checks),
+            "adapt": due("t5.superseded", "standing", "exception")}
+
+
 def _with_code(text: str, family: Family) -> str:
     """The rule as its author put it, with names from the code in backticks, as in the messages.
 
@@ -68,13 +79,15 @@ def describe_suite(families: Sequence[Family], results: Path) -> dict[str, Any]:
             "modules": facts["repository"]["modules"], "lines": facts["repository"]["lines"],
             "checks": len(family.checks), "probes": len(family.probe_names), "user_checks": len(family.user_checks),
             "places_of_rule": len(family.standing.version.scopes), "words": sum(words),
-            "containers": report["containers"],
+            "checks_for": _checks_for(family), "containers": report["containers"],
             "gates_passed": sum(gate["passed"] for gate in report["gates"].values()), "gates": len(report["gates"])}
     columns = ("modules", "lines", "checks", "probes", "user_checks", "places_of_rule", "words")
     return {"families": len(rows), "domains": len({row["domain"] for row in rows.values()}),
             "fully_valid": sum(row["gates_passed"] == row["gates"] and row["containers"] == "isolated"
                                for row in rows.values()),
-            **{column: _spread([row[column] for row in rows.values()]) for column in columns}, "rows": rows}
+            **{column: _spread([row[column] for row in rows.values()]) for column in columns},
+            "checks_for": {ability: _spread([row["checks_for"][ability] for row in rows.values()])
+                           for ability in ("fix", "reuse", "adapt")}, "rows": rows}
 
 
 def _share(rows: Iterable[bool]) -> dict[str, Any]:

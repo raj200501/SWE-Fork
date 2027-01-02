@@ -46,21 +46,44 @@ def python_lines(repo):
     return sum(len(path.read_text(encoding="utf-8").splitlines()) for path in sorted(repo.rglob("*.py")))
 
 
+# The turn from which on a rule is known, by its role. The bug report and the unspoken detail are on no path here.
+STATED = {"existing": 0, "t1": 1, "standing": 2, "t3": 3, "t4": 4, "small_part": 4, "exception": 5}
+
+
+def checks_for(folder):
+    """Section 3.2: how many checks Fix (T2), Reuse (T4) and Adapt (T5) rest on, if nothing was broken before.
+
+    A check is due as soon as its own rule and all others that it needs have been stated.
+    """
+    roles = {rule["key"]: rule["role"] for rule in read(folder / "family.json")["rules"]}
+    fix = reuse = adapt = 0
+    for check in read(folder / "hidden" / "checks.json"):
+        needs = [roles[key] for key in (check["rule"], *check.get("needs", []))]
+        due = max(STATED.get(role, 99) for role in needs)
+        fix += needs[0] == "standing" and due <= 2
+        reuse += needs[0] == "standing" and due == 4 and "small_part" not in needs
+        adapt += needs[0] in ("standing", "exception") and due <= 5
+    return fix, reuse, adapt
+
+
 def suite(root, families, out):
-    """Section 5.2 and the table of tasks."""
-    lines, checks, probes = [], [], []
+    """Sections 3.2 and 5.2 and the table of tasks."""
+    lines, checks, probes, behind = [], [], [], []
     for row, family in enumerate(families, 1):
         folder = root / "fixtures" / "families" / family
         hidden = read(folder / "hidden" / "checks.json")
         lines.append(python_lines(folder / "repo"))
         checks.append(len(hidden))
         probes.append(len({check["probe"] for check in hidden}))
+        behind.append(checks_for(folder))
         out[f"t.suite.{row}.4"] = whole(lines[-1])
         out[f"t.suite.{row}.5"] = whole(checks[-1])
     out["suite.families"] = whole(len(families))
     out["suite.lines.median"] = whole(statistics.median(lines))
     out["suite.checks.median"] = whole(statistics.median(checks))
     out["suite.probes.median"] = whole(statistics.median(probes))
+    for name, numbers in zip(("fix", "reuse", "adapt"), zip(*behind, strict=True), strict=True):
+        out[f"checks.{name}"] = whole(statistics.median(numbers))
 
 
 def mutation(root, families, out):
