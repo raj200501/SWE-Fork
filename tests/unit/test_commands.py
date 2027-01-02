@@ -13,6 +13,7 @@ from swefork import cli, controls, families, grading, mutation, validate
 from swefork.judges import Verdict
 from swefork.llm.costs import CostLedger
 from swefork.sandbox import docker
+from swefork.trajectory import NODES
 from swefork.util.jsonio import append_line, read_json, read_lines, write_json
 
 
@@ -55,6 +56,26 @@ def test_an_open_detail_is_not_given_away(tmp_path, capsys, monkeypatch):
     assert cli.main(["check-dir", "helpdesk_portal", "t4.no_reminder", str(tmp_path)]) == 0
     said = capsys.readouterr().out
     assert "checks are right at t4.no_reminder\nNot counted: 1 about a detail" in said and detail not in said
+
+
+def test_a_handout_holds_what_an_agent_gets(tmp_path, capsys):
+    family, = families.load_families(cli.FAMILIES, ["helpdesk_portal"])
+    command, target = ["handout", "helpdesk_portal", str(tmp_path / "new")], tmp_path / "new"
+    assert cli.main(command) == 0
+    files = {path.relative_to(target / "workspace").as_posix(): path.read_bytes()
+             for path in (target / "workspace").rglob("*") if path.is_file()}
+    assert files == family.start_with_git.files() and not any(family.canary.encode() in data for data in files.values())
+    assert {path.stem for path in (target / "messages").iterdir()} == set(NODES)
+    assert (target / "messages" / "t4.no_reminder.md").read_text() == family.message("t4.no_reminder") + "\n"
+    assert cli.main(command) == 2 and "Name a new folder" in capsys.readouterr().err, "old messages would mislead"
+
+
+def test_families_become_tasks_for_harbor(tmp_path, capsys):
+    assert cli.main(["export-harbor", str(tmp_path), "helpdesk_portal"]) == 0
+    made = sorted(path.name for path in tmp_path.iterdir())
+    assert len(made) == 5 and all(name.startswith("helpdesk") for name in made)
+    assert all((tmp_path / name / "task.toml").is_file() for name in made)
+    assert capsys.readouterr().out == "helpdesk_portal: 5 tasks\n"
 
 
 def test_controls_run_in_a_fresh_clone(clone, capsys, monkeypatch):

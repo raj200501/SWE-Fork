@@ -5,11 +5,13 @@ import itertools
 import json
 import sqlite3
 import threading
+import time
 from datetime import UTC, datetime, timedelta
 from types import SimpleNamespace
 
 import pytest
 
+from swefork import cli
 from swefork.engine import PROTOCOL, Suspended, TurnLimits
 from swefork.llm.costs import CallRecord, CostLedger
 from swefork.llm.errors import Interrupted, NoFreeQuota, UnexpectedModelServed
@@ -19,6 +21,7 @@ from swefork.runner.collect import LEASE, Collector, quota_rest
 from swefork.runner.matrix import Job, Matrix, MatrixError
 from swefork.runner.queue import Claim, LeaseLost, Queue
 from swefork.trajectory import NODES
+from swefork.util.clock import quota_day
 from swefork.util.jsonio import write_json
 
 MODEL = "gemini-3.1-flash-lite"
@@ -123,6 +126,26 @@ def test_a_matrix_must_be_complete_and_match_the_code(tmp_path):
         Matrix.load(config(tmp_path, stages=[{"name": "x", "reps": [1], "nodes": ["t1", "t3"]}]))
     with pytest.raises(MatrixError, match="protocol"):
         Matrix.load(config(tmp_path, protocol=PROTOCOL + 1))
+
+
+def test_status_shows_how_far_a_collection_is(tmp_path, monkeypatch, capsys):
+    monkeypatch.setattr(cli, "VAR", tmp_path)
+    monkeypatch.setattr("swefork.util.clock.utc_now", lambda: NIGHT)
+    path = config(tmp_path, families={name: name for name in "abcd"})
+    queue = Queue(tmp_path / "test.sqlite3")
+    queue.add(Matrix.load(path).jobs())
+    done, lost, _ = (queue.claim(MODEL, "w", 60) for _ in range(3))
+    queue.finish(done, "state")
+    queue.fail(lost, "the disk was full", retry_after=0, max_failures=1)
+    CostLedger(tmp_path / "calls.sqlite3").record(CallRecord("x", quota_day(NIGHT), MODEL, "x", 200, "ok", 1))
+    assert cli.main(["status", str(path)]) == 0
+    assert capsys.readouterr().out.splitlines() == [
+        f"{MODEL}: 1 requests today (limit not seen yet)",
+        "    main           done 1  running 1  ready 2  blocked 3  dead 1",
+        f"needs a look: {lost.job.id}: the disk was full"]
+    queue.hold(MODEL, time.time() + 600, "daily quota used up")
+    cli.main(["status", str(path)])
+    assert "(limit not seen yet), resting: daily quota used up\n" in capsys.readouterr().out
 
 
 # The collector, with a stand-in for the engine

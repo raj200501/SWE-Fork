@@ -7,6 +7,7 @@ from pathlib import Path
 
 import pytest
 
+from swefork import cli
 from swefork.analysis import analyze as analysis
 from swefork.analysis import outcomes, scaling
 from swefork.analysis.outcomes import Attempt, InconsistentResult, adapt, fix, keep, load_attempts, repaired, reuse
@@ -312,7 +313,7 @@ def collection(tmp_path, monkeypatch):
         "name": "m", "protocol": PROTOCOL, "seed": 1, "families": {FAMILY.slug: FAMILY.digest},
         "models": [{"id": LITE}, {"id": GEMMA, "past": "reference"}],
         "stages": [{"name": "main", "reps": [1, 2], "nodes": nodes}],
-        "limits": vars(TurnLimits()), "stop_at": "2027-01-05T08:00:00Z"})
+        "limits": vars(TurnLimits()), "stop_at": "2027-01-05T08:00:00Z", "analysis_plan": PLAN})
     matrix = Matrix.load(tmp_path / "m.json")
     for row in rows[:-1]:
         write_json(folder / "attempts" / f"{row['model']}/{row['family']}.r{row['rep']}.{row['node']}.json",
@@ -403,6 +404,25 @@ def test_a_defective_family_is_left_out_for_every_model(collection):
     assert report["storage"]["turns"] == report["leaks"]["conversations"] == everything > 0
     with pytest.raises(ValueError, match="not part of"):
         analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}, {"typo": "x"})
+
+
+def test_the_command_also_writes_the_results_of_all_families(collection, tmp_path, monkeypatch, capsys):
+    """If some are left out, the paper needs both."""
+    (tmp_path / "results" / "live").mkdir(parents=True)
+    (tmp_path / "results" / "live" / "m").symlink_to(collection[1])
+    monkeypatch.setattr(cli, "ROOT", tmp_path)
+    written = tmp_path / "results" / "analysis"
+
+    assert cli.main(["analyze", str(tmp_path / "m.json")]) == 0
+    said = capsys.readouterr()
+    assert said.out == "m: 26 scored turns\n" and not said.err
+    alone = read_json(written / "m.json")
+    assert [path.name for path in written.iterdir()] == ["m.json"] and alone["families"] == 1
+
+    write_json(tmp_path / "m.exclusions.json", {FAMILY.slug: "a check was wrong"})
+    assert cli.main(["analyze", str(tmp_path / "m.json")]) == 0
+    assert read_json(written / "m.all-families.json") == alone
+    assert read_json(written / "m.json")["excluded"] == {FAMILY.slug: "a check was wrong"}
 
 
 def test_turns_of_another_plan_are_refused(collection):
