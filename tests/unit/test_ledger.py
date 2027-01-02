@@ -95,6 +95,7 @@ def test_retired_rule_is_never_graded_again():
 
 @pytest.mark.parametrize(("type_", "rule", "scopes"), [
     ("ADD", "hide@1", None),            # Already active.
+    ("PLAN", "hide@1", None),
     ("REVEAL", "recs@1", None),         # Was never planned.
     ("RETIRE", "recs@1", None),         # Was never active.
     ("ADD_EXCEPTION", "recs@1", None),  # Overrides nothing.
@@ -124,6 +125,8 @@ def test_round_trip_and_tampered_order():
     assert copy.events == ledger.events and copy.cells == ledger.cells
     with pytest.raises(LedgerError, match="out of order"):
         Ledger(RULES, [Event(5, "t1", EventType.INITIAL, "search@1", ("search",), "message")])
+    with pytest.raises(LedgerError, match="unknown rule 'other@1'"):
+        Ledger(RULES, [Event(0, "t1", EventType.INITIAL, "other@1", ("search",), "message")])
 
 
 def test_every_check_is_in_exactly_one_group_for_every_reachable_history():
@@ -148,3 +151,9 @@ def test_every_check_is_in_exactly_one_group_for_every_reachable_history():
 def test_malformed_rule_keys_are_refused(key):
     with pytest.raises(LedgerError):
         RuleVersion(key, "t", ("s",), "feature")
+
+
+@pytest.mark.parametrize("scopes", [(), ("s", "s")])
+def test_a_rule_holds_somewhere_and_names_each_place_once(scopes):
+    with pytest.raises(LedgerError, match="non-empty and unique"):
+        RuleVersion("hide@1", "t", scopes, "feature")

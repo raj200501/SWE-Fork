@@ -102,3 +102,7 @@ def test_unknown_fields_and_judges_are_refused():
         check("equals", 1, severity="high")
     with pytest.raises(CheckError, match="unknown judge"):
         check("vibes", 1)
+    with pytest.raises(CheckError, match="must be a JSON pointer"):
+        check("equals", 1, path="value")
+    with pytest.raises(CheckError, match="needs a list"):
+        check("equals_unordered", "ab")
