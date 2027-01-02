@@ -218,6 +218,7 @@ scripts/ci.sh push
 | `docs/RESEARCH_REVIEW.md` | related work, and what is new here and what is not |
 | `scripts/literature_search.py` | loads titles and abstracts from four open databases and chooses what to read; [what came out](results/literature/search.json) |
 | `docs/INSTRUCTIONS.md` | what the agents were told that wrote, reviewed, solved and judged |
+| `docs/DATASHEET.md` | what the data holds, how it was made, its terms, and what it should not be used for |
 
 ## Limits
 

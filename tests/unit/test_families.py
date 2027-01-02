@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import json
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -141,3 +142,18 @@ def test_references_build_on_each_other():
     for node in NODES.values():
         if node.parent and node.id != "t5.monotonic":
             assert node.overlays[:len(NODES[node.parent].overlays)] == NODES[node.parent].overlays
+
+
+def test_everybody_in_the_tasks_is_invented():
+    """Mail addresses end in a domain reserved for examples, phone numbers lie in ranges reserved for fiction."""
+    domain = re.compile(r"[\w.+-]+@((?:[\w-]+\.)+[a-z]{2,})")
+    reserved = re.compile(r"(.+\.)?example(\.(com|org|net))?|(.+\.)?(test|invalid)")
+    phone = re.compile(r"\+\d(?:[ -]?\d){8,14}(?!\d)")
+    fiction = re.compile(r"447700900\d{3}|442079460\d{3}|120255501\d{2}")
+    files = [path for path in ROOT.rglob("*") if path.is_file() and "__pycache__" not in path.parts]
+    texts = [(path, path.read_text()) for path in files]
+    addresses = [(path, found) for path, text in texts for found in domain.findall(text.lower())]
+    numbers = [(path, re.sub(r"\D", "", found)) for path, text in texts for found in phone.findall(text)]
+    assert addresses and numbers
+    assert [pair for pair in addresses if not reserved.fullmatch(pair[1])] == []
+    assert [pair for pair in numbers if not fiction.fullmatch(pair[1])] == []
