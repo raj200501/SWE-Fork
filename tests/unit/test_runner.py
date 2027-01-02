@@ -12,13 +12,14 @@ import pytest
 
 from swefork.engine import PROTOCOL, Suspended, TurnLimits
 from swefork.llm.costs import CallRecord, CostLedger
-from swefork.llm.errors import UnexpectedModelServed
+from swefork.llm.errors import Interrupted, NoFreeQuota, UnexpectedModelServed
 from swefork.llm.models import ALLOWLIST
 from swefork.runner import collect
-from swefork.runner.collect import Collector, quota_rest
+from swefork.runner.collect import LEASE, Collector, quota_rest
 from swefork.runner.matrix import Job, Matrix, MatrixError
-from swefork.runner.queue import LeaseLost, Queue
+from swefork.runner.queue import Claim, LeaseLost, Queue
 from swefork.trajectory import NODES
+from swefork.util.jsonio import write_json
 
 MODEL = "gemini-3.1-flash-lite"
 NIGHT = datetime(2027, 1, 2, 20, tzinfo=UTC)
@@ -340,6 +341,94 @@ def test_a_result_the_queue_never_heard_of_is_not_played_again(start):
     assert collector.run() is None
     assert len(FakeEngine.seen) == len(set(FakeEngine.seen)) == 4
     assert all(row["status"] == "done" for row in collector.queue.rows())
+
+
+def test_a_model_without_free_quota_rests_and_loses_no_turn(start):
+    FakeEngine.script = {("a", "t1"): [NoFreeQuota(MODEL, None)] * 5}
+    collector = start(families={"a": "da"})
+    assert collector.run() is None
+    rests = [e for e in events(collector) if e["kind"] == "rest"]
+    assert [e["reason"] for e in rests] == ["no free quota for this model"] * 5
+    assert rests[0]["until"] == "2027-01-03T02:00:00Z", "it asks again after six hours"
+    assert all(row["status"] == "done" for row in collector.queue.rows()), "no number of refusals ends a turn"
+
+
+def taken_over(collector: Collector, clock: Clock, other: Queue) -> None:
+    """While the first turn was played, its lease ran out and another process took the job."""
+    renew, waiting = collector.queue.renew, [True]
+
+    def too_late(claim, lease):
+        if waiting:
+            waiting.pop()
+            clock.at += timedelta(seconds=lease + 1)
+            assert other.claim(MODEL, "another process", lease).job.id == claim.job.id
+        renew(claim, lease)
+
+    collector.queue.renew = too_late
+
+
+def test_who_was_too_slow_writes_no_result(start, tmp_path):
+    collector = start(families={"a": "da"})
+    taken_over(collector, start.clock, Queue(tmp_path / "q.sqlite3", start.clock.seconds))
+    begin = start.clock.at
+    assert collector.run() is None
+    discarded, first = (next(e for e in events(collector) if e["kind"] == kind) for kind in ("discarded", "finished"))
+    assert discarded["job"] == first["job"] == f"{MODEL}/a.r1.t1"
+    assert datetime.fromisoformat(first["at"]) - begin > timedelta(seconds=2 * LEASE), \
+        "the job is free again only when the other process has let its lease run out, too"
+    assert [node for _, node, _ in FakeEngine.seen] == ["t1", "t1", "t2"]
+
+
+def test_the_first_result_of_a_turn_counts(start):
+    collector = start(families={"a": "da"})
+    job, renew = f"{MODEL}/a.r1.t1", collector.queue.renew
+
+    def somebody_else_finishes(claim, lease):
+        if claim.job.id == job:
+            write_json(collector.record_path(job), {"state": "theirs"}, exclusive=True)
+        renew(claim, lease)
+
+    collector.queue.renew = somebody_else_finishes
+    begin = start.clock.at
+    assert collector.run() is None
+    assert start.clock.at - begin < timedelta(seconds=LEASE), "the next turn starts at once from the other result"
+    assert json.loads(collector.record_path(job).read_text()) == {"state": "theirs"}
+    assert FakeEngine.seen == [("a", "t1", None), ("a", "t2", "theirs")]
+    assert [e["job"] for e in events(collector) if e["kind"] == "discarded"] == [job]
+
+
+def test_a_long_turn_keeps_its_lease(start, tmp_path, capsys):
+    collector, clock = start(families={"a": "da"}), start.clock
+    other = Queue(tmp_path / "q.sqlite3", clock.seconds)
+    claim = collector.queue.claim(MODEL, "me", LEASE)
+    lost = Claim(Job(MODEL, "a", 1, "t2"), "me", None, None)  # Somebody else has it, which the worker will find out.
+    renew, broken = collector.queue.renew, [sqlite3.OperationalError("database is locked")]
+
+    def sometimes(held, lease):
+        if broken:
+            raise broken.pop()
+        renew(held, lease)
+
+    collector.queue.renew = sometimes
+    collector._active = {"me": claim, "me, too": lost}
+    end, wait = clock.at + timedelta(hours=2), collector.stop.wait
+    collector.stop.wait = lambda seconds: wait(seconds) or clock.at > end
+    Collector._keep_leases(collector)
+    assert other.claim(MODEL, "another process", LEASE) is None
+    said = capsys.readouterr().err
+    assert "database is locked" in said and "LeaseLost" not in said
+    clock.at += timedelta(seconds=LEASE + 1)
+    assert other.claim(MODEL, "another process", LEASE).job == claim.job
+
+
+def test_a_stop_is_heard_between_two_requests(start):
+    collector = start()
+    agent = collector.models[MODEL]
+    agent._agent.reply = lambda *args: "a reply"
+    assert agent.reply([], None, None, "key") == "a reply"
+    collector.stop.set()
+    with pytest.raises(Interrupted):
+        agent.reply([], None, None, "key")
 
 
 def test_trouble_with_the_log_ends_no_worker(start):
