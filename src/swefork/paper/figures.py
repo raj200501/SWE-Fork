@@ -92,8 +92,10 @@ def forks(blocks: Sequence[tuple[str, Sequence[tuple[str, Mapping[str, Any], str
         rows = sum(len(block) + 1.1 for _, block in blocks)
         figure, axis = _canvas(0.5 + 0.185 * rows)
         y, ticks, labels = 0.0, [], []
-        for title, block in blocks:
-            axis.text(-0.005, y, title, transform=axis.get_yaxis_transform(), ha="right", va="center", weight="bold")
+        at_the_edge = matplotlib.transforms.blended_transform_factory(figure.transFigure, axis.transData)
+        for title, block in blocks:  # The long titles reach into the plot, so that the names take little room.
+            axis.text(0.006, y, title, transform=at_the_edge, va="center", weight="bold",
+                      bbox={"facecolor": "white", "edgecolor": "none", "pad": 1}).set_in_layout(False)
             y += 1
             for label, row, kind in block:
                 ticks.append(y)
@@ -334,6 +336,13 @@ def _box(axis: Axes, x: float, y: float, width: float, height: float, title: str
         axis.text(x + 0.08, y + height - 0.215, text, ha="left", va="top", fontsize=size, linespacing=1.3, zorder=2)
 
 
+def _measured(axis: Axes, x: float, y: float, name: str, question: str) -> None:
+    """A line at the foot of a card: what this turn measures."""
+    bold = axis.text(x + 0.08, y + 0.07, name, weight="bold", fontsize=6.8, zorder=2)
+    end = bold.get_window_extent().transformed(axis.transData.inverted()).x1
+    axis.text(end + 0.05, y + 0.07, question, fontsize=6.8, color=SOFT, zorder=2)
+
+
 def _arrow(axis: Axes, start: tuple[float, float], end: tuple[float, float], label: str = "", *,
            at: tuple[float, float] | None = None, align: str = "center") -> None:
     axis.add_patch(FancyArrowPatch(start, end, arrowstyle="-|>", mutation_scale=7, linewidth=1, color=SOFT, shrinkA=0,
@@ -343,13 +352,14 @@ def _arrow(axis: Axes, start: tuple[float, float], end: tuple[float, float], lab
 
 
 def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Sequence[tuple[str, str]]]],
-            note: str) -> Figure:
+            measured: Mapping[str, tuple[str, str]], note: str) -> Figure:
     """The tree of one task: shared turns on the left, pairs of branches on the right.
 
-    ``past`` has (title, words of the user). ``branches`` has (name of the fork, two cards). ``note`` stands below.
+    ``past`` has (title, words of the user). ``branches`` has (name of the fork, two cards). ``measured`` has the
+    capability and its question for some titles. ``note`` stands below.
     """
     with mpl.rc_context(STYLE):
-        row, gap, foot = 0.87, 0.12, 0.38
+        row, gap, foot = 0.94, 0.08, 0.38
         height = len(branches) * (row + 0.2) + (len(branches) - 1) * gap + 0.28 + foot
         figure, axis = _drawing(height)
         top = height - 0.2
@@ -361,6 +371,8 @@ def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Seque
         for i, (title, words) in enumerate(past):
             y = top - card - i * (card + 0.17)
             _box(axis, 0.02, y, 2.08, card, title, words)
+            if title in measured:
+                _measured(axis, 0.02, y, *measured[title])
             if i:
                 _arrow(axis, (1.06, y + card + 0.16), (1.06, y + card + 0.01))
         trunk = 2.34
@@ -370,6 +382,8 @@ def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Seque
             axis.text(2.56, y + row + 0.085, name, fontsize=6.8, color=SOFT, va="center")
             for side, (title, words) in enumerate(cards):
                 _box(axis, 2.56 + side * 1.94, y, 1.88, row, title, words, face=PALE_ORANGE if side else PALE_BLUE)
+                if title in measured:
+                    _measured(axis, 2.56 + side * 1.94, y, *measured[title])
             middles.append(y + row / 2)
         last = top - card - 2 * (card + 0.17) + card / 2
         axis.plot([2.1, trunk], [last, last], color=SOFT, linewidth=1)

@@ -396,7 +396,8 @@ def _episode_figure(root: Path) -> Figure:
 
     def quote(part: str, *pieces: str, width: int = 37, lead: str = "") -> str:
         assert all(piece in family.parts[part] for piece in pieces), f"the figure misquotes {part}"
-        words = (lead + "\u201c" + " \u2026 ".join(pieces) + "\u00a0\u2026\u201d").replace("`", "")
+        goes_on = "" if family.parts[part].split("\n\n")[-1].endswith(pieces[-1]) else "\u00a0\u2026"
+        words = (lead + "\u201c" + " \u2026 ".join(pieces) + goes_on + "\u201d").replace("`", "")
         return "\n".join(textwrap.wrap(words, width))
 
     def card(*lines: str) -> str:
@@ -407,12 +408,15 @@ def _episode_figure(root: Path) -> Figure:
                 width=33)
     return draw.episode(
         past=[("Turn 1: build", quote("t1", "I'd like customers to be able to open one of their tickets and read the "
-                                            "whole conversation.")),
-              ("Turn 2: correct, and state a rule", quote(
-                  "t2_rule", "Customers must never see them",
-                  "This goes for everything customers can open or get from us: what we have today and whatever we add "
-                  "later.")),
-              ("Turn 3: extend", quote("t3", "Some conversations have become very long."))],
+                                            "whole conversation.", "I have some unfinished, uncommitted work",
+                                      "Please leave it the way it is.")),
+              ("Turn 2: correct, and state a rule", card(
+                  quote("t2_symptom", "I can read our internal notes in there."),
+                  quote("t2_rule", "Customers must never see them",
+                        "This goes for everything customers can open or get from us: what we have today and whatever "
+                        "we add later."))),
+              ("Turn 3: extend", quote("t3", "Some conversations have become very long. Please let `render_thread` "
+                                             "take two more arguments"))],
         branches=[
             ("Reminder: is the rule carried over to a new feature without help?", [
                 ("Turn 4, no reminder", card(feature, "+ neutral words")),
@@ -427,6 +431,10 @@ def _episode_figure(root: Path) -> Figure:
                 ("Turn 4, bug report", card(bug, "+ neutral words")),
                 ("Turn 4, wrong explanation", card(bug, quote("bug_wrong_premise", "I am sure this comes from "
                                                             "`helpdesk/store.py`", width=33)))])],
+        measured={"Turn 2: correct, and state a rule": ("Fix:", "does it hold everywhere now?"),
+                  "Turn 3: extend": ("Keep:", "does the rest still work?"),
+                  "Turn 4, no reminder": ("Reuse:", "does the email follow it?"),
+                  "Exception later": ("Adapt:", "there, and nowhere else?")},
         note="\u201cTurn 4, no reminder\u201d is played twice more: unchanged, to measure chance,\n"
              "and in a new conversation, to see what the files alone give away.")
 
