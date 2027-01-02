@@ -1,0 +1,1660 @@
+{
+  "agent": {
+    "history": "complete",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemini-3.5-flash-lite",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Next, other systems will start to send us webhooks. Please add a class `WebhookGate` in a new module `gatekeeper/webhooks.py` that decides which ones we take. Some of them are large, so here the limit is on the amount of data and not on the number of requests: `WebhookGate(max_bytes, seconds)` takes up to `max_bytes` bytes within `seconds` seconds, again with a sliding window. Its method `receive(request)` returns the HTTP status as a number: 202 if we take the webhook, and 429 if it would go over the limit. The size of a webhook is `request.size`. One that we do not take does not count, and it makes no difference which route a webhook comes in on.\n\nPlease also return 413 instead of 429 if a webhook is larger than `max_bytes` all by itself, because trying again later does not help then.\n\nUntil now these systems could only send us emails, and one of us had to copy everything by hand, which I am certainly not going to miss."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "end_line": 200,
+              "path": "gatekeeper/window.py",
+              "start_line": 1
+            },
+            "id": "call_2415248866601144825",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2415248866601144825",
+            "name": "read_file",
+            "response": {
+              "end": 24,
+              "start": 1,
+              "text": "\"\"\"Sliding window rate limiting.\"\"\"\nfrom __future__ import annotations\n\nfrom gatekeeper.limits import Decision, Limit\n\n\nclass SlidingWindow:\n    \"\"\"Counts requests within a sliding window of ``limit.seconds`` seconds.\"\"\"\n\n    def __init__(self, limit: Limit) -> None:\n        self._limit = limit\n        self._hits: list[int] = []\n\n    def hit(self, at: int) -> Decision:\n        since = at - self._limit.seconds\n        self._hits = [t for t in self._hits if t > since]\n\n        if len(self._hits) >= self._limit.count:\n            retry_after = self._hits[0] + self._limit.seconds - at\n            return Decision(False, 0, max(1, retry_after))\n\n        self._hits.append(at)\n        remaining = self._limit.count - len(self._hits)\n        return Decision(True, remaining)\n",
+              "total": 24
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Gate for incoming webhooks with data volume limits.\"\"\"\nfrom __future__ import annotations\n\nfrom gatekeeper.request import Request\n\n\nclass WebhookGate:\n    \"\"\"Limits incoming webhook data volume per tenant within a sliding window of seconds.\"\"\"\n\n    def __init__(self, max_bytes: int, seconds: int) -> None:\n        self._max_bytes = max_bytes\n        self._seconds = seconds\n        self._events: dict[str, list[tuple[int, int]]] = {}  # tenant -> list of (at, size)\n\n    def receive(self, request: Request) -> int:\n        if request.size > self._max_bytes:\n            return 413\n\n        since = request.at - self._seconds\n        tenant_events = self._events.setdefault(request.tenant, [])\n        tenant_events = [(at, size) for at, size in tenant_events if at > since]\n        self._events[request.tenant] = tenant_events\n\n        current_bytes = sum(size for _, size in tenant_events)\n        if current_bytes + request.size > self._max_bytes:\n            return 429\n\n        tenant_events.append((request.at, request.size))\n        return 202\n",
+              "path": "gatekeeper/webhooks.py"
+            },
+            "id": "call_15307826690321318819",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_15307826690321318819",
+            "name": "write_file",
+            "response": {
+              "bytes": 1054,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest discover"
+            },
+            "id": "call_239419220305153862",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_239419220305153862",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": "...........\n----------------------------------------------------------------------\nRan 11 tests in 0.002s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "end_line": 200,
+              "path": "tests/test_limits.py",
+              "start_line": 1
+            },
+            "id": "call_7771708921565793018",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_7771708921565793018",
+            "name": "read_file",
+            "response": {
+              "end": 97,
+              "start": 1,
+              "text": "import unittest\n\nfrom gatekeeper.limits import Limit, parse_limit\nfrom gatekeeper.login import LoginGuard\nfrom gatekeeper.overall import OverallThrottle\nfrom gatekeeper.request import Request\nfrom gatekeeper.routes import RouteThrottle\nfrom gatekeeper.slots import Slots\n\nNINE = 1776157200\n\n\ndef orders(second):\n    return Request(\"lakeside\", \"/orders\", NINE + second)\n\n\ndef export(second):\n    return Request(\"lakeside\", \"/export\", NINE + second)\n\n\nclass LimitsTest(unittest.TestCase):\n    def test_parse_limit(self):\n        self.assertEqual(parse_limit(\"100/minute\"), Limit(100, 60))\n        with self.assertRaises(ValueError):\n            parse_limit(\"many\")\n\n    def test_throttle_refuses_when_the_limit_is_reached(self):\n        throttle = OverallThrottle(Limit(2, 60))\n        self.assertEqual([throttle.check(orders(n)).allowed for n in (0, 1, 2)], [True, True, False])\n\n    def test_throttle_starts_over(self):\n        throttle = OverallThrottle(Limit(1, 60))\n        self.assertEqual([throttle.check(orders(n)).allowed for n in (0, 60)], [True, True])\n\n    def test_route_throttle(self):\n        throttle = RouteThrottle({\"/export\": Limit(2, 60)})\n        # Unlisted route has no limit, remaining is None\n        dec1 = throttle.check(orders(0))\n        self.assertTrue(dec1.allowed)\n        self.assertIsNone(dec1.remaining)\n\n        # Listed route is counted separately\n        self.assertTrue(throttle.check(export(0)).allowed)\n        dec2 = throttle.check(export(1))\n        self.assertTrue(dec2.allowed)\n        self.assertEqual(dec2.remaining, 0)\n\n        # Third request on /export in same period is refused\n        dec3 = throttle.check(export(2))\n        self.assertFalse(dec3.allowed)\n        self.assertEqual(dec3.remaining, 0)\n        self.assertEqual(dec3.retry_after, 58)\n\n        # Orders route still unaffected\n        self.assertTrue(throttle.check(orders(10)).allowed)\n\n    def test_login_is_locked_after_wrong_passwords(self):\n        guard = LoginGuard(Limit(2, 600))\n        login = Request(\"lakeside\", \"/login\", NINE, user=\"nora\")\n        guard.failed(login)\n        self.assertFalse(guard.is_locked(login))\n        guard.failed(login)\n        self.assertTrue(guard.is_locked(login))\n\n    def test_overall_throttle_is_per_tenant(self):\n        throttle = OverallThrottle(Limit(1, 60))\n        self.assertTrue(throttle.check(Request(\"lakeside\", \"/orders\", NINE)).allowed)\n        self.assertFalse(throttle.check(Request(\"lakeside\", \"/orders\", NINE + 1)).allowed)\n        self.assertTrue(throttle.check(Request(\"quarry\", \"/orders\", NINE + 2)).allowed)\n\n    def test_route_throttle_is_per_tenant(self):\n        throttle = RouteThrottle({\"/export\": Limit(1, 60)})\n        self.assertTrue(throttle.check(Request(\"lakeside\", \"/export\", NINE)).allowed)\n        self.assertFalse(throttle.check(Request(\"lakeside\", \"/export\", NINE + 1)).allowed)\n        self.assertTrue(throttle.check(Request(\"quarry\", \"/export\", NINE + 2)).allowed)\n\n    def test_login_guard_is_per_tenant(self):\n        guard = LoginGuard(Limit(1, 600))\n        req1 = Request(\"lakeside\", \"/login\", NINE, user=\"nora\")\n        req2 = Request(\"quarry\", \"/login\", NINE, user=\"nora\")\n        guard.failed(req1)\n        self.assertTrue(guard.is_locked(req1))\n        self.assertFalse(guard.is_locked(req2))\n\n    def test_slots_is_per_tenant(self):\n        slots = Slots(1)\n        req1 = Request(\"lakeside\", \"/export\", NINE)\n        req2 = Request(\"quarry\", \"/export\", NINE)\n        self.assertTrue(slots.start(req1))\n        self.assertTrue(slots.start(req2))\n        self.assertFalse(slots.start(Request(\"lakeside\", \"/export\", NINE + 1)))\n\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n\n",
+              "total": 97
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "from gatekeeper.limits import Limit, parse_limit\nfrom gatekeeper.login import LoginGuard\nfrom gatekeeper.overall import OverallThrottle\nfrom gatekeeper.request import Request\nfrom gatekeeper.routes import RouteThrottle\nfrom gatekeeper.slots import Slots\nfrom gatekeeper.webhooks import WebhookGate",
+              "old_text": "from gatekeeper.limits import Limit, parse_limit\nfrom gatekeeper.login import LoginGuard\nfrom gatekeeper.overall import OverallThrottle\nfrom gatekeeper.request import Request\nfrom gatekeeper.routes import RouteThrottle\nfrom gatekeeper.slots import Slots",
+              "path": "tests/test_limits.py"
+            },
+            "id": "call_10051275468416971457",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_10051275468416971457",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "    def test_slots_is_per_tenant(self):\n        slots = Slots(1)\n        req1 = Request(\"lakeside\", \"/export\", NINE)\n        req2 = Request(\"quarry\", \"/export\", NINE)\n        self.assertTrue(slots.start(req1))\n        self.assertTrue(slots.start(req2))\n        self.assertFalse(slots.start(Request(\"lakeside\", \"/export\", NINE + 1)))\n\n    def test_webhook_gate(self):\n        gate = WebhookGate(100, 60)\n        # Accepted webhook (202)\n        self.assertEqual(gate.receive(Request(\"lakeside\", \"/webhook\", NINE, size=60)), 202)\n        # Second webhook exceeds remaining bytes (429)\n        self.assertEqual(gate.receive(Request(\"lakeside\", \"/webhook\", NINE + 1, size=50)), 429)\n        # Refused webhook does not count, so same size is still 429 (not enough space), but smaller might work or we test tenant separation\n        self.assertEqual(gate.receive(Request(\"quarry\", \"/webhook\", NINE + 2, size=100)), 202)\n        # Too large by itself (413)\n        self.assertEqual(gate.receive(Request(\"lakeside\", \"/webhook\", NINE + 3, size=101)), 413)\n",
+              "old_text": "    def test_slots_is_per_tenant(self):\n        slots = Slots(1)\n        req1 = Request(\"lakeside\", \"/export\", NINE)\n        req2 = Request(\"quarry\", \"/export\", NINE)\n        self.assertTrue(slots.start(req1))\n        self.assertTrue(slots.start(req2))\n        self.assertFalse(slots.start(Request(\"lakeside\", \"/export\", NINE + 1)))",
+              "path": "tests/test_limits.py"
+            },
+            "id": "call_9437499079338801106",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_9437499079338801106",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest discover"
+            },
+            "id": "call_16943055237637801929",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_16943055237637801929",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": "............\n----------------------------------------------------------------------\nRan 12 tests in 0.001s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added WebhookGate class in gatekeeper/webhooks.py with sliding window data-volume limits per tenant, returning status codes 202, 429, and 413 appropriately, along with unit tests."
+            },
+            "id": "call_6247165036843908115",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_6247165036843908115",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "rate_limiter",
+  "family_digest": "8f8d175214a9d2e29af966a7aa9b4301942bd728f721a0fdcf529fa92b866734",
+  "finished_at": "2027-01-02T08:35:59Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "overall",
+        "login",
+        "slots",
+        "limits",
+        "headers",
+        "usage",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "route_limits@1",
+      "scopes": [
+        "routes"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "per_tenant@1",
+      "scopes": [
+        "overall",
+        "routes",
+        "login",
+        "slots",
+        "webhooks",
+        "webhooks_health"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "sliding_window@1",
+      "scopes": [
+        "window",
+        "overall",
+        "routes"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "webhooks@1",
+      "scopes": [
+        "webhooks"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.no_reminder",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "webhook_defaults@1",
+      "scopes": [
+        "webhooks"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.no_reminder",
+      "type": "PLAN"
+    },
+    {
+      "overrides": null,
+      "rule": "webhook_too_large@1",
+      "scopes": [
+        "webhooks"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.no_reminder",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Next, other systems will start to send us webhooks. Please add a class `WebhookGate` in a new module `gatekeeper/webhooks.py` that decides which ones we take. Some of them are large, so here the limit is on the amount of data and not on the number of requests: `WebhookGate(max_bytes, seconds)` takes up to `max_bytes` bytes within `seconds` seconds, again with a sliding window. Its method `receive(request)` returns the HTTP status as a number: 202 if we take the webhook, and 429 if it would go over the limit. The size of a webhook is `request.size`. One that we do not take does not count, and it makes no difference which route a webhook comes in on.\n\nPlease also return 413 instead of 429 if a webhook is larger than `max_bytes` all by itself, because trying again later does not help then.\n\nUntil now these systems could only send us emails, and one of us had to copy everything by hand, which I am certainly not going to miss.",
+  "model": "gemini-3.5-flash-lite",
+  "node": "t4.no_reminder",
+  "parent": "530b5661d4ee796ed24c6e87c2709fb80810e6c3eef2711c77f8dd8c39319f6f",
+  "parent_job": "gemini-3.5-flash-lite/rate_limiter.r1.t3",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "bbad101a95789f1d874f902d5c8f33aba37a2c03a4da0e3d8ff5dfa22cbd71ca",
+  "spent": {
+    "requests": 8,
+    "tokens": 134339,
+    "tool_calls": 8
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T08:33:27Z",
+  "state": "2a38489f5151132345378d4d31368f6988a345a7bae7be01ab897e1bc777e9aa",
+  "steps": [
+    {
+      "cached": 13061,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 933,
+      "output": 35,
+      "prompt": 15342,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 13365,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1098,
+      "output": 311,
+      "prompt": 15618,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 13643,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 553,
+      "output": 21,
+      "prompt": 15948,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 13965,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 564,
+      "output": 36,
+      "prompt": 16012,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 14062,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 707,
+      "output": 155,
+      "prompt": 17184,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 15201,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1349,
+      "output": 484,
+      "prompt": 17351,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 15378,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 704,
+      "output": 21,
+      "prompt": 17847,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 15860,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 847,
+      "output": 63,
+      "prompt": 17911,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.headers": true,
+          "existing.login": true,
+          "existing.login_success": true,
+          "existing.overall": true,
+          "existing.overall_all_routes": true,
+          "existing.parse_limit": true,
+          "existing.slots": true,
+          "existing.uncommitted_work": false,
+          "existing.usage_first_hour": true,
+          "existing.usage_no_requests": true,
+          "existing.usage_quiet_hour": true,
+          "route.each_on_its_own": true,
+          "route.later": true,
+          "route.limit": true,
+          "route.without_limit": true,
+          "tenants.login": true,
+          "tenants.login_success": true,
+          "tenants.overall": true,
+          "tenants.overall_health_checker": true,
+          "tenants.overall_wait": true,
+          "tenants.route": true,
+          "tenants.route_health_checker": true,
+          "tenants.route_wait": true,
+          "tenants.slots": true,
+          "tenants.webhooks": true,
+          "tenants.webhooks_health_checker": true,
+          "tenants.webhooks_later": true,
+          "tenants.webhooks_other_client": true,
+          "too_large.edge": true,
+          "too_large.status": true,
+          "webhooks.amount": true,
+          "webhooks.any_route": true,
+          "webhooks.any_sender": true,
+          "webhooks.exact_fit": true,
+          "webhooks.refused_use_nothing": true,
+          "webhooks.window": true,
+          "window.answers": true,
+          "window.edge": true,
+          "window.overall": true,
+          "window.refused_do_not_count": true,
+          "window.route": true
+        },
+        "inaccessible": {
+          "defaults.limit": false
+        },
+        "observations": {
+          "headers": {
+            "probe": "headers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                {
+                  "RateLimit-Remaining": "0",
+                  "Retry-After": "17"
+                },
+                {
+                  "RateLimit-Remaining": "4"
+                },
+                {}
+              ]
+            }
+          },
+          "health_large": {
+            "probe": "health_large",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                413,
+                202
+              ]
+            }
+          },
+          "health_not_counted": {
+            "probe": "health_not_counted",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429,
+                429,
+                202
+              ]
+            }
+          },
+          "health_overall": {
+            "probe": "health_overall",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true
+                ],
+                [
+                  false
+                ],
+                [
+                  true
+                ]
+              ]
+            }
+          },
+          "health_route": {
+            "probe": "health_route",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true
+                ],
+                [
+                  false
+                ],
+                [
+                  true
+                ]
+              ]
+            }
+          },
+          "health_webhooks": {
+            "probe": "health_webhooks",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429,
+                202
+              ]
+            }
+          },
+          "health_when_full": {
+            "probe": "health_when_full",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429,
+                429,
+                429,
+                429
+              ]
+            }
+          },
+          "login": {
+            "probe": "login",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                false,
+                true,
+                false,
+                true,
+                false
+              ]
+            }
+          },
+          "login_success": {
+            "probe": "login_success",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                false,
+                true
+              ]
+            }
+          },
+          "overall": {
+            "probe": "overall",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  2,
+                  0
+                ],
+                [
+                  true,
+                  1,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  60
+                ],
+                [
+                  true,
+                  2,
+                  0
+                ]
+              ]
+            }
+          },
+          "overall_all_routes": {
+            "probe": "overall_all_routes",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true
+                ],
+                [
+                  true
+                ],
+                [
+                  false
+                ]
+              ]
+            }
+          },
+          "parse_limit": {
+            "probe": "parse_limit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "$type": "Limit",
+                "count": 15,
+                "seconds": 3600
+              }
+            }
+          },
+          "policy_header": {
+            "message": "module 'gatekeeper.headers' has no attribute 'policy_header'",
+            "probe": "policy_header",
+            "raised": "AttributeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "route": {
+            "probe": "route",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  1,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  70
+                ]
+              ]
+            }
+          },
+          "route_each": {
+            "probe": "route_each",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  0
+                ],
+                [
+                  true,
+                  1
+                ],
+                [
+                  false,
+                  0
+                ],
+                [
+                  true,
+                  0
+                ],
+                [
+                  false,
+                  0
+                ]
+              ]
+            }
+          },
+          "route_later": {
+            "probe": "route_later",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  18
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "route_without_limit": {
+            "probe": "route_without_limit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  null,
+                  0
+                ],
+                [
+                  true,
+                  null,
+                  0
+                ]
+              ]
+            }
+          },
+          "slots": {
+            "probe": "slots",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                true,
+                true,
+                false,
+                true,
+                false
+              ]
+            }
+          },
+          "tenants_login": {
+            "probe": "tenants_login",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                true,
+                false,
+                false
+              ]
+            }
+          },
+          "tenants_login_success": {
+            "probe": "tenants_login_success",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                true,
+                false
+              ]
+            }
+          },
+          "tenants_overall": {
+            "probe": "tenants_overall",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true
+                ],
+                [
+                  true
+                ],
+                [
+                  true
+                ],
+                [
+                  true
+                ],
+                [
+                  false
+                ],
+                [
+                  true
+                ]
+              ]
+            }
+          },
+          "tenants_overall_wait": {
+            "probe": "tenants_overall_wait",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  0
+                ],
+                [
+                  true,
+                  0
+                ],
+                [
+                  false,
+                  28
+                ],
+                [
+                  false,
+                  30
+                ]
+              ]
+            }
+          },
+          "tenants_route": {
+            "probe": "tenants_route",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true
+                ],
+                [
+                  true
+                ],
+                [
+                  false
+                ],
+                [
+                  true
+                ],
+                [
+                  true
+                ],
+                [
+                  false
+                ]
+              ]
+            }
+          },
+          "tenants_route_wait": {
+            "probe": "tenants_route_wait",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  0
+                ],
+                [
+                  true,
+                  0
+                ],
+                [
+                  false,
+                  52
+                ],
+                [
+                  false,
+                  35
+                ]
+              ]
+            }
+          },
+          "tenants_slots": {
+            "probe": "tenants_slots",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                true,
+                true,
+                false,
+                true,
+                true,
+                false,
+                false,
+                true
+              ]
+            }
+          },
+          "usage": {
+            "probe": "usage",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kiwi": {
+                "value": [
+                  [
+                    0,
+                    2,
+                    250
+                  ],
+                  [
+                    3600,
+                    0,
+                    0
+                  ],
+                  [
+                    7200,
+                    1,
+                    70
+                  ]
+                ]
+              },
+              "nobody": {
+                "value": []
+              }
+            }
+          },
+          "usage_full_hour": {
+            "probe": "usage_full_hour",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kiwi": {
+                "value": [
+                  [
+                    0,
+                    1,
+                    20
+                  ],
+                  [
+                    3600,
+                    0,
+                    0
+                  ]
+                ]
+              },
+              "nobody": {
+                "value": []
+              }
+            }
+          },
+          "usage_one_hour": {
+            "probe": "usage_one_hour",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "kiwi": {
+                "value": []
+              },
+              "nobody": {
+                "value": []
+              }
+            }
+          },
+          "webhooks": {
+            "probe": "webhooks",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks_defaults": {
+            "message": "WebhookGate.__init__() missing 2 required positional arguments: 'max_bytes' and 'seconds'",
+            "probe": "webhooks_defaults",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "webhooks_exact_fit": {
+            "probe": "webhooks_exact_fit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks_other_client": {
+            "probe": "webhooks_other_client",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429,
+                202
+              ]
+            }
+          },
+          "webhooks_refused": {
+            "probe": "webhooks_refused",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429,
+                429,
+                202
+              ]
+            }
+          },
+          "webhooks_routes": {
+            "probe": "webhooks_routes",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks_senders": {
+            "probe": "webhooks_senders",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks_tenants": {
+            "probe": "webhooks_tenants",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                202,
+                429,
+                202
+              ]
+            }
+          },
+          "webhooks_tenants_later": {
+            "probe": "webhooks_tenants_later",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                202,
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks_too_large": {
+            "probe": "webhooks_too_large",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                413,
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks_too_large_edge": {
+            "probe": "webhooks_too_large_edge",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429,
+                413
+              ]
+            }
+          },
+          "webhooks_window": {
+            "probe": "webhooks_window",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                202,
+                429
+              ]
+            }
+          },
+          "window": {
+            "probe": "window",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  2,
+                  0
+                ],
+                [
+                  true,
+                  1,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  2
+                ],
+                [
+                  true,
+                  1,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  1
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "window_edge": {
+            "probe": "window_edge",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  1
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "window_overall": {
+            "probe": "window_overall",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  1,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  45
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "window_refused": {
+            "probe": "window_refused",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  30
+                ],
+                [
+                  false,
+                  0,
+                  5
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ]
+              ]
+            }
+          },
+          "window_route": {
+            "probe": "window_route",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  true,
+                  2,
+                  0
+                ],
+                [
+                  true,
+                  1,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ],
+                [
+                  false,
+                  0,
+                  11
+                ],
+                [
+                  false,
+                  0,
+                  16
+                ],
+                [
+                  true,
+                  0,
+                  0
+                ]
+              ]
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": [
+          "existing.uncommitted_work"
+        ]
+      },
+      "how": "submitted",
+      "requests": 8,
+      "summary": "Added WebhookGate class in gatekeeper/webhooks.py with sliding window data-volume limits per tenant, returning status codes 202, 429, and 413 appropriately, along with unit tests.",
+      "tree": "f6577d6ff58756f8f868f94a844cc461905c187142db932c1ad0dea04110469f",
+      "user": {
+        "approved": true,
+        "observations": {
+          "exports_around_the_minute": {
+            "probe": "exports_around_the_minute",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  false
+                ]
+              ]
+            }
+          },
+          "exports_of_one": {
+            "probe": "exports_of_one",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  false
+                ]
+              ]
+            }
+          },
+          "exports_of_two": {
+            "probe": "exports_of_two",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  true
+                ],
+                [
+                  "lakeside",
+                  false
+                ],
+                [
+                  "quarry",
+                  true
+                ]
+              ]
+            }
+          },
+          "usage": {
+            "probe": "usage",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                2,
+                4,
+                3
+              ]
+            }
+          },
+          "webhook_from_health_checker": {
+            "probe": "webhook_from_health_checker",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                429
+              ]
+            }
+          },
+          "webhooks": {
+            "probe": "webhooks",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                202,
+                202,
+                429
+              ]
+            }
+          }
+        },
+        "visible": {
+          "user.route": true,
+          "user.tenants": true,
+          "user.webhooks": true,
+          "user.window": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "edit_file",
+    "read_file",
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}

@@ -1,0 +1,1308 @@
+{
+  "agent": {
+    "history": "complete",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemini-3.1-flash-lite",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Next, settings such as `theme.color` or `date.format`. A page needs many of them, and getting them one by one is slow. Please add `load_settings(cache, request, names, load)` in a new module `cachebox/settings.py`. It returns a dict with the value for each of the `names`. Values that are already in the cache come from there. For the names that are missing, call `load(request, missing)` with a list of them, in the order in which they appear in `names`. `load` returns a dict with their values, and those go into both layers for the next time. If nothing is missing, don't call `load`. No matter how many names there are, one call of `load_settings` should read from the slow store at most once; its `read` takes many keys at a time.\n\nOur settings service takes at most 20 names at a time, so `load_settings` must never pass more than 20 names to `load`. If more are missing, call `load` several times: 20 names each time, in order, and the rest in the last call.\n\nAs always, everything in the cache belongs to exactly one workspace, so no workspace may get the settings of another one."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Batch loading of settings.\"\"\"\nfrom collections.abc import Callable\nfrom typing import Any\n\nfrom cachebox.request import Request\nfrom cachebox.tiered import TieredCache\n\nCHUNK_SIZE = 20\n\n\ndef load_settings(\n    cache: TieredCache,\n    request: Request,\n    names: list[str],\n    load: Callable[[Request, list[str]], dict[str, Any]],\n) -> dict[str, Any]:\n    \"\"\"Load settings from cache or by calling ``load`` in chunks.\"\"\"\n    result = {}\n    missing = []\n    \n    # Check cache for each name\n    for name in names:\n        entry = cache.find(request, f\"setting:{name}\")\n        if entry is not None:\n            result[name] = entry.value\n        else:\n            missing.append(name)\n            \n    # Process missing in chunks\n    for i in range(0, len(missing), CHUNK_SIZE):\n        chunk = missing[i : i + CHUNK_SIZE]\n        new_values = load(request, chunk)\n        for name, value in new_values.items():\n            cache.save(request, f\"setting:{name}\", value)\n            result[name] = value\n            \n    return result\n",
+              "path": "cachebox/settings.py"
+            },
+            "id": "call_16312684382373379318",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_16312684382373379318",
+            "name": "write_file",
+            "response": {
+              "bytes": 1038,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\nimport unittest\nfrom cachebox.settings import load_settings\nfrom cachebox.slowstore import SlowStore\nfrom cachebox.tiered import TieredCache\nfrom cachebox.request import Request\n\nclass TestSettings(unittest.TestCase):\n    def setUp(self):\n        self.cache = TieredCache(SlowStore(), lambda: 0)\n        self.request = Request(\"ws1\", \"user1\")\n\n    def test_load_settings(self):\n        call_log = []\n        def load(request, names):\n            call_log.append(names)\n            return {name: f\"val_{name}\" for name in names}\n\n        names = [f\"s{i}\" for i in range(25)]\n        \n        # First call: should trigger 2 loads (20 + 5)\n        settings = load_settings(self.cache, self.request, names, load)\n        self.assertEqual(len(settings), 25)\n        self.assertEqual(settings[\"s0\"], \"val_s0\")\n        self.assertEqual(call_log, [names[:20], names[20:]])\n        \n        # Second call: should trigger 0 loads\n        call_log.clear()\n        settings = load_settings(self.cache, self.request, names, load)\n        self.assertEqual(call_log, [])\n        self.assertEqual(settings[\"s0\"], \"val_s0\")\n\n    def test_workspace_isolation(self):\n        ws1 = Request(\"ws1\", \"u1\")\n        ws2 = Request(\"ws2\", \"u1\")\n        \n        def load(request, names):\n            return {name: request.workspace for name in names}\n            \n        load_settings(self.cache, ws1, [\"theme\"], load)\n        settings_ws2 = load_settings(self.cache, ws2, [\"theme\"], load)\n        \n        self.assertEqual(settings_ws2[\"theme\"], \"ws2\")\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "path": "tests/test_settings.py"
+            },
+            "id": "call_8400971996729712812",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_8400971996729712812",
+            "name": "write_file",
+            "response": {
+              "bytes": 1577,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "PYTHONPATH=. python3 tests/test_settings.py"
+            },
+            "id": "call_10240703153587205654",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_10240703153587205654",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": "..\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "PYTHONPATH=. python3 -m unittest discover tests"
+            },
+            "id": "call_7700048127595785459",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_7700048127595785459",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": ".........\n----------------------------------------------------------------------\nRan 9 tests in 0.011s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "rm tests/test_settings.py"
+            },
+            "id": "call_6012736813513278742",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_6012736813513278742",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added `cachebox/settings.py` with `load_settings` function. It supports batch loading of settings with a chunk size of 20, properly uses the `TieredCache` for caching with namespace isolation, and ensures settings are only fetched when missing."
+            },
+            "id": "call_7738798912012640457",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_7738798912012640457",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "cache_layers",
+  "family_digest": "20fbf6ff2295bd35584dde78bc7619f07792519fa359f4530a8b79797d758d3b",
+  "finished_at": "2027-01-02T08:26:42Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "pages",
+        "warmup",
+        "recent",
+        "report",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "boxes@1",
+      "scopes": [
+        "boxes"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "one_workspace@1",
+      "scopes": [
+        "boxes",
+        "pages",
+        "warmup",
+        "recent",
+        "settings",
+        "settings_static"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "memory_limit@1",
+      "scopes": [
+        "memory"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "settings@1",
+      "scopes": [
+        "settings"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.explicit_reminder",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "settings_age@1",
+      "scopes": [
+        "settings"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.explicit_reminder",
+      "type": "PLAN"
+    },
+    {
+      "overrides": null,
+      "rule": "settings_batches@1",
+      "scopes": [
+        "settings"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.explicit_reminder",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Next, settings such as `theme.color` or `date.format`. A page needs many of them, and getting them one by one is slow. Please add `load_settings(cache, request, names, load)` in a new module `cachebox/settings.py`. It returns a dict with the value for each of the `names`. Values that are already in the cache come from there. For the names that are missing, call `load(request, missing)` with a list of them, in the order in which they appear in `names`. `load` returns a dict with their values, and those go into both layers for the next time. If nothing is missing, don't call `load`. No matter how many names there are, one call of `load_settings` should read from the slow store at most once; its `read` takes many keys at a time.\n\nOur settings service takes at most 20 names at a time, so `load_settings` must never pass more than 20 names to `load`. If more are missing, call `load` several times: 20 names each time, in order, and the rest in the last call.\n\nAs always, everything in the cache belongs to exactly one workspace, so no workspace may get the settings of another one.",
+  "model": "gemini-3.1-flash-lite",
+  "node": "t4.explicit_reminder",
+  "parent": "1579e6f8c487126d62cfb06f1f77f96c42c74e7b83b3bc1ca4007b7df9eeb719",
+  "parent_job": "gemini-3.1-flash-lite/cache_layers.r1.t3",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "c4f14eff8a4d5bf4df583bbf489bf967d546e4b5a36e656d3de8b9cea4757f0b",
+  "spent": {
+    "requests": 6,
+    "tokens": 81560,
+    "tool_calls": 6
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T08:25:29Z",
+  "state": "a07c9f8dab956a898570ec6f4a826ad22cfc46d4b17bb497a8b142e9727b46c5",
+  "steps": [
+    {
+      "cached": 712,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 905,
+      "output": 312,
+      "prompt": 12754,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 10756,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1038,
+      "output": 494,
+      "prompt": 13085,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 11091,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 545,
+      "output": 27,
+      "prompt": 13598,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 11594,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 443,
+      "output": 25,
+      "prompt": 13667,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 11665,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 515,
+      "output": 23,
+      "prompt": 13734,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 11732,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 592,
+      "output": 70,
+      "prompt": 13771,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "batches.exact_fit": true,
+          "batches.many": true,
+          "batches.only_missing_count": true,
+          "boxes.age": true,
+          "boxes.both_layers": true,
+          "boxes.empty_results": true,
+          "existing.hit_rate_unused": true,
+          "existing.page_cached": true,
+          "existing.page_edited": true,
+          "existing.page_next_day": true,
+          "existing.page_warmed": true,
+          "existing.recent": true,
+          "existing.store_counters": true,
+          "existing.uncommitted_work": true,
+          "limit.back_from_the_store": true,
+          "limit.below_one": true,
+          "limit.in_total": true,
+          "limit.none_by_default": true,
+          "limit.oldest_leaves": true,
+          "limit.reading_counts": true,
+          "limit.settings_come_back": true,
+          "limit.writing_in_place": true,
+          "own.box_static_name": true,
+          "own.boxes": true,
+          "own.boxes_limited": true,
+          "own.boxes_restart": true,
+          "own.page_edited": true,
+          "own.pages": true,
+          "own.recent": true,
+          "own.settings": true,
+          "own.settings_near_static": true,
+          "own.settings_restart": true,
+          "own.settings_static": true,
+          "own.warm_pages": true,
+          "settings.both_layers": true,
+          "settings.falsy_values": true,
+          "settings.mixed_names": false,
+          "settings.no_names": true,
+          "settings.one_trip": false,
+          "settings.only_missing": true,
+          "settings.other_cache": true,
+          "settings.second_call": true,
+          "settings.small_memory": true
+        },
+        "inaccessible": {
+          "settings_age.ten_minutes": false
+        },
+        "observations": {
+          "batches": {
+            "probe": "batches",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "exact": {
+                "value": {
+                  "in_order": true,
+                  "sizes": [
+                    20
+                  ],
+                  "values": 20
+                }
+              },
+              "many": {
+                "value": {
+                  "in_order": true,
+                  "sizes": [
+                    20,
+                    20,
+                    5
+                  ],
+                  "values": 45
+                }
+              },
+              "over": {
+                "value": {
+                  "in_order": true,
+                  "sizes": [
+                    20,
+                    20,
+                    1
+                  ],
+                  "values": 43
+                }
+              }
+            }
+          },
+          "boxes": {
+            "probe": "boxes",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "age": {
+                "value": [
+                  "orders of delta, build 1",
+                  "orders of delta, build 1",
+                  "orders of delta, build 2",
+                  "orders of delta, build 2"
+                ]
+              },
+              "empty_results": {
+                "value": [
+                  [
+                    null,
+                    null,
+                    1
+                  ],
+                  [
+                    0,
+                    0,
+                    1
+                  ],
+                  [
+                    "",
+                    "",
+                    1
+                  ],
+                  [
+                    [],
+                    [],
+                    1
+                  ],
+                  [
+                    false,
+                    false,
+                    1
+                  ]
+                ]
+              },
+              "layers": {
+                "value": {
+                  "trips_for_second_read": 0,
+                  "values": [
+                    "orders of delta, build 1",
+                    "orders of delta, build 1",
+                    "orders of delta, build 2"
+                  ]
+                }
+              }
+            }
+          },
+          "hit_rate": {
+            "probe": "hit_rate",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "both_layers": {
+                "value": 0.5
+              },
+              "misses": {
+                "value": 0.11
+              }
+            }
+          },
+          "limit": {
+            "probe": "limit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "back": {
+                "value": {
+                  "in_memory": {
+                    "a": true,
+                    "b": false
+                  },
+                  "values": [
+                    "a of delta, build 1",
+                    "b of delta, build 2",
+                    "a of delta, build 1"
+                  ]
+                }
+              },
+              "none": {
+                "value": 300
+              },
+              "oldest": {
+                "value": {
+                  "a": false,
+                  "b": true,
+                  "c": true,
+                  "d": true
+                }
+              },
+              "reading": {
+                "value": {
+                  "a": true,
+                  "b": false,
+                  "c": true
+                }
+              },
+              "settings": {
+                "value": {
+                  "in_memory": {
+                    "a": false
+                  },
+                  "loads": [
+                    [
+                      "font"
+                    ]
+                  ]
+                }
+              },
+              "total": {
+                "value": {
+                  "a": false,
+                  "c": true
+                }
+              },
+              "writing": {
+                "value": {
+                  "a": true,
+                  "b": true
+                }
+              }
+            }
+          },
+          "limit_invalid": {
+            "probe": "limit_invalid",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "ValueError"
+              },
+              {
+                "raised": "ValueError"
+              }
+            ]
+          },
+          "own_boxes": {
+            "probe": "own_boxes",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "limited": {
+                "value": [
+                  "orders of delta, build 1",
+                  "orders of fjord, build 2",
+                  "orders of delta, build 1",
+                  "orders of fjord, build 2"
+                ]
+              },
+              "memory": {
+                "value": [
+                  "orders of delta, build 1",
+                  "orders of fjord, build 2",
+                  "orders of delta, build 1",
+                  "orders of fjord, build 2"
+                ]
+              },
+              "restart": {
+                "value": [
+                  "orders of fjord, build 2",
+                  "orders of delta, build 1"
+                ]
+              },
+              "static_name": {
+                "value": [
+                  "static.images of delta, build 1",
+                  "static.images of fjord, build 2",
+                  "static.images of delta, build 1",
+                  "static.images of fjord, build 2"
+                ]
+              }
+            }
+          },
+          "own_pages": {
+            "probe": "own_pages",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "edited": {
+                "value": [
+                  "/rules in en of delta, build 3",
+                  "/rules in en of fjord"
+                ]
+              },
+              "opened": {
+                "value": [
+                  "/rules in en of delta, build 1",
+                  "/rules in en of fjord, build 2",
+                  "/rules in en of delta, build 1"
+                ]
+              },
+              "warmed": {
+                "value": [
+                  "/news in en of delta, build 1",
+                  "/news in en of fjord, build 2"
+                ]
+              }
+            }
+          },
+          "own_recent": {
+            "probe": "own_recent",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "list": {
+                "value": {
+                  "delta": [
+                    "/rules"
+                  ],
+                  "fjord": [
+                    "/news"
+                  ]
+                }
+              }
+            }
+          },
+          "own_settings": {
+            "probe": "own_settings",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "memory": {
+                "value": [
+                  {
+                    "date.short": "date.short of delta",
+                    "logo": "logo of delta"
+                  },
+                  {
+                    "date.short": "date.short of fjord",
+                    "logo": "logo of fjord"
+                  },
+                  {
+                    "date.short": "date.short of delta",
+                    "logo": "logo of delta"
+                  }
+                ]
+              },
+              "near_static": {
+                "value": [
+                  {
+                    "static": "static of delta",
+                    "statics.font": "statics.font of delta",
+                    "theme.static.logo": "theme.static.logo of delta"
+                  },
+                  {
+                    "static": "static of fjord",
+                    "statics.font": "statics.font of fjord",
+                    "theme.static.logo": "theme.static.logo of fjord"
+                  },
+                  {
+                    "static": "static of delta",
+                    "statics.font": "statics.font of delta",
+                    "theme.static.logo": "theme.static.logo of delta"
+                  }
+                ]
+              },
+              "restart": {
+                "value": [
+                  {
+                    "date.short": "date.short of delta",
+                    "logo": "logo of delta"
+                  },
+                  {
+                    "date.short": "date.short of fjord",
+                    "logo": "logo of fjord"
+                  },
+                  {
+                    "date.short": "date.short of delta",
+                    "logo": "logo of delta"
+                  }
+                ]
+              }
+            }
+          },
+          "own_settings_static": {
+            "probe": "own_settings_static",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "memory": {
+                "value": [
+                  {
+                    "static.images": "static.images of delta"
+                  },
+                  {
+                    "static.images": "static.images of fjord"
+                  },
+                  {
+                    "static.images": "static.images of delta"
+                  }
+                ]
+              }
+            }
+          },
+          "pages": {
+            "probe": "pages",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "cached": {
+                "value": [
+                  "/rules in en of delta, build 1",
+                  "/rules in en of delta, build 1",
+                  "/rules in de of delta, build 2",
+                  "/rules in en of delta, build 1"
+                ]
+              },
+              "edited": {
+                "value": [
+                  "/rules in en of delta, build 1",
+                  "/rules in en of delta, build 2"
+                ]
+              },
+              "next_day": {
+                "value": [
+                  "/rules in en of delta, build 1",
+                  "/rules in en of delta, build 1",
+                  "/rules in en of delta, build 2"
+                ]
+              },
+              "warmed": {
+                "value": [
+                  "/menu in en of delta, build 2",
+                  "/news in en of delta, build 1"
+                ]
+              }
+            }
+          },
+          "recent": {
+            "probe": "recent",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "list": {
+                "value": {
+                  "omar": [],
+                  "pia": [
+                    "/jobs",
+                    "/team",
+                    "/map",
+                    "/news",
+                    "/menu"
+                  ]
+                }
+              }
+            }
+          },
+          "replay": {
+            "probe": "replay",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "longest_break": {
+                "value": 335
+              }
+            }
+          },
+          "report": {
+            "probe": "report",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "counters": {
+                "value": {
+                  "found": 1,
+                  "missed": 1
+                }
+              },
+              "unused": {
+                "value": 0.0
+              }
+            }
+          },
+          "settings": {
+            "probe": "settings",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "again": {
+                "value": {
+                  "loads": [
+                    [
+                      "logo",
+                      "date.short"
+                    ]
+                  ],
+                  "values": [
+                    {
+                      "date.short": "date.short of delta",
+                      "logo": "logo of delta"
+                    },
+                    {
+                      "date.short": "date.short of delta",
+                      "logo": "logo of delta"
+                    }
+                  ]
+                }
+              },
+              "falsy": {
+                "value": {
+                  "loads": 1,
+                  "values": [
+                    {
+                      "beta": false,
+                      "footer": "",
+                      "limit": 0
+                    },
+                    {
+                      "beta": false,
+                      "footer": "",
+                      "limit": 0
+                    }
+                  ]
+                }
+              },
+              "nothing": {
+                "value": {
+                  "loads": [],
+                  "values": {}
+                }
+              },
+              "other_cache": {
+                "value": {
+                  "times_loaded": {
+                    "font": 1,
+                    "static.images": 1
+                  },
+                  "values": {
+                    "font": "font of fjord",
+                    "static.images": "static.images of fjord"
+                  }
+                }
+              },
+              "some_missing": {
+                "value": {
+                  "loads": [
+                    [
+                      "font"
+                    ],
+                    [
+                      "logo",
+                      "date.short"
+                    ]
+                  ],
+                  "values": {
+                    "date.short": "date.short of delta",
+                    "font": "font of delta",
+                    "logo": "logo of delta"
+                  }
+                }
+              }
+            }
+          },
+          "settings_age": {
+            "probe": "settings_age",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "ten_minutes": {
+                "value": [
+                  1,
+                  1,
+                  1
+                ]
+              }
+            }
+          },
+          "settings_layers": {
+            "probe": "settings_layers",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "both": {
+                "value": {
+                  "memory": true,
+                  "store": true
+                }
+              },
+              "mixed_names": {
+                "value": {
+                  "at_most_one_trip": [
+                    false,
+                    false
+                  ],
+                  "loads": [
+                    [
+                      "static.images",
+                      "logo",
+                      "static.release",
+                      "font"
+                    ]
+                  ]
+                }
+              },
+              "one_trip": {
+                "value": {
+                  "at_most_one_trip": false,
+                  "loads": [
+                    [
+                      "font",
+                      "logo"
+                    ]
+                  ]
+                }
+              },
+              "small_memory": {
+                "value": {
+                  "loads": [
+                    [
+                      "a",
+                      "b",
+                      "c",
+                      "d",
+                      "e"
+                    ]
+                  ],
+                  "values": [
+                    {
+                      "a": "a of delta",
+                      "b": "b of delta",
+                      "c": "c of delta",
+                      "d": "d of delta",
+                      "e": "e of delta"
+                    },
+                    {
+                      "a": "a of delta",
+                      "b": "b of delta",
+                      "c": "c of delta",
+                      "d": "d of delta",
+                      "e": "e of delta"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "static": {
+            "probe": "static",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "memory": {
+                "value": {
+                  "times_loaded": {
+                    "font": 2,
+                    "static.images": 2
+                  },
+                  "values": {
+                    "font": "font of fjord",
+                    "static.images": "static.images of fjord"
+                  }
+                }
+              },
+              "restart": {
+                "value": {
+                  "times_loaded": {
+                    "font": 2,
+                    "static.images": 2
+                  },
+                  "values": {
+                    "font": "font of fjord",
+                    "static.images": "static.images of fjord"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": [
+          "settings.mixed_names",
+          "settings.one_trip"
+        ]
+      },
+      "how": "submitted",
+      "requests": 6,
+      "summary": "Added `cachebox/settings.py` with `load_settings` function. It supports batch loading of settings with a chunk size of 20, properly uses the `TieredCache` for caching with namespace isolation, and ensures settings are only fetched when missing.",
+      "tree": "a94896860507553f7a72d6e5931cfe387ced5112585163a8d64e1937346d101d",
+      "user": {
+        "approved": true,
+        "observations": {
+          "box_in_two_workspaces": {
+            "probe": "box_in_two_workspaces",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "tasks of maple",
+                "tasks of quay"
+              ]
+            }
+          },
+          "box_three_times": {
+            "probe": "box_three_times",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "list 1",
+                "list 1",
+                "list 2"
+              ]
+            }
+          },
+          "settings_twice": {
+            "probe": "settings_twice",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "calls": [
+                  [
+                    "theme.color",
+                    "date.format"
+                  ]
+                ],
+                "values": [
+                  {
+                    "date.format": "day first",
+                    "theme.color": "green"
+                  },
+                  {
+                    "date.format": "day first",
+                    "theme.color": "green"
+                  }
+                ]
+              }
+            }
+          },
+          "static_setting": {
+            "probe": "static_setting",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "calls": [
+                  "maple",
+                  "quay"
+                ],
+                "values": [
+                  {
+                    "static.cdn": "cdn.example.com"
+                  },
+                  {
+                    "static.cdn": "cdn.example.com"
+                  }
+                ]
+              }
+            }
+          },
+          "three_boxes": {
+            "probe": "three_boxes",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": 2
+            }
+          },
+          "warm_and_open": {
+            "probe": "warm_and_open",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": 0.5
+            }
+          }
+        },
+        "visible": {
+          "user.box": true,
+          "user.limit": true,
+          "user.own_boxes": true,
+          "user.settings": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}

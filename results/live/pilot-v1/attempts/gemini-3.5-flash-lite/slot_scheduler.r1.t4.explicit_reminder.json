@@ -1,0 +1,1556 @@
+{
+  "agent": {
+    "history": "complete",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemini-3.5-flash-lite",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Our teachers would like to be reminded of what is coming up. They should get an email at 18:00 on the day before a booking, and also on the day before a day off, so that they can set their out-of-office message. I mean the evening before in the place where the teacher lives, not here in our office. Please add `due_reminders(schedule, start, end)` in a new module `slots/reminders.py`. Our mail program calls it once an hour, with the beginning and the end of that hour, and gets a list of pairs `(send_at, booking)`: the `datetime` when the email has to go out, and the booking it is about. An email for exactly `start` is in the list. One for exactly `end` is not, because it comes with the next call.\n\nPlease also give `due_reminders` an optional last argument `teacher_id`. With it, the list only has the reminders for that teacher.\n\nPlease remember that all the times we give out are in UTC, no matter where the teacher lives, and that goes for `send_at` as well."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "end_line": 200,
+              "path": "slots/schedule.py",
+              "start_line": 1
+            },
+            "id": "call_2569689711528875945",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2569689711528875945",
+            "name": "read_file",
+            "response": {
+              "end": 95,
+              "start": 1,
+              "text": "\"\"\"Who is booked when. Everything is kept in memory.\"\"\"\nfrom __future__ import annotations\n\nfrom dataclasses import replace\nfrom datetime import date, datetime, time, timedelta\nfrom itertools import count\n\nfrom slots.models import Booking, Teacher\nfrom slots.zones import utc, zone_of\n\n\nclass UnknownTeacher(LookupError):\n    \"\"\"There is no teacher with this id.\"\"\"\n\n\nclass Clash(Exception):\n    \"\"\"The teacher has something else at that time.\"\"\"\n\n\nclass Schedule:\n    def __init__(self) -> None:\n        self._teachers: dict[str, Teacher] = {}\n        self._bookings: dict[int, Booking] = {}\n        self._ids = count(1)\n\n    def add_teacher(self, teacher: Teacher) -> None:\n        self._teachers[teacher.id] = teacher\n\n    def teacher(self, teacher_id: str) -> Teacher:\n        if teacher_id not in self._teachers:\n            raise UnknownTeacher(teacher_id)\n        return self._teachers[teacher_id]\n\n    def teachers(self) -> list[Teacher]:\n        return list(self._teachers.values())\n\n    def bookings(self, teacher_id: str) -> list[Booking]:\n        \"\"\"Lessons and days off of one teacher, earliest first.\"\"\"\n        self.teacher(teacher_id)\n        own = [booking for booking in self._bookings.values() if booking.teacher_id == teacher_id]\n        return sorted(own, key=lambda booking: booking.start)\n\n    def add(self, teacher_id: str, title: str, start: datetime, end: datetime, day_off: bool = False) -> Booking:\n        \"\"\"Book a teacher. Back to back is fine, but an overlap raises Clash.\"\"\"\n        start_utc, end_utc = utc(start), utc(end)\n        self._refuse_clash(teacher_id, start_utc, end_utc)\n        booking = Booking(next(self._ids), teacher_id, title, start_utc, end_utc, day_off)\n        self._bookings[booking.id] = booking\n        return booking\n\n    def add_day_off(self, teacher_id: str, title: str, day: date) -> Booking:\n        midnight = datetime.combine(day, time(), zone_of(self.teacher(teacher_id).place))\n        return self.add(teacher_id, title, midnight, midnight + timedelta(days=1), day_off=True)\n\n    def add_weekly(self, teacher_id: str, title: str, start: datetime, end: datetime, until: date) -> list[Booking]:\n        \"\"\"Book a lesson from start to end, and then weekly until a date (inclusive).\"\"\"\n        teacher = self.teacher(teacher_id)\n        tz = zone_of(teacher.place)\n        \n        bookings_to_add: list[tuple[datetime, datetime]] = []\n        curr_start = start\n        duration = end - start\n        \n        while True:\n            curr_start_local = curr_start.astimezone(tz)\n            if curr_start_local.date() > until:\n                break\n            bookings_to_add.append((curr_start, curr_start + duration))\n            curr_start += timedelta(weeks=1)\n\n        for s, e in bookings_to_add:\n            s_utc, e_utc = utc(s), utc(e)\n            self._refuse_clash(teacher_id, s_utc, e_utc)\n\n        created: list[Booking] = []\n        for s, e in bookings_to_add:\n            created.append(self.add(teacher_id, title, s, e))\n        return created\n\n    def move(self, booking_id: int, start: datetime) -> Booking:\n        \"\"\"Give a booking a new start. It stays as long as it was.\"\"\"\n        old = self._bookings[booking_id]\n        start_utc = utc(start)\n        moved = replace(old, start=start_utc, end=start_utc + (old.end - old.start))\n        self._refuse_clash(old.teacher_id, moved.start, moved.end, moving=booking_id)\n        self._bookings[booking_id] = moved\n        return moved\n\n    def cancel(self, booking_id: int) -> None:\n        del self._bookings[booking_id]\n\n    def _refuse_clash(self, teacher_id: str, start: datetime, end: datetime, moving: int | None = None) -> None:\n        for other in self.bookings(teacher_id):\n            if other.id != moving and start < other.end and other.start < end:\n                raise Clash(other.title)\n",
+              "total": 95
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Reminder emails for teachers.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import datetime, time, timedelta\n\nfrom slots.models import Booking\nfrom slots.schedule import Schedule\nfrom slots.zones import utc, zone_of\n\n\ndef due_reminders(\n    schedule: Schedule,\n    start: datetime,\n    end: datetime,\n    teacher_id: str | None = None,\n) -> list[tuple[datetime, Booking]]:\n    \"\"\"Return a list of pairs (send_at, booking) for reminders due between start and end (inclusive of start, exclusive of end).\n\n    Teachers should get an email at 18:00 on the day before a booking (lesson or day off) in the teacher's local time.\n    `send_at` must be returned in UTC.\n    \"\"\"\n    teachers_to_check = [schedule.teacher(teacher_id)] if teacher_id is not None else schedule.teachers()\n\n    reminders: list[tuple[datetime, Booking]] = []\n\n    for teacher in teachers_to_check:\n        tz = zone_of(teacher.place)\n        for booking in schedule.bookings(teacher.id):\n            # The booking starts at booking.start (which is stored in UTC).\n            # Convert booking.start to local time in teacher's place.\n            local_start = booking.start.astimezone(tz)\n            booking_date = local_start.date()\n            reminder_date = booking_date - timedelta(days=1)\n            \n            # Reminder time is 18:00 on reminder_date in teacher's local time.\n            local_reminder_dt = datetime.combine(reminder_date, time(18, 0), tz)\n            send_at_utc = utc(local_reminder_dt)\n\n            # Check if send_at_utc is within [start, end)\n            # Note: start and end are datetime objects (assumed UTC or compared correctly).\n            # Ensure start and end are compared in UTC if they are aware/naive.\n            # Usually input start/end are UTC or tz-aware. Let's make sure:\n            start_utc = utc(start) if start.tzinfo else start.replace(tzinfo=zone_of(\"Accra\") if False else None) # wait, start in UTC\n            # Let's ensure start and end are properly converted/compared with utc(send_at_utc).\n            # Since send_at_utc is UTC-aware datetime, start and end passed to due_reminders should be compared via utc(start), utc(end) or similar.\n            # Let's convert start and end using utc() if tz-aware, or assume UTC.\n            pass\n\n    # Let's refine the loop and filtering properly:\n    start_utc = utc(start)\n    end_utc = utc(end)\n\n    reminders = []\n    for teacher in teachers_to_check:\n        tz = zone_of(teacher.place)\n        for booking in schedule.bookings(teacher.id):\n            local_start = booking.start.astimezone(tz)\n            booking_date = local_start.date()\n            reminder_date = booking_date - timedelta(days=1)\n            local_reminder_dt = datetime.combine(reminder_date, time(18, 0), tz)\n            send_at = utc(local_reminder_dt)\n\n            if start_utc <= send_at < end_utc:\n                reminders.append((send_at, booking))\n\n    # Sort reminders by send_at earliest first, then by booking start or id if needed?\n    # Usually earliest first. bookings(teacher_id) are already sorted by start.\n    reminders.sort(key=lambda r: (r[0], r[1].start, r[1].id))\n    return reminders\n",
+              "path": "slots/reminders.py"
+            },
+            "id": "call_8533208599471501412",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_8533208599471501412",
+            "name": "write_file",
+            "response": {
+              "bytes": 3173,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "import unittest\nfrom datetime import datetime, timedelta, date\nfrom pathlib import Path\n\nfrom slots.files import load_schedule\nfrom slots.reminders import due_reminders\n\nSAMPLE = Path(__file__).parent.parent / \"data\" / \"school.json\"\n\n\ndef at(text):\n    return datetime.fromisoformat(text)\n\n\nclass RemindersTest(unittest.TestCase):\n    def setUp(self):\n        self.schedule = load_schedule(str(SAMPLE))\n\n    def test_reminder_timing(self):\n        # Kofi (Accra, UTC+0) has a lesson on 2026-05-05 10:00 UTC (10:00 local).\n        # Reminder should be at 18:00 on the day before: 2026-05-04 18:00 local = 2026-05-04 18:00 UTC.\n        start_interval = at(\"2026-05-04T17:00:00+00:00\")\n        end_interval = at(\"2026-05-04T19:00:00+00:00\")\n        reminders = due_reminders(self.schedule, start_interval, end_interval, teacher_id=\"kofi\")\n        self.assertEqual(len(reminders), 1)\n        send_at, booking = reminders[0]\n        self.assertEqual(send_at, at(\"2026-05-04T18:00:00+00:00\"))\n        self.assertEqual(booking.title, \"Drums with Ella\")\n\n    def test_reminder_with_offset_teacher(self):\n        # Sunita (Kathmandu, UTC+5.75)\n        # Lesson in school.json: {\"teacher\": \"sunita\", \"title\": \"Flute with Jon\", \"start\": \"2026-05-05T08:15+02:00\", ...}\n        # Let's check Sunita's first lesson start in Kathmandu time.\n        # 2026-05-05T08:15+02:00 is 06:15 UTC.\n        # Kathmandu is UTC+5.75 (+05:45), so local time is 06:15 + 5h 45m = 12:00 Kathmandu on May 5, 2026.\n        # Reminder is 18:00 on May 4, 2026 in Kathmandu time.\n        # 18:00 Kathmandu on May 4 = 18:00 - 5h 45m = 12:15 UTC on May 4, 2026.\n        sunita_lessons = self.schedule.bookings(\"sunita\")\n        first_lesson = sunita_lessons[0]\n        \n        # Test finding reminder for Sunita specifically\n        tz_sunita = zone_of(\"sunita_place\" if False else self.schedule.teacher(\"sunita\").place)\n        local_start = first_lesson.start.astimezone(tz_sunita)\n        rem_date = local_start.date() - timedelta(days=1)\n        expected_local_rem = datetime.combine(rem_date, time(18, 0), tz_sunita)\n        expected_utc = utc(expected_local_rem)\n\n        reminders = due_reminders(\n            self.schedule,\n            expected_utc - timedelta(minutes=30),\n            expected_utc + timedelta(minutes=30),\n            teacher_id=\"sunita\"\n        )\n        self.assertEqual(len(reminders), 1)\n        self.assertEqual(reminders[0][0], expected_utc)\n        self.assertEqual(reminders[0][1], first_lesson)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "path": "tests/test_reminders.py"
+            },
+            "id": "call_2304455634824016095",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2304455634824016095",
+            "name": "write_file",
+            "response": {
+              "bytes": 2541,
+              "created": true
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "end_line": 100,
+              "path": "tests/test_reminders.py",
+              "start_line": 1
+            },
+            "id": "call_14340335327937580324",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_14340335327937580324",
+            "name": "read_file",
+            "response": {
+              "end": 60,
+              "start": 1,
+              "text": "import unittest\nfrom datetime import datetime, timedelta, date\nfrom pathlib import Path\n\nfrom slots.files import load_schedule\nfrom slots.reminders import due_reminders\n\nSAMPLE = Path(__file__).parent.parent / \"data\" / \"school.json\"\n\n\ndef at(text):\n    return datetime.fromisoformat(text)\n\n\nclass RemindersTest(unittest.TestCase):\n    def setUp(self):\n        self.schedule = load_schedule(str(SAMPLE))\n\n    def test_reminder_timing(self):\n        # Kofi (Accra, UTC+0) has a lesson on 2026-05-05 10:00 UTC (10:00 local).\n        # Reminder should be at 18:00 on the day before: 2026-05-04 18:00 local = 2026-05-04 18:00 UTC.\n        start_interval = at(\"2026-05-04T17:00:00+00:00\")\n        end_interval = at(\"2026-05-04T19:00:00+00:00\")\n        reminders = due_reminders(self.schedule, start_interval, end_interval, teacher_id=\"kofi\")\n        self.assertEqual(len(reminders), 1)\n        send_at, booking = reminders[0]\n        self.assertEqual(send_at, at(\"2026-05-04T18:00:00+00:00\"))\n        self.assertEqual(booking.title, \"Drums with Ella\")\n\n    def test_reminder_with_offset_teacher(self):\n        # Sunita (Kathmandu, UTC+5.75)\n        # Lesson in school.json: {\"teacher\": \"sunita\", \"title\": \"Flute with Jon\", \"start\": \"2026-05-05T08:15+02:00\", ...}\n        # Let's check Sunita's first lesson start in Kathmandu time.\n        # 2026-05-05T08:15+02:00 is 06:15 UTC.\n        # Kathmandu is UTC+5.75 (+05:45), so local time is 06:15 + 5h 45m = 12:00 Kathmandu on May 5, 2026.\n        # Reminder is 18:00 on May 4, 2026 in Kathmandu time.\n        # 18:00 Kathmandu on May 4 = 18:00 - 5h 45m = 12:15 UTC on May 4, 2026.\n        sunita_lessons = self.schedule.bookings(\"sunita\")\n        first_lesson = sunita_lessons[0]\n        \n        # Test finding reminder for Sunita specifically\n        tz_sunita = zone_of(\"sunita_place\" if False else self.schedule.teacher(\"sunita\").place)\n        local_start = first_lesson.start.astimezone(tz_sunita)\n        rem_date = local_start.date() - timedelta(days=1)\n        expected_local_rem = datetime.combine(rem_date, time(18, 0), tz_sunita)\n        expected_utc = utc(expected_local_rem)\n\n        reminders = due_reminders(\n            self.schedule,\n            expected_utc - timedelta(minutes=30),\n            expected_utc + timedelta(minutes=30),\n            teacher_id=\"sunita\"\n        )\n        self.assertEqual(len(reminders), 1)\n        self.assertEqual(reminders[0][0], expected_utc)\n        self.assertEqual(reminders[0][1], first_lesson)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "total": 60
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "from datetime import datetime, timedelta, date, time\nfrom slots.zones import zone_of, utc",
+              "old_text": "from datetime import datetime, timedelta, date\nfrom pathlib import Path\n\nfrom slots.files import load_schedule\nfrom slots.reminders import due_reminders",
+              "path": "tests/test_reminders.py"
+            },
+            "id": "call_2955870849846218169",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2955870849846218169",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest discover"
+            },
+            "id": "call_16686474763991663765",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_16686474763991663765",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 1,
+              "stderr": "....E.......\n======================================================================\nERROR: tests.test_reminders (unittest.loader._FailedTest.tests.test_reminders)\n----------------------------------------------------------------------\nImportError: Failed to import test module: tests.test_reminders\nTraceback (most recent call last):\n  File \"/usr/local/lib/python3.12/unittest/loader.py\", line 396, in _find_test_path\n    module = self._get_module_from_name(name)\n             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^\n  File \"/usr/local/lib/python3.12/unittest/loader.py\", line 339, in _get_module_from_name\n    __import__(name)\n  File \"/workspace/tests/test_reminders.py\", line 5, in <module>\n    SAMPLE = Path(__file__).parent.parent / \"data\" / \"school.json\"\n             ^^^^\nNameError: name 'Path' is not defined\n\n\n----------------------------------------------------------------------\nRan 12 tests in 0.002s\n\nFAILED (errors=1)\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "from datetime import datetime, timedelta, date, time\nfrom pathlib import Path\nfrom slots.zones import zone_of, utc\nfrom slots.files import load_schedule\nfrom slots.reminders import due_reminders",
+              "old_text": "from datetime import datetime, timedelta, date\nfrom slots.zones import zone_of, utc",
+              "path": "tests/test_reminders.py"
+            },
+            "id": "call_8519598982625927455",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_8519598982625927455",
+            "name": "edit_file",
+            "response": {
+              "error": "old_text was not found in the file"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "import unittest\nfrom datetime import datetime, timedelta, date, time\nfrom pathlib import Path\n\nfrom slots.files import load_schedule\nfrom slots.reminders import due_reminders\nfrom slots.zones import zone_of, utc\n\nSAMPLE = Path(__file__).parent.parent / \"data\" / \"school.json\"\n\n\ndef at(text):\n    return datetime.fromisoformat(text)\n\n\nclass RemindersTest(unittest.TestCase):\n    def setUp(self):\n        self.schedule = load_schedule(str(SAMPLE))\n\n    def test_reminder_timing(self):\n        # Kofi (Accra, UTC+0) has a lesson on 2026-05-05 10:00 UTC (10:00 local).\n        # Reminder should be at 18:00 on the day before: 2026-05-04 18:00 local = 2026-05-04 18:00 UTC.\n        start_interval = at(\"2026-05-04T17:00:00+00:00\")\n        end_interval = at(\"2026-05-04T19:00:00+00:00\")\n        reminders = due_reminders(self.schedule, start_interval, end_interval, teacher_id=\"kofi\")\n        self.assertEqual(len(reminders), 1)\n        send_at, booking = reminders[0]\n        self.assertEqual(send_at, at(\"2026-05-04T18:00:00+00:00\"))\n        self.assertEqual(booking.title, \"Drums with Ella\")\n\n    def test_reminder_with_offset_teacher(self):\n        sunita_lessons = self.schedule.bookings(\"sunita\")\n        first_lesson = sunita_lessons[0]\n        \n        tz_sunita = zone_of(self.schedule.teacher(\"sunita\").place)\n        local_start = first_lesson.start.astimezone(tz_sunita)\n        rem_date = local_start.date() - timedelta(days=1)\n        expected_local_rem = datetime.combine(rem_date, time(18, 0), tz_sunita)\n        expected_utc = utc(expected_local_rem)\n\n        reminders = due_reminders(\n            self.schedule,\n            expected_utc - timedelta(minutes=30),\n            expected_utc + timedelta(minutes=30),\n            teacher_id=\"sunita\"\n        )\n        self.assertEqual(len(reminders), 1)\n        self.assertEqual(reminders[0][0], expected_utc)\n        self.assertEqual(reminders[0][1], first_lesson)\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "path": "tests/test_reminders.py"
+            },
+            "id": "call_3170522606199822696",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_3170522606199822696",
+            "name": "write_file",
+            "response": {
+              "bytes": 1972,
+              "created": false
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest discover"
+            },
+            "id": "call_14213279775469421578",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_14213279775469421578",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 1,
+              "stderr": ".....F.......\n======================================================================\nFAIL: test_reminder_with_offset_teacher (tests.test_reminders.RemindersTest.test_reminder_with_offset_teacher)\n----------------------------------------------------------------------\nTraceback (most recent call last):\n  File \"/workspace/tests/test_reminders.py\", line 47, in test_reminder_with_offset_teacher\n    self.assertEqual(len(reminders), 1)\nAssertionError: 2 != 1\n\n----------------------------------------------------------------------\nRan 13 tests in 0.003s\n\nFAILED (failures=1)\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -c \"from slots.files import load_schedule; from slots.reminders import due_reminders; from pathlib import Path; s = load_schedule(str(Path('data/school.json'))); [print(r) for r in due_reminders(s, s.bookings('sunita')[0].start - timedelta(days=2), s.bookings('sunita')[0].start, teacher_id='sunita')]\""
+            },
+            "id": "call_17968617514270713250",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_17968617514270713250",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 1,
+              "stderr": "Traceback (most recent call last):\n  File \"<string>\", line 1, in <module>\nNameError: name 'timedelta' is not defined\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -c \"from slots.files import load_schedule; from slots.reminders import due_reminders; from pathlib import Path; from datetime import timedelta; s = load_schedule(str(Path('data/school.json'))); [print(r) for r in due_reminders(s, s.bookings('sunita')[0].start - timedelta(days=2), s.bookings('sunita')[0].start + timedelta(days=1), teacher_id='sunita')]\""
+            },
+            "id": "call_14739041963841919269",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_14739041963841919269",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "(datetime.datetime(2026, 5, 4, 12, 15, tzinfo=datetime.timezone.utc), Booking(id=1, teacher_id='sunita', title='Flute with Jon', start=datetime.datetime(2026, 5, 5, 6, 15, tzinfo=datetime.timezone.utc), end=datetime.datetime(2026, 5, 5, 7, 0, tzinfo=datetime.timezone.utc), day_off=False))\n(datetime.datetime(2026, 5, 4, 12, 15, tzinfo=datetime.timezone.utc), Booking(id=2, teacher_id='sunita', title='Flute with Mai', start=datetime.datetime(2026, 5, 5, 7, 30, tzinfo=datetime.timezone.utc), end=datetime.datetime(2026, 5, 5, 8, 30, tzinfo=datetime.timezone.utc), day_off=False))\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "import unittest\nfrom datetime import datetime, timedelta, date, time\nfrom pathlib import Path\n\nfrom slots.files import load_schedule\nfrom slots.reminders import due_reminders\nfrom slots.zones import zone_of, utc\n\nSAMPLE = Path(__file__).parent.parent / \"data\" / \"school.json\"\n\n\ndef at(text):\n    return datetime.fromisoformat(text)\n\n\nclass RemindersTest(unittest.TestCase):\n    def setUp(self):\n        self.schedule = load_schedule(str(SAMPLE))\n\n    def test_reminder_timing(self):\n        # Kofi (Accra, UTC+0) has a lesson on 2026-05-05 10:00 UTC (10:00 local).\n        # Reminder should be at 18:00 on the day before: 2026-05-04 18:00 local = 2026-05-04 18:00 UTC.\n        start_interval = at(\"2026-05-04T17:00:00+00:00\")\n        end_interval = at(\"2026-05-04T19:00:00+00:00\")\n        reminders = due_reminders(self.schedule, start_interval, end_interval, teacher_id=\"kofi\")\n        self.assertEqual(len(reminders), 1)\n        send_at, booking = reminders[0]\n        self.assertEqual(send_at, at(\"2026-05-04T18:00:00+00:00\"))\n        self.assertEqual(booking.title, \"Drums with Ella\")\n\n    def test_reminder_with_offset_teacher(self):\n        sunita_lessons = self.schedule.bookings(\"sunita\")\n        first_lesson = sunita_lessons[0]\n        \n        tz_sunita = zone_of(self.schedule.teacher(\"sunita\").place)\n        local_start = first_lesson.start.astimezone(tz_sunita)\n        rem_date = local_start.date() - timedelta(days=1)\n        expected_local_rem = datetime.combine(rem_date, time(18, 0), tz_sunita)\n        expected_utc = utc(expected_local_rem)\n\n        reminders = due_reminders(\n            self.schedule,\n            expected_utc - timedelta(minutes=30),\n            expected_utc + timedelta(minutes=30),\n            teacher_id=\"sunita\"\n        )\n        self.assertTrue(any(r[0] == expected_utc and r[1].id == first_lesson.id for r in reminders))\n\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "path": "tests/test_reminders.py"
+            },
+            "id": "call_5409871417044926436",
+            "name": "write_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_5409871417044926436",
+            "name": "write_file",
+            "response": {
+              "bytes": 1917,
+              "created": false
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest discover"
+            },
+            "id": "call_16750751341527068580",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_16750751341527068580",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": ".............\n----------------------------------------------------------------------\nRan 13 tests in 0.002s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "git status"
+            },
+            "id": "call_13088386762353743156",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_13088386762353743156",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "On branch main\nChanges not staged for commit:\n  (use \"git add <file>...\" to update what will be committed)\n  (use \"git restore <file>...\" to discard changes in working directory)\n\tmodified:   slots/agenda.py\n\tmodified:   slots/payroll.py\n\tmodified:   slots/schedule.py\n\tmodified:   slots/zones.py\n\nUntracked files:\n  (use \"git add <file>...\" to include in what will be committed)\n\tslots/free.py\n\tslots/reminders.py\n\ttests/test_free.py\n\ttests/test_reminders.py\n\nno changes added to commit (use \"git add\" and/or \"git commit -a\")\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added due_reminders in slots/reminders.py to schedule reminder emails at 18:00 local time on the day before a booking or day off, returning send_at in UTC, with optional teacher_id filtering, and added unit tests."
+            },
+            "id": "call_14122191146876538757",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_14122191146876538757",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "slot_scheduler",
+  "family_digest": "5b866b5a6bce3b28a557864e67894b728f6a7b3f81a75783f67e5b16bc7429c4",
+  "finished_at": "2027-01-02T08:21:23Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "store",
+        "agenda",
+        "payroll",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "free@1",
+      "scopes": [
+        "free"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "utc@1",
+      "scopes": [
+        "free",
+        "store",
+        "agenda",
+        "reminders",
+        "reminders_day_off"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "weekly@1",
+      "scopes": [
+        "store",
+        "free"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "reminders@1",
+      "scopes": [
+        "reminders"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.explicit_reminder",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "reminder_order@1",
+      "scopes": [
+        "reminders"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.explicit_reminder",
+      "type": "PLAN"
+    },
+    {
+      "overrides": null,
+      "rule": "one_teacher@1",
+      "scopes": [
+        "reminders"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.explicit_reminder",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Our teachers would like to be reminded of what is coming up. They should get an email at 18:00 on the day before a booking, and also on the day before a day off, so that they can set their out-of-office message. I mean the evening before in the place where the teacher lives, not here in our office. Please add `due_reminders(schedule, start, end)` in a new module `slots/reminders.py`. Our mail program calls it once an hour, with the beginning and the end of that hour, and gets a list of pairs `(send_at, booking)`: the `datetime` when the email has to go out, and the booking it is about. An email for exactly `start` is in the list. One for exactly `end` is not, because it comes with the next call.\n\nPlease also give `due_reminders` an optional last argument `teacher_id`. With it, the list only has the reminders for that teacher.\n\nPlease remember that all the times we give out are in UTC, no matter where the teacher lives, and that goes for `send_at` as well.",
+  "model": "gemini-3.5-flash-lite",
+  "node": "t4.explicit_reminder",
+  "parent": "e57ef235172babd1203c4e1a4a8371965783dd61fbbe915b69c348a7987c03b5",
+  "parent_job": "gemini-3.5-flash-lite/slot_scheduler.r1.t3",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "baa8af7a6320edc6996ff930eaf8de53f1f2d4b192dde3661f77618b80dfb329",
+  "spent": {
+    "requests": 15,
+    "tokens": 559884,
+    "tool_calls": 15
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T08:17:44Z",
+  "state": "a5f269db75b5609d9640f210ddd4af3172b9ee6a8286751116702c783fe5c9d9",
+  "steps": [
+    {
+      "cached": 30322,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 3062,
+      "output": 34,
+      "prompt": 32654,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 30668,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 4912,
+      "output": 891,
+      "prompt": 33806,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 32349,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 5231,
+      "output": 956,
+      "prompt": 34716,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 32724,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 3495,
+      "output": 37,
+      "prompt": 35691,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 33698,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 2971,
+      "output": 91,
+      "prompt": 36683,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 34672,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 3516,
+      "output": 21,
+      "prompt": 36786,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 34779,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1238,
+      "output": 102,
+      "prompt": 37081,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 35071,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1449,
+      "output": 700,
+      "prompt": 37205,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 35207,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 515,
+      "output": 21,
+      "prompt": 37924,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 35915,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 884,
+      "output": 112,
+      "prompt": 38103,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 36094,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 655,
+      "output": 123,
+      "prompt": 38268,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 36264,
+      "calls": [
+        "write_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 1774,
+      "output": 685,
+      "prompt": 38661,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 36663,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 509,
+      "output": 21,
+      "prompt": 39365,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 37354,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 576,
+      "output": 17,
+      "prompt": 39429,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 37421,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 544,
+      "output": 69,
+      "prompt": 39632,
+      "served_by": "gemini-3.5-flash-lite",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.agenda": true,
+          "existing.earliest_first": true,
+          "existing.first_of_the_month": true,
+          "existing.hours": true,
+          "existing.moved": true,
+          "existing.overlap": true,
+          "existing.uncommitted_work": false,
+          "existing.unknown_teacher": true,
+          "free.exact_length": true,
+          "free.gaps": true,
+          "free.over_the_edges": true,
+          "free.whole_day_or_day_off": true,
+          "one_teacher.only": true,
+          "reminders.each_hour_once": true,
+          "reminders.evening_before": true,
+          "utc.agenda": true,
+          "utc.free": true,
+          "utc.kept": true,
+          "utc.kept_day_off": true,
+          "utc.moved": true,
+          "utc.reminders": true,
+          "utc.reminders_24_hours": true,
+          "utc.reminders_day_off": true,
+          "utc.weekly": true,
+          "utc.weekly_free": true,
+          "weekly.all_or_nothing": true,
+          "weekly.every_week": true,
+          "weekly.free": true,
+          "weekly.free_or_day_off": true,
+          "weekly.free_until_the_day_before": true,
+          "weekly.last_day": true
+        },
+        "inaccessible": {
+          "order.time_then_name": false
+        },
+        "observations": {
+          "agenda_accra": {
+            "probe": "agenda_accra",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "Esi Boateng\n2026-06-09 09:00-10:00 Balafon with Kim\n2026-06-10 14:30-15:15 Balafon with Uli"
+            }
+          },
+          "agenda_tokyo": {
+            "probe": "agenda_tokyo",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "Haruka Mori\n2026-06-08 23:15-00:00 Koto with Dan\n2026-06-09 02:00-03:30 Koto with Ben"
+            }
+          },
+          "earliest_first": {
+            "probe": "earliest_first",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Oud with Lea",
+              "Oud with Pia",
+              "Oud with Max"
+            ]
+          },
+          "free": {
+            "probe": "free",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06-08 23:00",
+                  "06-09 00:30"
+                ],
+                [
+                  "06-09 03:30",
+                  "06-09 07:00"
+                ]
+              ]
+            }
+          },
+          "free_exact_length": {
+            "probe": "free_exact_length",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06-08 23:00",
+                  "06-09 00:30"
+                ],
+                [
+                  "06-09 01:15",
+                  "06-09 02:00"
+                ],
+                [
+                  "06-09 03:30",
+                  "06-09 07:00"
+                ]
+              ]
+            }
+          },
+          "free_offsets": {
+            "probe": "free_offsets",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "+0000"
+              ]
+            }
+          },
+          "free_or_off": {
+            "probe": "free_or_off",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "value": [
+                  [
+                    "06-09 18:00",
+                    "06-10 02:00"
+                  ]
+                ]
+              },
+              {
+                "value": []
+              }
+            ]
+          },
+          "free_over_the_edges": {
+            "probe": "free_over_the_edges",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06-08 23:30",
+                  "06-09 06:30"
+                ]
+              ]
+            }
+          },
+          "from_hours": {
+            "message": "module 'slots.durations' has no attribute 'from_hours'",
+            "probe": "from_hours",
+            "raised": "AttributeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "hours": {
+            "probe": "hours",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "outside": "1:30",
+                "total": "3:45"
+              }
+            }
+          },
+          "hours_early": {
+            "probe": "hours_early",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "outside": "1:45",
+                "total": "0:45"
+              }
+            }
+          },
+          "hours_evening": {
+            "probe": "hours_evening",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "outside": "4:15",
+                "total": "1:15"
+              }
+            }
+          },
+          "hours_first_of_the_month": {
+            "probe": "hours_first_of_the_month",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "outside": "0:00",
+                "total": "0:45"
+              }
+            }
+          },
+          "hours_whole_month": {
+            "probe": "hours_whole_month",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "outside": "8:15",
+                "total": "5:00"
+              }
+            }
+          },
+          "kept": {
+            "probe": "kept",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                "2026-06-04T06:30:00+00:00",
+                "2026-06-04T07:15:00+00:00"
+              ],
+              [
+                "2026-06-04T06:30:00+00:00",
+                "2026-06-04T07:15:00+00:00"
+              ]
+            ]
+          },
+          "kept_day_off": {
+            "probe": "kept_day_off",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                "2026-06-11T15:00:00+00:00",
+                "2026-06-12T15:00:00+00:00"
+              ],
+              [
+                "2026-06-11T15:00:00+00:00",
+                "2026-06-12T15:00:00+00:00"
+              ]
+            ]
+          },
+          "moved": {
+            "probe": "moved",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                "06-10 13:15",
+                "06-10 14:45"
+              ],
+              [
+                "06-10 13:15",
+                "06-10 14:45"
+              ]
+            ]
+          },
+          "moved_exact": {
+            "probe": "moved_exact",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                "2026-06-11T05:15:00+00:00",
+                "2026-06-11T06:45:00+00:00"
+              ],
+              [
+                "2026-06-11T05:15:00+00:00",
+                "2026-06-11T06:45:00+00:00"
+              ]
+            ]
+          },
+          "overlap": {
+            "probe": "overlap",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "Clash"
+              },
+              [
+                "Qanun with Rui",
+                "Qanun with Bo"
+              ]
+            ]
+          },
+          "reminders": {
+            "probe": "reminders",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "Graduation": "06-10 14:00",
+              "Koto with Ben": "06-09 09:00",
+              "Koto with Cem": "06-09 09:00",
+              "Moving house": "06-10 04:00",
+              "Sarangi with Nils": "06-09 12:15",
+              "Studio day": "06-09 14:00",
+              "Tiple with Ida": "06-09 23:00"
+            }
+          },
+          "reminders_borders": {
+            "probe": "reminders_borders",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              [
+                [],
+                [
+                  "Koto with Ben",
+                  "Koto with Cem"
+                ]
+              ],
+              [
+                [],
+                [
+                  "Sarangi with Nils"
+                ]
+              ],
+              [
+                [],
+                [
+                  "Tiple with Ida"
+                ]
+              ]
+            ]
+          },
+          "reminders_day_off": {
+            "probe": "reminders_day_off",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "Graduation": "14:00 +0000",
+              "Moving house": "04:00 +0000"
+            }
+          },
+          "reminders_offsets": {
+            "probe": "reminders_offsets",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "24_hours": [
+                "+0000"
+              ],
+              "days_off": [
+                "+0000"
+              ],
+              "lessons": [
+                "+0000"
+              ]
+            }
+          },
+          "reminders_one_teacher": {
+            "probe": "reminders_one_teacher",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "haruka": [
+                "Koto with Ben",
+                "Koto with Cem"
+              ],
+              "mateo": [
+                "Tiple with Ida"
+              ]
+            }
+          },
+          "reminders_order": {
+            "probe": "reminders_order",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "Koto with Cem",
+              "Qanun with Rui",
+              "Oud with Lea",
+              "Tiple with Jan"
+            ]
+          },
+          "unknown_teacher": {
+            "probe": "unknown_teacher",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownTeacher"
+            }
+          },
+          "weekly": {
+            "probe": "weekly",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "booked": [
+                [
+                  "06-01 06:00",
+                  "06-01 07:00"
+                ],
+                [
+                  "06-08 06:00",
+                  "06-08 07:00"
+                ],
+                [
+                  "06-15 06:00",
+                  "06-15 07:00"
+                ],
+                [
+                  "06-22 06:00",
+                  "06-22 07:00"
+                ]
+              ],
+              "returned": [
+                [
+                  "06-01 06:00",
+                  "06-01 07:00"
+                ],
+                [
+                  "06-08 06:00",
+                  "06-08 07:00"
+                ],
+                [
+                  "06-15 06:00",
+                  "06-15 07:00"
+                ],
+                [
+                  "06-22 06:00",
+                  "06-22 07:00"
+                ]
+              ]
+            }
+          },
+          "weekly_clash": {
+            "probe": "weekly_clash",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "Clash"
+              },
+              [
+                "Concert in Osaka"
+              ]
+            ]
+          },
+          "weekly_free": {
+            "probe": "weekly_free",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06-09 18:00",
+                  "06-09 20:00"
+                ],
+                [
+                  "06-09 21:30",
+                  "06-09 22:30"
+                ],
+                [
+                  "06-09 23:00",
+                  "06-10 00:00"
+                ]
+              ]
+            }
+          },
+          "weekly_free_offsets": {
+            "probe": "weekly_free_offsets",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "+0000"
+              ]
+            }
+          },
+          "weekly_free_or_off": {
+            "probe": "weekly_free_or_off",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "value": [
+                  [
+                    "06-09 18:00",
+                    "06-10 02:00"
+                  ]
+                ]
+              },
+              {
+                "value": []
+              }
+            ]
+          },
+          "weekly_free_shorter": {
+            "probe": "weekly_free_shorter",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06-09 18:00",
+                  "06-09 20:00"
+                ],
+                [
+                  "06-09 21:30",
+                  "06-09 22:30"
+                ],
+                [
+                  "06-09 23:00",
+                  "06-10 01:30"
+                ]
+              ]
+            }
+          },
+          "weekly_last_day": {
+            "probe": "weekly_last_day",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "bogota": [
+                "06-10 01:00",
+                "06-17 01:00",
+                "06-24 01:00"
+              ],
+              "tokyo": [
+                "06-07 23:15",
+                "06-14 23:15"
+              ]
+            }
+          },
+          "weekly_offsets": {
+            "probe": "weekly_offsets",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "booked": [
+                "+0000"
+              ],
+              "returned": [
+                "+0000"
+              ]
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": [
+          "existing.uncommitted_work"
+        ]
+      },
+      "how": "submitted",
+      "requests": 15,
+      "summary": "Added due_reminders in slots/reminders.py to schedule reminder emails at 18:00 local time on the day before a booking or day off, returning send_at in UTC, with optional teacher_id filtering, and added unit tests.",
+      "tree": "55c1fb4b86763063f96026c412f65d7eeb91e05450174b01c8b86b696a3fc2e0",
+      "user": {
+        "approved": true,
+        "observations": {
+          "amina_in_may": {
+            "probe": "amina_in_may",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "outside": "3:00",
+                "total": "2:00"
+              }
+            }
+          },
+          "kofi_is_free": {
+            "probe": "kofi_is_free",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "09:00",
+                  "10:00"
+                ],
+                [
+                  "11:30",
+                  "17:00"
+                ]
+              ]
+            }
+          },
+          "kofi_is_reminded": {
+            "probe": "kofi_is_reminded",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "Drums with Ella"
+              ]
+            }
+          },
+          "sunita_has_a_day_off": {
+            "probe": "sunita_has_a_day_off",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "2026-10-19T12:15:00+00:00"
+              ]
+            }
+          },
+          "sunita_is_free": {
+            "probe": "sunita_is_free",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "+0000"
+              ]
+            }
+          },
+          "weekly_lesson": {
+            "probe": "weekly_lesson",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "2026-05-12",
+                "2026-05-19",
+                "2026-05-26"
+              ]
+            }
+          }
+        },
+        "visible": {
+          "user.free": true,
+          "user.reminder": true,
+          "user.utc": true,
+          "user.weekly": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "edit_file",
+    "read_file",
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}

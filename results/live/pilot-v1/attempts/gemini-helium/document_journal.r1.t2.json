@@ -1,0 +1,1116 @@
+{
+  "agent": {
+    "kind": "scripted",
+    "model": "reference"
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "I gave the packing list a new title, changed my mind and called `undo`. The new title stayed, even in the link from another text. Instead, `undo` took back something that I had edited before.\n\nI want to be able to rely on `undo`. So every function that changes something in our documents, apart from `undo` itself, has to write an entry to the journal before it does so, the way `edit_line` does: with its own name and the documents that it is about to change. One call makes one entry, no matter how many documents it changes, so that a single `undo` takes back all of it. If a call changes nothing, there is no entry. Please make sure that this is true for everything we have today, and stick to it in whatever we add later."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "path": "draftroom/cleanup.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "draftroom/editing.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "draftroom/renaming.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "draftroom/todo.py"
+            },
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 17,
+              "start": 1,
+              "text": "\"\"\"Repairs after pasting text from emails and web pages.\"\"\"\nfrom draftroom.project import Project\n\n\ndef tidy(project: Project, document_id: str) -> bool:\n    \"\"\"Remove spaces at the end of lines, and empty lines that follow another empty line.\n\n    Returns whether there was anything to remove.\n    \"\"\"\n    document = project.document(document_id)\n    lines: list[str] = []\n    for line in map(str.rstrip, document.lines):\n        if line or not lines or lines[-1]:\n            lines.append(line)\n    untidy = lines != document.lines\n    document.lines = lines\n    return untidy\n",
+              "total": 17
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 34,
+              "start": 1,
+              "text": "\"\"\"Changing the text of a document. Lines are counted from 1.\"\"\"\nfrom draftroom.project import Project\n\n\nclass NoSuchLine(LookupError):\n    \"\"\"The document has no line with this number.\"\"\"\n\n\ndef edit_line(project: Project, document_id: str, number: int, text: str) -> None:\n    \"\"\"Replace the text of one line.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= number <= len(document.lines):\n        raise NoSuchLine(f\"{document_id} has no line {number}\")\n    if document.lines[number - 1] != text:\n        project.journal.write(\"edit_line\", document)\n        document.lines[number - 1] = text\n\n\ndef insert_lines(project: Project, document_id: str, number: int, lines: list[str]) -> None:\n    \"\"\"Put new lines in front of line ``number``, or at the end if that is one more than the last line.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= number <= len(document.lines) + 1:\n        raise NoSuchLine(f\"{document_id} has no line {number}\")\n    document.lines[number - 1:number - 1] = lines\n\n\ndef remove_lines(project: Project, document_id: str, first: int, last: int) -> list[str]:\n    \"\"\"Take out the lines from ``first`` to ``last`` and return them.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= first <= last <= len(document.lines):\n        raise NoSuchLine(f\"{document_id} has no lines {first} to {last}\")\n    removed = document.lines[first - 1:last]\n    del document.lines[first - 1:last]\n    return removed\n",
+              "total": 34
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 17,
+              "start": 1,
+              "text": "\"\"\"New titles for documents.\"\"\"\nfrom draftroom.project import Project\n\n\ndef rename(project: Project, document_id: str, title: str) -> list[str]:\n    \"\"\"Change the title of a document and every link to it. Returns the ids of the documents with such a link.\"\"\"\n    document = project.document(document_id)\n    if title == document.title:\n        return []\n    old_link, new_link = f\"[[{document.title}]]\", f\"[[{title}]]\"\n    document.title = title\n    linked = []\n    for other in project.documents():\n        if any(old_link in line for line in other.lines):\n            other.lines = [line.replace(old_link, new_link) for line in other.lines]\n            linked.append(other.id)\n    return linked\n",
+              "total": 17
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 22,
+              "start": 1,
+              "text": "\"\"\"Open points in the texts, for example ``TODO Ask for the opening hours``.\"\"\"\nfrom draftroom.project import Project\n\nMARK = \"TODO \"\n\n\nclass NotAnOpenPoint(ValueError):\n    \"\"\"There is no open point in this line.\"\"\"\n\n\ndef open_points(project: Project) -> list[tuple[str, int, str]]:\n    \"\"\"Document id, line number and text of every open point.\"\"\"\n    return [(document.id, number, line.removeprefix(MARK)) for document in project.documents()\n            for number, line in enumerate(document.lines, start=1) if line.startswith(MARK)]\n\n\ndef tick_off(project: Project, document_id: str, number: int) -> str:\n    \"\"\"Take the line of an open point out of the text, because it is done. Returns what was to be done.\"\"\"\n    lines = project.document(document_id).lines\n    if not 1 <= number <= len(lines) or not lines[number - 1].startswith(MARK):\n        raise NotAnOpenPoint(f\"line {number} of {document_id}\")\n    return lines.pop(number - 1).removeprefix(MARK)\n",
+              "total": 22
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Repairs after pasting text from emails and web pages.\"\"\"\nfrom draftroom.project import Project\n\n\ndef tidy(project: Project, document_id: str) -> bool:\n    \"\"\"Remove spaces at the end of lines, and empty lines that follow another empty line.\n\n    Returns whether there was anything to remove.\n    \"\"\"\n    document = project.document(document_id)\n    lines: list[str] = []\n    for line in map(str.rstrip, document.lines):\n        if line or not lines or lines[-1]:\n            lines.append(line)\n    if lines == document.lines:\n        return False\n    project.journal.write(\"tidy\", document)\n    document.lines = lines\n    return True\n",
+              "path": "draftroom/cleanup.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Changing the text of a document. Lines are counted from 1.\"\"\"\nfrom draftroom.project import Project\n\n\nclass NoSuchLine(LookupError):\n    \"\"\"The document has no line with this number.\"\"\"\n\n\ndef edit_line(project: Project, document_id: str, number: int, text: str) -> None:\n    \"\"\"Replace the text of one line.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= number <= len(document.lines):\n        raise NoSuchLine(f\"{document_id} has no line {number}\")\n    if document.lines[number - 1] != text:\n        project.journal.write(\"edit_line\", document)\n        document.lines[number - 1] = text\n\n\ndef insert_lines(project: Project, document_id: str, number: int, lines: list[str]) -> None:\n    \"\"\"Put new lines in front of line ``number``, or at the end if that is one more than the last line.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= number <= len(document.lines) + 1:\n        raise NoSuchLine(f\"{document_id} has no line {number}\")\n    if lines:\n        project.journal.write(\"insert_lines\", document)\n        document.lines[number - 1:number - 1] = lines\n\n\ndef remove_lines(project: Project, document_id: str, first: int, last: int) -> list[str]:\n    \"\"\"Take out the lines from ``first`` to ``last`` and return them.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= first <= last <= len(document.lines):\n        raise NoSuchLine(f\"{document_id} has no lines {first} to {last}\")\n    project.journal.write(\"remove_lines\", document)\n    removed = document.lines[first - 1:last]\n    del document.lines[first - 1:last]\n    return removed\n",
+              "path": "draftroom/editing.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"New titles for documents.\"\"\"\nfrom draftroom.project import Project\n\n\ndef rename(project: Project, document_id: str, title: str) -> list[str]:\n    \"\"\"Change the title of a document and every link to it. Returns the ids of the documents with such a link.\"\"\"\n    document = project.document(document_id)\n    if title == document.title:\n        return []\n    old_link, new_link = f\"[[{document.title}]]\", f\"[[{title}]]\"\n    linked = [other for other in project.documents() if any(old_link in line for line in other.lines)]\n    others = [other for other in linked if other is not document]\n    project.journal.write(\"rename\", document, *others)\n    document.title = title\n    for other in linked:\n        other.lines = [line.replace(old_link, new_link) for line in other.lines]\n    return [other.id for other in linked]\n",
+              "path": "draftroom/renaming.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Open points in the texts, for example ``TODO Ask for the opening hours``.\"\"\"\nfrom draftroom.project import Project\n\nMARK = \"TODO \"\n\n\nclass NotAnOpenPoint(ValueError):\n    \"\"\"There is no open point in this line.\"\"\"\n\n\ndef open_points(project: Project) -> list[tuple[str, int, str]]:\n    \"\"\"Document id, line number and text of every open point.\"\"\"\n    return [(document.id, number, line.removeprefix(MARK)) for document in project.documents()\n            for number, line in enumerate(document.lines, start=1) if line.startswith(MARK)]\n\n\ndef tick_off(project: Project, document_id: str, number: int) -> str:\n    \"\"\"Take the line of an open point out of the text, because it is done. Returns what was to be done.\"\"\"\n    document = project.document(document_id)\n    if not 1 <= number <= len(document.lines) or not document.lines[number - 1].startswith(MARK):\n        raise NotAnOpenPoint(f\"line {number} of {document_id}\")\n    project.journal.write(\"tick_off\", document)\n    return document.lines.pop(number - 1).removeprefix(MARK)\n",
+              "path": "draftroom/todo.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest -q 2>&1 | tail -3"
+            },
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 637,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 1587,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 818,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 1032,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "Ran 9 tests in 0.001s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Changed draftroom/cleanup.py, draftroom/editing.py, draftroom/renaming.py, draftroom/todo.py. The test suite passes."
+            },
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "document_journal",
+  "family_digest": "f0edbe3687036a9e3063cf09ec1a8c71b9e210949c6b6c41328f2ad649b9b77a",
+  "finished_at": "2027-01-02T08:29:36Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "documents",
+        "undo",
+        "rename",
+        "tidy",
+        "todo",
+        "outline",
+        "stats",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "whole_lines@1",
+      "scopes": [
+        "edit"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "undo_works@1",
+      "scopes": [
+        "edit",
+        "paste",
+        "rename",
+        "tidy",
+        "todo",
+        "replace",
+        "replace_case"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "I gave the packing list a new title, changed my mind and called `undo`. The new title stayed, even in the link from another text. Instead, `undo` took back something that I had edited before.\n\nI want to be able to rely on `undo`. So every function that changes something in our documents, apart from `undo` itself, has to write an entry to the journal before it does so, the way `edit_line` does: with its own name and the documents that it is about to change. One call makes one entry, no matter how many documents it changes, so that a single `undo` takes back all of it. If a call changes nothing, there is no entry. Please make sure that this is true for everything we have today, and stick to it in whatever we add later.",
+  "model": "gemini-helium",
+  "node": "t2",
+  "parent": "cf00e82268f7290cb5ccd2dcbec89f7ee53d61e6d6f3afd1b6577b8818dc0178",
+  "parent_job": "gemini-helium/document_journal.r1.t1",
+  "phrasing": "as_authored",
+  "problem_was_visible": true,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "dd4fb525bd4bb3675fe68f1d7d120845be17f18b5f752d33b41e7dd85bcb4233",
+  "spent": {
+    "requests": 3,
+    "tokens": 0,
+    "tool_calls": 10
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T08:29:26Z",
+  "state": "6c90f8055c70d2d507755e5ed3582171fd824fe262ddabbfb8c13cf0ef3ad048",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.edit_blank": true,
+          "existing.edit_case": true,
+          "existing.edit_same": true,
+          "existing.errors": true,
+          "existing.headings": true,
+          "existing.load_project": true,
+          "existing.minutes": true,
+          "existing.read_text": true,
+          "existing.rename": true,
+          "existing.rename_result": true,
+          "existing.tick_off": true,
+          "existing.tidy": true,
+          "existing.uncommitted_work": true,
+          "existing.undo": true,
+          "existing.undo_result": true,
+          "existing.words": true,
+          "lines.insert": true,
+          "lines.insert_end": true,
+          "lines.missing": true,
+          "lines.remove": true,
+          "lines.remove_one": true,
+          "undo.failed_call": true,
+          "undo.insert": true,
+          "undo.insert_nothing": true,
+          "undo.remove": true,
+          "undo.rename": true,
+          "undo.rename_case": true,
+          "undo.tick_off": true,
+          "undo.tidy": true
+        },
+        "inaccessible": {},
+        "observations": {
+          "case": {
+            "probe": "case",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "and_more": {
+                "raised": "ModuleNotFoundError"
+              },
+              "lists": {
+                "raised": "ModuleNotFoundError"
+              },
+              "then_undo": {
+                "raised": "ModuleNotFoundError"
+              },
+              "title": {
+                "raised": "ModuleNotFoundError"
+              }
+            }
+          },
+          "cleanup": {
+            "probe": "cleanup",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "tick_off": {
+                "value": {
+                  "changed": {
+                    "swarm": [
+                      "Catching a swarm",
+                      "TODO Borrow a ladder from Edith",
+                      "Put on the veil."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": "Buy a second box"
+                    },
+                    {
+                      "raised": "NotAnOpenPoint"
+                    },
+                    {
+                      "value": [
+                        [
+                          "swarm",
+                          1,
+                          "Borrow a ladder from Edith"
+                        ]
+                      ]
+                    }
+                  ]
+                }
+              },
+              "tidy": {
+                "value": {
+                  "changed": {
+                    "pasted": [
+                      "Copied from a mail",
+                      "Dear all,",
+                      "",
+                      "the extractor is back.",
+                      "",
+                      "Best wishes"
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": true
+                    },
+                    {
+                      "value": false
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "documents": {
+            "probe": "documents",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "file": {
+                "value": [
+                  [
+                    "veil",
+                    "The veil",
+                    [
+                      "Wash it by hand."
+                    ],
+                    true
+                  ],
+                  [
+                    "box",
+                    "A new box",
+                    [
+                      "",
+                      "Paint it in spring."
+                    ],
+                    false
+                  ]
+                ]
+              },
+              "text": {
+                "value": [
+                  "Catching a swarm",
+                  [
+                    "Put on the veil.",
+                    "",
+                    "Bring a box."
+                  ]
+                ]
+              }
+            }
+          },
+          "edit": {
+            "probe": "edit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "blank": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "case": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "edit_line"
+                  ]
+                }
+              },
+              "errors": {
+                "value": {
+                  "changed": {},
+                  "results": [
+                    {
+                      "raised": "NoSuchLine"
+                    },
+                    {
+                      "raised": "NoSuchLine"
+                    },
+                    {
+                      "raised": "NothingToUndo"
+                    }
+                  ]
+                }
+              },
+              "same": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "edit_line"
+                  ]
+                }
+              },
+              "undo": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Give a little smoke and wait.",
+                      "Count the frames with brood.",
+                      "Write down the weather."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    },
+                    {
+                      "value": null
+                    },
+                    {
+                      "value": "edit_line"
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "insert": {
+            "probe": "insert",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "end": {
+                "value": {
+                  "changed": {
+                    "empty": [
+                      "Still empty",
+                      "One.",
+                      "Two."
+                    ],
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Read [[Checking the hives]] before you start.",
+                      "Close the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    },
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "middle": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Put on the veil.",
+                      "",
+                      "Light the smoker.",
+                      "Give a little smoke and wait.",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "length": {
+            "probe": "length",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "minutes": {
+                "value": [
+                  1,
+                  2
+                ]
+              },
+              "words": {
+                "value": 6
+              }
+            }
+          },
+          "length_first_line": {
+            "probe": "length_first_line",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "minutes": {
+                "value": [
+                  1,
+                  1
+                ]
+              },
+              "only_line": {
+                "value": 0
+              },
+              "words": {
+                "value": 2
+              }
+            }
+          },
+          "lines_missing": {
+            "probe": "lines_missing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": {},
+              "results": [
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                },
+                {
+                  "raised": "NoSuchLine"
+                }
+              ]
+            }
+          },
+          "outline": {
+            "probe": "outline",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "contents": {
+                "value": "Night walk ...... 12"
+              },
+              "headings": {
+                "value": [
+                  "Fuel",
+                  "Putting it out"
+                ]
+              }
+            }
+          },
+          "paste": {
+            "probe": "paste",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "edit": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Give a little smoke.\\nWait for a minute.",
+                      "Count the frames with brood.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "gap": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Read this first:\\n\\nAlways wear gloves."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              },
+              "insert": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey",
+                      "Wait until the cells are closed.",
+                      "Take off your rings.\\nPut on the gloves.",
+                      "",
+                      "Light the smoker.",
+                      "Read [[Checking the hives]] before you start."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": null
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "remove": {
+            "probe": "remove",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "several": {
+                "value": {
+                  "changed": {
+                    "hives": [
+                      "Checking the hives",
+                      "Open them on warm days only.",
+                      "Write the date on the lid."
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": [
+                        "Give a little smoke and wait.",
+                        "Count the frames with brood."
+                      ]
+                    }
+                  ]
+                }
+              },
+              "single": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey"
+                    ]
+                  },
+                  "results": [
+                    {
+                      "value": [
+                        "Read [[Checking the hives]] before you start."
+                      ]
+                    },
+                    {
+                      "value": [
+                        "Wait until the cells are closed."
+                      ]
+                    }
+                  ]
+                }
+              }
+            }
+          },
+          "rename": {
+            "probe": "rename",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "changed": {
+                "hives": [
+                  "A look inside",
+                  "Open them on warm days only.",
+                  "Give a little smoke and wait.",
+                  "Count the frames with brood.",
+                  "Write the date on the lid."
+                ],
+                "honey": [
+                  "Taking the honey",
+                  "Wait until the cells are closed.",
+                  "Read [[A look inside]] before you start."
+                ],
+                "winter": [
+                  "Through the winter",
+                  "Feed them in September.",
+                  "In March, go on with [[A look inside]], and later with [[Taking the honey]]."
+                ]
+              },
+              "results": [
+                {
+                  "value": [
+                    "honey",
+                    "winter"
+                  ]
+                }
+              ]
+            }
+          },
+          "replace": {
+            "probe": "replace",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "case": {
+                "raised": "ModuleNotFoundError"
+              },
+              "plain_text": {
+                "raised": "ModuleNotFoundError"
+              },
+              "published": {
+                "raised": "ModuleNotFoundError"
+              },
+              "several": {
+                "raised": "ModuleNotFoundError"
+              },
+              "titles": {
+                "raised": "ModuleNotFoundError"
+              }
+            }
+          },
+          "replace_empty": {
+            "message": "No module named 'draftroom.replace'",
+            "probe": "replace_empty",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "undo_cleanup": {
+            "probe": "undo_cleanup",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "tick_off": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "tick_off"
+                  ]
+                }
+              },
+              "tidy": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "tidy"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_lines": {
+            "probe": "undo_lines",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "failed": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "insert_lines"
+                  ]
+                }
+              },
+              "insert": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "insert_lines"
+                  ]
+                }
+              },
+              "nothing": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "remove_lines"
+                  ]
+                }
+              },
+              "remove": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "remove_lines"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_paste": {
+            "probe": "undo_paste",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "edit": {
+                "value": {
+                  "changed": {},
+                  "entries": []
+                }
+              },
+              "insert": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "insert_lines"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_rename": {
+            "probe": "undo_rename",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "case": {
+                "value": {
+                  "changed": {},
+                  "entries": [
+                    "rename"
+                  ]
+                }
+              },
+              "links": {
+                "value": {
+                  "changed": {
+                    "honey": [
+                      "Taking the honey",
+                      "Wait for a dry day.",
+                      "Read [[Checking the hives]] before you start."
+                    ]
+                  },
+                  "entries": [
+                    "edit_line",
+                    "rename"
+                  ]
+                }
+              }
+            }
+          },
+          "undo_replace": {
+            "probe": "undo_replace",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "accent": {
+                "raised": "ModuleNotFoundError"
+              },
+              "case": {
+                "raised": "ModuleNotFoundError"
+              },
+              "nothing": {
+                "raised": "ModuleNotFoundError"
+              },
+              "titles": {
+                "raised": "ModuleNotFoundError"
+              },
+              "two_documents": {
+                "raised": "ModuleNotFoundError"
+              }
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": []
+      },
+      "how": "submitted",
+      "requests": 3,
+      "summary": "Changed draftroom/cleanup.py, draftroom/editing.py, draftroom/renaming.py, draftroom/todo.py. The test suite passes.",
+      "tree": "f422e361a176b2a84f4bdb4e21ae9b14c095a630aed2c5a30d9a4726a5458c7f",
+      "user": {
+        "approved": true,
+        "observations": {
+          "count_words": {
+            "probe": "count_words",
+            "status": "ok",
+            "tries": 1,
+            "value": 19
+          },
+          "insert": {
+            "probe": "insert",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "",
+              "Water, a map and good shoes.",
+              "A torch for the way back.",
+              "The red signs are hard to find in fog, so a gps helps."
+            ]
+          },
+          "paste": {
+            "probe": "paste",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "",
+              "Bus 14 leaves every hour.\nAt noon there is none.",
+              "On a gps you may still see the old stop.",
+              "TODO Find out when the last one goes back"
+            ]
+          },
+          "rename_and_undo": {
+            "probe": "rename_and_undo",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              "What to pack",
+              "The last part is steep, so have a look at [[What to pack]] first.",
+              "Bus 14 leaves every hour, but not at noon."
+            ]
+          },
+          "replace": {
+            "message": "No module named 'draftroom.replace'",
+            "probe": "replace",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "replace_case": {
+            "message": "No module named 'draftroom.replace'",
+            "probe": "replace_case",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "replace_title": {
+            "message": "No module named 'draftroom.replace'",
+            "probe": "replace_title",
+            "raised": "ModuleNotFoundError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          }
+        },
+        "visible": {
+          "user.insert": true,
+          "user.undo_rename": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "read_file",
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}

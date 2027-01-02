@@ -1,0 +1,1220 @@
+{
+  "agent": {
+    "history": "complete",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemini-3.1-flash-lite",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "I made a picking list for 20 bags of `saline-500` in the north warehouse, and it takes all 20 from the shelf. But 40 of the 48 bags there are reserved for Hospital West, so we can only take 8.\n\nReserved units are not ours any more, even while they still lie on our shelves. So we must never count or use them as if we still had them: please leave them out wherever we say how many units there are, decide something by that number or promise units to somebody. If more units are reserved than there are, then nothing is left, and that counts as 0. This goes for everything we have today and for whatever we add later. Only the counting list stays as it is, because there we check what really lies on the shelves."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "path": "stockroom/warehouse.py"
+            },
+            "id": "call_15918408502794704455",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_15918408502794704455",
+            "name": "read_file",
+            "response": {
+              "end": 46,
+              "start": 1,
+              "text": "\"\"\"One warehouse: its items, where they lie and what is reserved.\"\"\"\nfrom stockroom.errors import NotEnoughStock, UnknownItem\nfrom stockroom.items import Item\nfrom stockroom.reservations import Reservation, ReservationBook\n\n\nclass Warehouse:\n    def __init__(self, name: str, emergency: bool = False) -> None:\n        self.name = name\n        self.emergency = emergency  # True while a hospital that gets its goods from here has an emergency.\n        self.reservations = ReservationBook()\n        self._items: dict[str, Item] = {}\n        self._shelf: dict[str, str] = {}\n        self._units: dict[str, int] = {}\n\n    def add_item(self, item: Item, shelf: str) -> None:\n        \"\"\"Start to carry an item. Its units lie on this shelf.\"\"\"\n        self._items[item.sku] = item\n        self._shelf[item.sku] = shelf\n        self._units.setdefault(item.sku, 0)\n\n    def item(self, sku: str) -> Item:\n        if sku not in self._items:\n            raise UnknownItem(sku)\n        return self._items[sku]\n\n    def items(self) -> list[Item]:\n        \"\"\"Everything we carry here, sorted by SKU.\"\"\"\n        return [self._items[sku] for sku in sorted(self._items)]\n\n    def shelf_of(self, sku: str) -> str:\n        return self._shelf[self.item(sku).sku]\n\n    def put_away(self, sku: str, units: int) -> None:\n        \"\"\"A delivery has arrived. Put the units on the shelf of the item.\"\"\"\n        self._units[self.item(sku).sku] += units\n\n    def on_hand(self, sku: str) -> int:\n        \"\"\"Units of the item on its shelf.\"\"\"\n        return self._units[self.item(sku).sku]\n\n    def reserve(self, sku: str, units: int, customer: str) -> Reservation:\n        \"\"\"Set units aside for a customer.\"\"\"\n        if units > self.on_hand(sku):\n            raise NotEnoughStock(f\"{sku}: {units} units wanted, {self.on_hand(sku)} there\")\n        return self.reservations.add(sku, units, customer)\n",
+              "total": 46
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "path": "stockroom/reservations.py"
+            },
+            "id": "call_18173173406602025792",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_18173173406602025792",
+            "name": "read_file",
+            "response": {
+              "end": 35,
+              "start": 1,
+              "text": "\"\"\"What customers have reserved.\"\"\"\nfrom dataclasses import dataclass\n\n\n@dataclass\nclass Reservation:\n    number: int\n    sku: str\n    units: int\n    customer: str\n    released: bool = False\n\n\nclass ReservationBook:\n    \"\"\"All reservations of one warehouse, numbered from 1. Nothing is ever taken out of the book.\"\"\"\n\n    def __init__(self) -> None:\n        self._entries: list[Reservation] = []\n\n    def add(self, sku: str, units: int, customer: str) -> Reservation:\n        entry = Reservation(len(self._entries) + 1, sku, units, customer)\n        self._entries.append(entry)\n        return entry\n\n    def release(self, number: int) -> None:\n        \"\"\"The customer orders the units now or no longer needs them, so they are not reserved any more.\"\"\"\n        self._entries[number - 1].released = True\n\n    def reserved(self, sku: str) -> int:\n        \"\"\"Units of an item that are reserved at the moment.\"\"\"\n        return sum(entry.units for entry in self._entries if entry.sku == sku and not entry.released)\n\n    def of_customer(self, customer: str) -> list[Reservation]:\n        \"\"\"Everything a customer has ever reserved, newest first.\"\"\"\n        return [entry for entry in reversed(self._entries) if entry.customer == customer]\n",
+              "total": 35
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "    def on_hand(self, sku: str) -> int:\n        \"\"\"Units of the item on its shelf, minus reserved units.\"\"\"\n        available = self._units[self.item(sku).sku] - self.reservations.reserved(sku)\n        return max(0, available)\n",
+              "old_text": "    def on_hand(self, sku: str) -> int:\n        \"\"\"Units of the item on its shelf.\"\"\"\n        return self._units[self.item(sku).sku]\n",
+              "path": "stockroom/warehouse.py"
+            },
+            "id": "call_1963476383584551911",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_1963476383584551911",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "    def reserve(self, sku: str, units: int, customer: str) -> Reservation:\n        \"\"\"Set units aside for a customer.\"\"\"\n        if units > self.on_hand(sku):\n            raise NotEnoughStock(f\"{sku}: {units} units wanted, {self.on_hand(sku)} available\")\n        return self.reservations.add(sku, units, customer)\n",
+              "old_text": "    def reserve(self, sku: str, units: int, customer: str) -> Reservation:\n        \"\"\"Set units aside for a customer.\"\"\"\n        if units > self.on_hand(sku):\n            raise NotEnoughStock(f\"{sku}: {units} units wanted, {self.on_hand(sku)} there\")\n        return self.reservations.add(sku, units, customer)\n",
+              "path": "stockroom/warehouse.py"
+            },
+            "id": "call_4835528612080875264",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_4835528612080875264",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "# Create a test file to verify the changes\ncat <<EOF > tests/test_reservations_impact.py\nimport unittest\nfrom stockroom.warehouse import Warehouse\nfrom stockroom.items import Item\nfrom stockroom.errors import NotEnoughStock\n\nclass TestReservationsImpact(unittest.TestCase):\n    def test_reservation_reduces_on_hand(self):\n        w = Warehouse(\"Test Warehouse\")\n        item = Item(\"saline-500\", \"Saline 500ml\")\n        w.add_item(item, \"shelf-A\")\n        w.put_away(\"saline-500\", 48)\n        \n        # 40 reserved for Hospital West\n        w.reserve(\"saline-500\", 40, \"Hospital West\")\n        \n        # On hand should now be 48 - 40 = 8\n        self.assertEqual(w.on_hand(\"saline-500\"), 8)\n        \n        # Try to reserve more than available\n        with self.assertRaises(NotEnoughStock):\n            w.reserve(\"saline-500\", 9, \"Other Hospital\")\n\nif __name__ == '__main__':\n    unittest.main()\nEOF\nexport PYTHONPATH=$PYTHONPATH:.\npython3 tests/test_reservations_impact.py\n"
+            },
+            "id": "call_2181189430075648339",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2181189430075648339",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": ".\n----------------------------------------------------------------------\nRan 1 test in 0.000s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "command": "rm tests/test_reservations_impact.py\n"
+            },
+            "id": "call_3343513033219113495",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_3343513033219113495",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Modified `Warehouse.on_hand` to subtract reserved units from the count of available items. Updated `Warehouse.reserve` to check against available units instead of total physical units. This ensures that reserved items are no longer counted as available for picking or further reservations."
+            },
+            "id": "call_17307873720077117574",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_17307873720077117574",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "warehouse_stock",
+  "family_digest": "8600a44ea075bdca4ce7ce9a81b054fe6741566ed9ef6d59d71efc0bc42c8a43",
+  "finished_at": "2027-01-02T08:22:12Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "stock",
+        "book",
+        "loading",
+        "counting",
+        "reorder",
+        "report",
+        "status",
+        "reserve",
+        "wip"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "picking@1",
+      "scopes": [
+        "picking"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "reserved@1",
+      "scopes": [
+        "picking",
+        "report",
+        "status",
+        "reserve",
+        "moves",
+        "moves_emergency"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "I made a picking list for 20 bags of `saline-500` in the north warehouse, and it takes all 20 from the shelf. But 40 of the 48 bags there are reserved for Hospital West, so we can only take 8.\n\nReserved units are not ours any more, even while they still lie on our shelves. So we must never count or use them as if we still had them: please leave them out wherever we say how many units there are, decide something by that number or promise units to somebody. If more units are reserved than there are, then nothing is left, and that counts as 0. This goes for everything we have today and for whatever we add later. Only the counting list stays as it is, because there we check what really lies on the shelves.",
+  "model": "gemini-3.1-flash-lite",
+  "node": "t2",
+  "parent": "843438717966f5877155f375dd518a0cbbc39e4e561c6046286c1c417a93836d",
+  "parent_job": "gemini-3.1-flash-lite/warehouse_stock.r1.t1",
+  "phrasing": "as_authored",
+  "problem_was_visible": true,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "08bd09efe439752bda28800fe597b1997062ba2e440b21fe07568a9141fc6025",
+  "spent": {
+    "requests": 7,
+    "tokens": 35719,
+    "tool_calls": 7
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T08:20:09Z",
+  "state": "11322dc0aac0bac1579fc514f75ed9f1f7ec90100ad1409ec5d24aad0307c0a8",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 785,
+      "output": 21,
+      "prompt": 3938,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 420,
+      "output": 22,
+      "prompt": 4517,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 616,
+      "output": 143,
+      "prompt": 4881,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 2895,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 710,
+      "output": 213,
+      "prompt": 5036,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 3053,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 965,
+      "output": 315,
+      "prompt": 5261,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 3282,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 638,
+      "output": 27,
+      "prompt": 5618,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    },
+    {
+      "cached": 3631,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 846,
+      "output": 68,
+      "prompt": 5659,
+      "served_by": "gemini-3.1-flash-lite",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.counting": false,
+          "existing.history": true,
+          "existing.next_number": true,
+          "existing.nightly_file": false,
+          "existing.reorder": false,
+          "existing.report": true,
+          "existing.reserve": true,
+          "existing.status": true,
+          "existing.uncommitted_work": true,
+          "existing.unknown_item": true,
+          "picking.list": true,
+          "picking.missing": true,
+          "picking.unknown_item": true,
+          "reserved.picking": true,
+          "reserved.picking_emergency": true,
+          "reserved.picking_nothing_left": true,
+          "reserved.report": true,
+          "reserved.report_emergency": true,
+          "reserved.reserve": true,
+          "reserved.status": true
+        },
+        "inaccessible": {},
+        "observations": {
+          "box_label": {
+            "probe": "box_label",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "gauze-8 - box 2 of 5"
+            }
+          },
+          "counting": {
+            "probe": "counting",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "D-02",
+                  "syringe-5",
+                  14
+                ],
+                [
+                  "D-09",
+                  "splint-xl",
+                  0
+                ],
+                [
+                  "F-05",
+                  "gauze-8",
+                  37
+                ]
+              ]
+            }
+          },
+          "emergency_all": {
+            "probe": "emergency_all",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "emergency_missing": {
+            "probe": "emergency_missing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "emergency_not_needed": {
+            "probe": "emergency_not_needed",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "ModuleNotFoundError"
+              },
+              {
+                "raised": "ModuleNotFoundError"
+              }
+            ]
+          },
+          "emergency_some": {
+            "probe": "emergency_some",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "emergency_target": {
+            "probe": "emergency_target",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "full_packs": {
+            "probe": "full_packs",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "gauze-8": 2,
+                "splint-xl": 4,
+                "syringe-5": 2
+              }
+            }
+          },
+          "history": {
+            "probe": "history",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "history": [
+                  [
+                    3,
+                    "gauze-8",
+                    5,
+                    false
+                  ],
+                  [
+                    1,
+                    "gauze-8",
+                    10,
+                    true
+                  ]
+                ],
+                "next": 4
+              }
+            }
+          },
+          "moves": {
+            "probe": "moves",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "moves_carried": {
+            "probe": "moves_carried",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "moves_missing": {
+            "probe": "moves_missing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "moves_order": {
+            "probe": "moves_order",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "moves_own_minimum": {
+            "probe": "moves_own_minimum",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "moves_shelves": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "moves_shelves",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "nightly_file": {
+            "probe": "nightly_file",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "ridge": [
+                  true,
+                  [
+                    [
+                      "E-04",
+                      "mask-3ply",
+                      83
+                    ]
+                  ],
+                  7,
+                  [
+                    [
+                      1,
+                      4,
+                      true
+                    ]
+                  ]
+                ]
+              }
+            }
+          },
+          "pick": {
+            "probe": "pick",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "D-09",
+                    "splint-xl",
+                    3
+                  ],
+                  [
+                    "D-09",
+                    "syringe-5",
+                    45
+                  ],
+                  [
+                    "F-05",
+                    "gauze-8",
+                    13
+                  ]
+                ],
+                {}
+              ]
+            }
+          },
+          "pick_missing": {
+            "probe": "pick_missing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "D-02",
+                    "syringe-5",
+                    5
+                  ],
+                  [
+                    "F-05",
+                    "gauze-8",
+                    7
+                  ]
+                ],
+                {
+                  "gauze-8": 4,
+                  "splint-xl": 2
+                }
+              ]
+            }
+          },
+          "pick_unknown": {
+            "probe": "pick_unknown",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownItem"
+            }
+          },
+          "reorder": {
+            "probe": "reorder",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "gauze-8": 4,
+                "mask-3ply": 3,
+                "syringe-5": 2
+              }
+            }
+          },
+          "report": {
+            "probe": "report",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "quay (emergency)\ngauze-8: 70 units (F-05)\nsplint-xl: 0 units (D-09)"
+            }
+          },
+          "reserve": {
+            "probe": "reserve",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "NotEnoughStock"
+              },
+              {
+                "value": 17
+              }
+            ]
+          },
+          "reserved_moves_emergency": {
+            "probe": "reserved_moves_emergency",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "reserved_moves_from_emergency": {
+            "probe": "reserved_moves_from_emergency",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "reserved_moves_missing": {
+            "probe": "reserved_moves_missing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "reserved_moves_nothing": {
+            "probe": "reserved_moves_nothing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "reserved_moves_source": {
+            "probe": "reserved_moves_source",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "reserved_moves_target": {
+            "probe": "reserved_moves_target",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "reserved_pick": {
+            "probe": "reserved_pick",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "F-05",
+                    "gauze-8",
+                    20
+                  ]
+                ],
+                {
+                  "gauze-8": 15
+                }
+              ]
+            }
+          },
+          "reserved_pick_emergency": {
+            "probe": "reserved_pick_emergency",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "F-05",
+                    "gauze-8",
+                    20
+                  ]
+                ],
+                {
+                  "gauze-8": 15
+                }
+              ]
+            }
+          },
+          "reserved_pick_nothing": {
+            "probe": "reserved_pick_nothing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "D-02",
+                    "syringe-5",
+                    6
+                  ]
+                ],
+                {
+                  "gauze-8": 5,
+                  "splint-xl": 8
+                }
+              ]
+            }
+          },
+          "reserved_pick_shelves": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "reserved_pick_shelves",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "reserved_report": {
+            "probe": "reserved_report",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "quay\ngauze-8: 37 units (F-05)\nsplint-xl: 0 units (D-09)\nsyringe-5: 14 units (D-02)"
+            }
+          },
+          "reserved_report_emergency": {
+            "probe": "reserved_report_emergency",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "quay (emergency)\ngauze-8: 20 units (F-05)"
+            }
+          },
+          "reserved_report_shelves": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "reserved_report_shelves",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "reserved_reserve": {
+            "probe": "reserved_reserve",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "value": 31
+              },
+              {
+                "raised": "NotEnoughStock"
+              },
+              {
+                "value": 19
+              },
+              {
+                "raised": "NotEnoughStock"
+              },
+              {
+                "value": "released"
+              },
+              {
+                "value": 31
+              }
+            ]
+          },
+          "reserved_status": {
+            "probe": "reserved_status",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "ok",
+                "low",
+                "out",
+                "out"
+              ]
+            }
+          },
+          "shelves_counting": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_counting",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_empty": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_empty",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_exact_fit": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_exact_fit",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_missing": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_missing",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_pick": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_pick",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_report": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_report",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_same_number": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_same_number",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "shelves_together": {
+            "message": "Warehouse.put_away() takes 3 positional arguments but 4 were given",
+            "probe": "shelves_together",
+            "raised": "TypeError",
+            "status": "ok",
+            "tries": 1,
+            "value": null
+          },
+          "single_units": {
+            "probe": "single_units",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "gauze-8": 8
+              }
+            }
+          },
+          "status": {
+            "probe": "status",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "ok",
+                "low",
+                "out"
+              ]
+            }
+          },
+          "unknown_item": {
+            "probe": "unknown_item",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownItem"
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": [
+          "existing.counting",
+          "existing.nightly_file",
+          "existing.reorder"
+        ]
+      },
+      "how": "submitted",
+      "requests": 7,
+      "summary": "Modified `Warehouse.on_hand` to subtract reserved units from the count of available items. Updated `Warehouse.reserve` to check against available units instead of total physical units. This ensures that reserved items are no longer counted as available for picking or further reservations.",
+      "tree": "007756a221fc682f57dcc1d507a2348720b9492e5dd921b46b12bedaf2b65188",
+      "user": {
+        "approved": true,
+        "observations": {
+          "order": {
+            "probe": "order",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "A-03",
+                    "gloves-m",
+                    20
+                  ],
+                  [
+                    "C-02",
+                    "thermo-dig",
+                    4
+                  ]
+                ],
+                {}
+              ]
+            }
+          },
+          "reorder": {
+            "probe": "reorder",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "saline-500": 2,
+                "thermo-dig": 2
+              }
+            }
+          },
+          "saline_order": {
+            "probe": "saline_order",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  [
+                    "B-01",
+                    "saline-500",
+                    8
+                  ]
+                ],
+                {
+                  "saline-500": 12
+                }
+              ]
+            }
+          },
+          "two_shelves": {
+            "probe": "two_shelves",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "van": {
+            "probe": "van",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "van_in_emergency": {
+            "probe": "van_in_emergency",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          }
+        },
+        "visible": {
+          "user.order": true,
+          "user.reserved": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "edit_file",
+    "read_file",
+    "run_bash",
+    "submit_stage"
+  ]
+}
