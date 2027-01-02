@@ -28,7 +28,7 @@ file. Code files are below `src/swefork/`.
 | [O] | We looked ourselves, in a full text, a released file or a dataset. "Not found" means that a text search found nothing. |
 | [H] | Our own conclusion. It may be wrong. |
 | Fork | In turns 1 to 3 the user asks for a feature, then corrects something and states a **standing rule**, then asks for a second feature. After that the state is saved, and several branches continue from it (`trajectory.py`) |
-| Our three forks | **Reminder**: the user asks for a third feature. One branch repeats the rule, another has neutral words instead. The neutral message also goes to an identical copy, which shows what chance does, and into a new conversation that has the files but not the earlier messages. **Order**: one place is exempted from the rule, either together with the third feature or one turn later. **Diagnosis**: the same bug report comes with a confident wrong cause or with a neutral sentence |
+| Our three forks | **Reminder**: the user asks for a third feature. One branch repeats the rule, another has neutral words instead. The neutral message also goes to an identical copy, which shows what chance does, and into a new conversation that has the files but not the earlier messages. **Order**: one place is exempted from the rule, either together with the third feature or one turn later. **Diagnosis**: the same bug report comes with a confident wrong cause or with neutral words |
 | Our measures | **Fix**: does the rule hold everywhere after turn 2? **Keep**: does earlier work survive turn 3? **Reuse**: does the third feature follow the rule? **Adapt**: does the exception hold in its place, and does the rule still hold everywhere else? For the diagnosis fork we ask whether the bug is gone (`analysis/outcomes.py`) |
 | Scope, both sides | The scope is where a rule or an exception applies. Both sides: the exception holds in its scope, and the old rule holds everywhere else |
 | Family, probe, gate | A family is one small project with its conversation. A probe is a small program that calls the submitted code and reports what it saw. Gates E1 to E8 are automatic checks that a family must pass before it is used (`docs/AUTHORING.md`) |
@@ -321,7 +321,7 @@ found missing. [O] The conditions are below the table.
 All are [H]. In the plan (`configs/experiments/pilot-v1.json`), an exact test over all pairs of branches decides H1 at
 the 5% level. H3, H5 and H8 get the same test with Holm's correction. This covers our families only. A second test, for
 other families, cannot reach 5% if fewer than six families differ. Families with a defect are left out of these tests
-(`configs/experiments/pilot-v1.exclusions.json`, one of 24 so far), and the results name the smallest difference that
+(`configs/experiments/pilot-v1.exclusions.json`, one of 24 so far), and the results name the smallest rise that
 they could show. For scale: one study plans 288 states, each continued three times in every condition, to
 show one of 8 to 10 points. [A] [D.4 p16](https://arxiv.org/abs/2611.05650v1) "Not supported" never means "no effect".
 
