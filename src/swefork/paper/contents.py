@@ -23,6 +23,7 @@ from swefork.util.jsonio import read_json, write_json
 ANALYSIS = "results/analysis"
 LIVE, SUITE, CONTROLS, SCALING = (f"{ANALYSIS}/{name}.json" for name in ("pilot-v1", "suite", "controls", "scaling"))
 ALL_FAMILIES = f"{ANALYSIS}/pilot-v1.all-families.json"  # Also the families that the second look took out.
+LEFT_OUT = "configs/experiments/pilot-v1.exclusions.json"
 AGENTLOGS, DATACLAW, AUDIT = (f"results/traces/{name}.json" for name in ("agentlogs", "dataclaw", "audit"))
 RELATED = "paper/related_work.json"  # What other papers say, with the pages.
 NOTHING = "\u2013"
@@ -84,6 +85,17 @@ EXAMPLES = {"hides something": "catalog_storefront", "prescribes a calculation":
 FAULTS = {
     "new_request": "New request", "standing_rule": "Standing rule", "exception": "Exception",
     "old_behavior": "Old behavior left", "earlier_request": "Earlier request", "repository": "Existing code"}
+
+# What a submission got wrong in each family that is left out. The judges' own words are in results/second_look.
+GAPS = {
+    "document_journal": "Replacing a text by the same text changes nothing, but it made an entry in the journal, and "
+                        "the next `undo` took back nothing. By the rule, there is no entry if nothing changes.",
+    "file_vault": "At the top level, a file with the path `../../logo.png` was stored as `logo.png`. By the rule, a "
+                  "path that leads out of its folder is refused.",
+    "jsonl_pipeline": "After a field that contains a line break, rejected records of a CSV file were noted with a "
+                      "wrong line. By the rule, each is noted with the number of its line.",
+    "library_loans": "On a day on which the library is closed, the overview of loans counted one day too many for late "
+                     "books. By the rule, such days never count."}
 
 # What a conversation must show to get past each filter of the trace study.
 GATES = {
@@ -310,11 +322,18 @@ def _policies(root: Path) -> Table:
 
 
 def _suite(root: Path) -> Table:
+    """A star marks the families that are left out of the results about models."""
     rows: list[list[Cell]] = []
+    left_out = read_json(root / LEFT_OUT)
     for slug, family in sorted(read_json(root / SUITE)["rows"].items()):
-        rows.append([f"`{slug}`", family["standing_rule"], family["exception"],
+        rows.append([f"`{slug}`" + (" \\*" if slug in left_out else ""), family["standing_rule"], family["exception"],
                      *(Claim(SUITE, f"rows/{slug}/{column}", "int") for column in ("lines", "checks"))])
     return Table(["Family", "Standing rule", "Exception", "Lines", "Checks"], "lllrr", rows)
+
+
+def _left_out(root: Path) -> Table:
+    return Table(["Family", "What was wrong, and no check noticed"], "ll",
+                 [[f"`{slug}`", GAPS[slug]] for slug in sorted(read_json(root / LEFT_OUT))])
 
 
 def _examples(root: Path) -> Table:
@@ -382,7 +401,7 @@ def _scaling(root: Path) -> Table:
 
 TABLES: dict[str, Callable[[Path], Table]] = {
     "related": _related, "tree": _tree, "examples": _examples, "suite": _suite, "policies": _policies,
-    "graders": _graders,
+    "graders": _graders, "left_out": _left_out,
     "capabilities": _capabilities, "turns": _turns, "failures": _failures, "forks": _forks,
     "forks_by_model": _forks_by_model, "forks_all": lambda root: _forks(root, ALL_FAMILIES),
     "completion": _completion, "reasoning": _reasoning, "effort": _effort, "service": _service,

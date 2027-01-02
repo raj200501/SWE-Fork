@@ -14,7 +14,8 @@ and counted the numbers again from the raw records, most of them with programs t
 (`recount/`, with a list of the mistakes that they found). But all of these were agents of the same kind. They can share
 a blind spot, and a message that is clear to them need not be clear to the models we test. No person has solved or tried
 out a finished family. And our checks have gaps: we know some from small changes of the right code (Section 5.3), and
-the second look found one that led us to leave out a family (Section 7.2). There can be more.
+the second look found more, for which we left out {{look.left_out}} families (Section 7.2). There can be others in the
+families that remain.
 
 **The user is a program with one wording.** It is clear, patient and consistent, and real people are not always like
 this. Other wordings of the reminder or of the wrong explanation may act differently. The neutral words in the other

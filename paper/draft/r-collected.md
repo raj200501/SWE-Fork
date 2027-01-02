@@ -18,10 +18,16 @@ wrong, in {{look.unfair}} that the check was unfair, in {{look.misleading}} that
 {{look.unsure}} they were unsure. The judges also looked at {{look.objections}} objections of the simulated user to work
 without a failed check [[...]]. And they looked at {{look.accepted}} submissions in which no check had failed. In
 {{look.right}} of them they found no fault either, in {{look.other}} another fault that our checks do not look for, and
-in {{look.broken}} that the rule was broken. So {{look.left_out}} family is left out for all models: `jsonl_pipeline`.
-Its rule wants every rejected record to be noted with the number of its line. After a CSV field that contains a line
-break, one submission noted the wrong line, and no check noticed. [[MORE FAMILIES, IF ANY, EACH WITH ITS REASON.]]
+in {{look.broken}} that the rule was broken, always in a special case. For example, a path with two steps up,
+`../../logo.png`, was accepted at the top level, and our checks had tried only one step. So {{look.left_out}} families
+are left out for all models, and {{look.kept}} remain. Table @left_out@ in Appendix B gives the reasons.
 
-All results of live turns below are without this family. Only these count everything that was played: Table
-@completion@, Table @service@, the search for the marker string, and the size of the stored data (Appendix G). The
-comparison with all families is also given, in Section 7.4 and Appendix B.
+This says two things about our checks. Work that they reject is really wrong, as far as the judges can tell. But work
+that passes can still break the rule in a case that we did not think of, also in the families that remain, because the
+judges looked at two such submissions of each family at most. So every share of turns that follow a rule can be a little
+too high. A comparison of two branches suffers less, because both meet the same checks. And only a family in which a
+submission passed every check of T4 or T5 can be left out for this reason. So those that remain may be the harder ones.
+
+All results of live turns below are without the families left out. Only these count everything that was played: Table
+@completion@, Table @service@, the search for the marker string, and the size of the stored data (Appendix G).
+Section 7.4 gives the main comparison with all families, too, and Appendix B the others.

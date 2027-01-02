@@ -321,9 +321,9 @@ found missing. [O] The conditions are below the table.
 All are [H]. In the plan (`configs/experiments/pilot-v1.json`), an exact test over all pairs of branches decides H1 at
 the 5% level. H3, H5 and H8 get the same test with Holm's correction. This covers our families only. A second test, for
 other families, cannot reach 5% if fewer than six families differ. Families with a defect are left out of these tests
-(`configs/experiments/pilot-v1.exclusions.json`, one of 24 so far), and the results name the smallest rise that
-they could show. For scale: one study plans 288 states, each continued three times in every condition, to
-show one of 8 to 10 points. [A] [D.4 p16](https://arxiv.org/abs/2611.05650v1) "Not supported" never means "no effect".
+(`configs/experiments/pilot-v1.exclusions.json` lists them), and the results name the smallest rise that they could
+show. For scale: one study plans 288 states, each continued three times in every condition, to show one of 8 to 10
+points. [A] [D.4 p16](https://arxiv.org/abs/2611.05650v1) "Not supported" never means "no effect".
 
 | Hypothesis | Test | Not supported if | Contradicted if |
 |---|---|---|---|

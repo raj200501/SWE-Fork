@@ -85,6 +85,7 @@ def second_look(root, records, out):
         kind[row["verdict"]] += 1
     out["look.checks"], out["look.objections"] = o.number(rejected.total()), o.number(objected.total())
     out["look.accepted"], out["look.left_out"] = o.number(accepted.total()), o.number(len(records.excluded))
+    out["look.kept"] = o.number(len(set(records.families) - records.excluded))
     for name, kind, verdict in (
             ("wrong", rejected, "work is wrong"), ("unfair", rejected, "check is unfair"),
             ("misleading", rejected, "message is misleading"), ("unsure", rejected, "unsure"),

@@ -6,11 +6,12 @@ The first experiment ran from {{collected.from}}, to {{collected.to}}, with nine
 
 - **Does a reminder help?** We compare pairs of turns that start from the same saved state. In one, the user repeats the
   rule for the new feature. In the other, neutral words take its place. The new feature followed the rule in
-  {{h1.second}} of the turns with the reminder and in {{h1.first}} without it, if every task counts the same: {{h1.lift}}
-  points from {{h1.pairs}} pairs (95% interval {{h1.ci}}, {{h1.p}}). [[effect h1 = up: So the reminder helped in
-  these tasks. | down: So the reminder did harm in these tasks. | none: So we did not find an effect.]]
-  [[others h1 = both: We expect this, on average, in other tasks of this kind, too. | here: Whether other tasks would
-  show this stays open. | family: | none:]]
+  {{h1.second}} of the turns with the reminder and in {{h1.first}} without it, if every task counts the same:
+  {{h1.lift}} points from {{h1.pairs}} pairs (95% interval {{h1.ci}}, {{h1.p}}). {{look.left_out}} of the
+  {{suite.families}} tasks do not count here, because an independent look at the work found a gap in their checks.
+  [[effect h1 = up: So the reminder helped in these tasks. | down: So the reminder did harm in these tasks. | none: So
+  we did not find an effect.]] [[others h1 = both: We expect this, on average, in other tasks of this kind, too. | here:
+  Whether other tasks would show this stays open. | family: | none:]]
 - **How much is chance?** In {{placebo.disagree}} pairs, only one of two runs with the identical message followed the
   rule.
 - **Is it enough that the user is satisfied?** The simulated user tries out every result, but only with a few checks. Of

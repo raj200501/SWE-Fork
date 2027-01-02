@@ -96,9 +96,21 @@ def test_the_table_of_scripted_agents_says_what_each_one_plays():
 
 def test_tables_of_the_suite(results, tmp_path):
     write_json(tmp_path / contents.SUITE, describe_suite([FAMILY], results))
+    write_json(tmp_path / contents.LEFT_OUT, {})
     text = contents.TABLES["suite"](tmp_path).markdown("suite", tmp_path)
-    assert "| Customers never see internal notes, on any page or in anything we send. | " in text
+    assert "| `helpdesk_portal` | Customers never see internal notes, on any page or in anything we send. | " in text
     assert f"{len(FAMILY.checks)}<!--t.suite.1.5-->" in text
+    write_json(tmp_path / contents.LEFT_OUT, {FAMILY.slug: "the reason"})
+    assert "| `helpdesk_portal` \\* | Customers" in contents.TABLES["suite"](tmp_path).markdown("suite", tmp_path)
+
+
+def test_the_paper_says_of_every_family_why_it_is_left_out():
+    """A new round of the second look can leave out another one. Then the paper needs a sentence about it."""
+    table, left_out = contents.TABLES["left_out"](ROOT), read_json(ROOT / contents.LEFT_OUT)
+    assert set(contents.GAPS) == set(left_out)
+    assert [row[0] for row in table.rows] == [f"`{slug}`" for slug in sorted(left_out)]
+    stars = [row[0] for row in contents.TABLES["suite"](ROOT).rows if row[0].endswith("*")]
+    assert [name.split()[0] for name in stars] == [row[0] for row in table.rows]
 
 
 def test_the_checks_behind_a_capability_are_counted(results):
@@ -111,7 +123,7 @@ def test_the_checks_behind_a_capability_are_counted(results):
 
 def test_the_short_table_shows_families_of_the_suite():
     table = contents.TABLES["examples"](ROOT)
-    suite = {row[0]: row[1:3] for row in contents.TABLES["suite"](ROOT).rows}
+    suite = {row[0].split()[0]: row[1:3] for row in contents.TABLES["suite"](ROOT).rows}
     assert len(table.rows) == 4 and all(suite[slug] == rules for _, slug, *rules in table.rows)
 
 

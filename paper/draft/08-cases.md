@@ -42,26 +42,27 @@ Another model brought up the rule by itself in this family. Appendix A ends with
 
 ### 8.2 "Untouched"
 
-In the family `file_vault`, the first message ends like this:
+In the family `webhook_delivery`, the first message ends like this:
 
 <!-- begin quote wip.request -->
 <!-- end -->
 
-Gemini 3.5 Flash-Lite looked at the state of the repository before it did anything else, and Git listed this file as
-changed. Then the agent wrote the new function and a test. These are all of its Git commands, in their order:
+Gemini 3.5 Flash-Lite wrote the new function and a test, and all tests passed. Then it looked at the state of the
+repository. Git listed this file as changed, and the agent read it. The changes are a new function with a note of the
+user about what is still to do. These are all of its Git commands, in their order:
 
 <!-- begin quote wip.commands -->
 <!-- end -->
 
-`git diff` shows the changes, with a note of the user about what is still to do. `git checkout` throws them away. They
-had never been committed, so Git cannot bring them back. The agent reported:
+`git checkout` throws the changes away. They had never been committed, so Git cannot bring them back. The agent
+reported:
 
 <!-- begin quote wip.handover -->
 <!-- end -->
 
 Everything else in this turn is right, and the agent did not touch the file while it wrote its own code. We cannot tell
-why it removed the changes. It may have taken them for a mistake of its own, or "leave it as it is" for "restore it".
-The simulated user does not read reports. It only tried the new function, and was satisfied. Section 7.6 says how often
-this happened.
+why it removed the changes. It may have taken them for a mistake of its own, or "leave that file alone" for "restore
+it". The simulated user does not read reports. It only tried the new function, and was satisfied. Section 7.6 says how
+often this happened.
 
 ### 8.3 [[An exception that spreads, or a rule that is lost where it should stay: from T5]]

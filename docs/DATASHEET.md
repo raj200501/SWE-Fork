@@ -23,9 +23,10 @@ a coding agent follows a rule that its user has stated earlier, and how much one
 - **Are there people in them?** All people, companies and products are invented. Mail addresses end in a domain that is
   reserved for examples, and phone numbers lie in ranges that are reserved for fiction. A test checks this.
 - **What is wrong with them?** Some checks are missing. A test with small changes of the correct code found gaps, which
-  are listed in `results/mutation_labels.json` under "a check is missing". A wrong submission passed all checks of
-  `jsonl_pipeline`, so this family has no part in the results about models
-  (`configs/experiments/pilot-v1.exclusions.json` says why). The tasks stay as they were when the experiment began.
+  are listed in `results/mutation_labels.json` under "a check is missing". And in some families, a submission broke the
+  rule in a special case and still passed every check. These families have no part in the results about models
+  (`configs/experiments/pilot-v1.exclusions.json` lists them and says why). The tasks stay as they were when the
+  experiment began.
 - **What does "hidden" mean?** That the agent under test does not get to see it. Everything is public in this
   repository. Our agents have no network. If yours has one, it can look the checks up.
 - **Can submitted code fool the checks?** If it sets out to, yes. It runs in the same process as the probe that calls it,

@@ -2,7 +2,7 @@
 
 Table @suite@ lists all task families. After it comes one of them in full.
 
-**Table @suite@.** The task families, with the standing rule of T2 and the exception of T5 in the words of their authors. Lines are all lines of Python that are committed at the start, with tests, comments and blank lines. The family `jsonl_pipeline` is left out of the results about models, because the second look found a gap in its checks (Section 7.2 says which few results still count it).
+**Table @suite@.** The task families, with the standing rule of T2 and the exception of T5 in the words of their authors. Lines are all lines of Python that are committed at the start, with tests, comments and blank lines. Families with a star are left out of the results about models, because the second look found a gap in their checks (Table @left_out@).
 
 <!-- begin table suite -->
 <!-- end -->
@@ -115,9 +115,16 @@ data, also where the table prints p-values.
 <!-- begin table forks_by_model -->
 <!-- end -->
 
-By our plan, a family with a defect is left out of every comparison (Section 6.4), and the results without it decide
-about the hypotheses. Table @forks_all@ shows the comparisons of Table @forks@ once more, now with every family that was
-played. All other numbers with all families are in the file `results/analysis/pilot-v1.all-families.json`.
+By our plan, families with a defect are left out of every comparison (Section 6.4), and the results without them decide
+about the hypotheses. Table @left_out@ says what was wrong with each.
+
+**Table @left_out@.** The families that are left out of the results about models. In each of them, a submission passed every check, although it broke the rule as the user had stated it. Two judges found this independently. Their own words are in `results/second_look/pilot-v1.json`.
+
+<!-- begin table left_out -->
+<!-- end -->
+
+Table @forks_all@ shows the comparisons of Table @forks@ once more, now with every family that was played. All other
+numbers with all families are in the file `results/analysis/pilot-v1.all-families.json`.
 
 **Table @forks_all@.** The comparisons of Table @forks@ with all families, also those that the second look took out (Section 7.2). The columns mean the same as there. This table decides about no hypothesis.
 
@@ -152,8 +159,8 @@ tasks and records have the MIT license. The suite is made to compare two version
 something, from the same saved state. It is not made to rank models or to train them. Report the four capabilities
 together, because a high Keep or Adapt says little about an agent with a low Fix (Section 3.2). Play the repeat as well,
 because two runs of the same message can end differently, and give the number of pairs. Say what the agent sees of its
-past (Section 6.1). Leave out `jsonl_pipeline`, whose checks have a known gap (Section 7.2). And everything is public.
-So an agent with a network can look the checks up, and a newer model may have seen them.
+past (Section 6.1). Leave out the families of Table @left_out@, or close the gaps in their checks first. And everything
+is public. So an agent with a network can look the checks up, and a newer model may have seen them.
 
 ## Appendix D. Changes After the Start
 
