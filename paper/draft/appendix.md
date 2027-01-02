@@ -178,9 +178,10 @@ repository shows all others, too. The plan itself, the tasks, their checks and t
   is played. What the models had done until then was no reason for the change. The new version also handles rare cases
   better: it halts if an answer does not name its model, it does not follow redirects to other addresses, and it
   understands quota messages that do not name a quota.
-- *The suite.* Two gates have become stricter. E7 now also compares the errors that a probe met, and not only the
-  values. E8 now also searches for the whole text of every hidden file. All families have passed both again. And five of
-  the scripted agents play more turns than before (Table @policies@).
+- *The suite.* Three gates have become stricter. E1 also limits how long a file may be and what it may import, and it
+  now does so for every version of a file and not only for the last one. E7 now also compares the errors that a probe
+  met, and not only the values. E8 now also searches for the whole text of every hidden file. All families have passed
+  the three again. And five of the scripted agents play more turns than before (Table @policies@).
 - *The second look* (Section 6.4). A family with too few faultless submissions in one round now gets the rest in a later
   one, as the plan asks. And if a value is missing, the judges now see the error that came instead. No case had been
   judged before these two changes.

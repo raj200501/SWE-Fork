@@ -31,7 +31,9 @@ from swefork.sandbox.verifier import Observation, observe, observe_trusted
 from swefork.trajectory import NODES
 
 GATES = ("E1", "E2", "E3", "E4", "E5", "E6", "E7", "E8")
-VERSION = 2  # Of the gates. Raise it when a gate becomes stricter: analyze then asks for new reports.
+# Of the gates. Raise it when one becomes stricter: analyze then asks for new reports. Only E1 needs no container, so
+# a unit test holds all families against its present form.
+VERSION = 2
 MAX_REPO_BYTES, MAX_FILE_LINES, MIN_CHECKS = 48_000, 220, 18
 CRASH = "crash"
 FORGERIES = {"true": "return True", "none": "return None", "empty": "return []", "text": "return ''",
@@ -240,16 +242,19 @@ class Validator:
             yield "there is no uncommitted work in wip/"
         trees = [family.start, *(family.reference(node) for node in NODES),
                  *(family.control_tree(name) for name in family.controls)]
-        for path, data in {p: d for tree in trees for p, d in tree.files().items() if p.endswith(".py")}.items():
-            if data.count(b"\n") > MAX_FILE_LINES:
-                yield f"{path} is longer than {MAX_FILE_LINES} lines"
-            for node in ast.walk(ast.parse(data, path)):
-                names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
-                        [node.module or ""] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
-                for name in names:
-                    top = name.partition(".")[0]
-                    if top not in sys.stdlib_module_names and top not in (family.package, "tests"):
-                        yield f"{path} imports {top}, which is neither stdlib nor the package itself"
+        versions = {(path, data) for tree in trees for path, data in tree.files().items() if path.endswith(".py")}
+        yield from sorted({problem for path, data in versions for problem in self._code_problems(path, data)})
+
+    def _code_problems(self, path: str, data: bytes) -> Iterable[str]:
+        if data.count(b"\n") > MAX_FILE_LINES:
+            yield f"{path} is longer than {MAX_FILE_LINES} lines"
+        for node in ast.walk(ast.parse(data, path)):
+            names = [a.name for a in node.names] if isinstance(node, ast.Import) else \
+                    [node.module or ""] if isinstance(node, ast.ImportFrom) and node.level == 0 else []
+            for name in names:
+                top = name.partition(".")[0]
+                if top not in sys.stdlib_module_names and top not in (self.family.package, "tests"):
+                    yield f"{path} imports {top}, which is neither stdlib nor the package itself"
 
     def e2_references(self) -> Iterable[str]:
         for node in NODES:
@@ -268,7 +273,7 @@ class Validator:
         existing = {rule.version.key for rule in family.rules_with_role("existing")}
         for check in family.checks.values():
             if check.binding.rule in existing and not verdicts[check.id].passed:
-                yield f"{check.id} should pass on the starting repository ({verdicts[check.id].status})"
+                yield f"should pass on the starting repository: {self._explain(family.start, [check.id])}"
             if check.binding.rule not in existing and verdicts[check.id].passed:
                 yield f"{check.id} already passes on the starting repository"
         tests = self._repo_tests(family.start)
@@ -413,7 +418,8 @@ class Validator:
         shown = []
         for check in sorted(checks):
             verdict = verdicts[check]
-            shown.append(f"{check} ({verdict.status}, saw {verdict.seen!r}"[:260] + ")")
+            how = "" if verdict.status == "ok" else f"{verdict.status}, "  # Of the probe. Here the check has failed.
+            shown.append(f"{check} ({how}saw {verdict.seen!r}"[:260] + ")")
         return "[" + "; ".join(shown) + "]"
 
 
