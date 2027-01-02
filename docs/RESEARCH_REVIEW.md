@@ -52,11 +52,11 @@ file. Code files are below `src/swefork/`.
   and some works grade outside of the agent's container and attack their own grader (sections 5 and 7).
 
 **We therefore do not claim** to be first with any single part. Section 7 names an earlier source for each. **What
-remains** is a combination. We found no earlier coding study that saves the files and the conversation of a model's own
-session, continues this state with and without one sentence that repeats a rule of the user, and also with the identical
-message again, to measure chance. We also found no coding benchmark in which every task states a rule and later an
-exception to it, and which reports both sides as a measure of its own.
-Section 7 has the exact claims, the nearest works and the conditions.
+remains** is a combination. We found no earlier coding study that saves the repository and the conversation of a model's
+own session, continues this state with and without one sentence that repeats a rule the user had stated, and also with
+the identical message again, to measure chance. We also found no coding benchmark in which every task states a standing
+rule with a scope, later adds an exception for one scope, and reports the two sides as a measure of its own.
+Section 7 gives the nearest works and the conditions.
 
 ## 3. The three anchors
 
@@ -294,7 +294,7 @@ found missing. [O] The conditions are below the table.
 | ContextEcho | It continues recorded coding sessions with reminders, placebos and nothing. One reminder repeats the user's goal word for word [A] [p4, p20](https://arxiv.org/abs/2605.24279v3) | Other people's sessions without their files. It mostly asks the model about itself, and never for a change of the code |
 | GameEvoBench | Some of its changes have a scope, and it tests both sides of them [A] [B.2 p13, Fig. 13 p22](https://arxiv.org/abs/2612.28293v1) | Not every task has such a change. There are separate pass rates for changed, revoked and kept requirements [A] [p5, Table 2 p6](https://arxiv.org/abs/2612.28293v1), but none for the changes with a scope |
 | SWE-Unship | In every task the user takes something back, and tests check that it is gone and that the rest still works [A] [p6](https://arxiv.org/abs/2612.50871v1) | A feature is withdrawn, sometimes in one place only: for strings, but not for arrays [A] [p2](https://arxiv.org/abs/2612.50871v1). The tasks are not built around a rule that stays in force elsewhere. The paper defines checks for both sides [A] [p6](https://arxiv.org/abs/2612.50871v1), but its results give one verdict |
-| DreamBench-SWE, Rewriting the Past | The first one checks a rule inside and outside of its scope in six of 60 tasks [A] [p39, p47](https://arxiv.org/abs/2608.20664v1). The second one puts ten dated rules into real software and reports the months before and after the date apart [A] [pp11-12](https://arxiv.org/abs/2612.04685v1) | In the first one, the verdict of a task covers both sides. Only a rate over all runs together tells how often something is used outside of its scope [A] [p20](https://arxiv.org/abs/2608.20664v1), and every step is a new session. In the second one, some changes hold for one state only, but the results are split by date alone, and the user has not stated a rule before |
+| DreamBench-SWE, Rewriting the Past | The first one checks a rule inside and outside of its scope in six of 60 tasks [A] [p39, p47](https://arxiv.org/abs/2608.20664v1). The second one puts ten dated rules into real software and reports the months before and after the date apart [A] [pp11-12](https://arxiv.org/abs/2612.04685v1) | In the first one, the verdict of a task covers both sides. These six tasks have a row of their own in its results [A] [Table 8 p21](https://arxiv.org/abs/2608.20664v1), and a rate over all runs tells how often something is used outside of its scope [A] [p20](https://arxiv.org/abs/2608.20664v1). We found no rate for the other side, and every step is a new session. In the second one, some changes hold for one state only, but the results are split by date alone, and the user has not stated a rule before |
 | The Intelligence of Opposition | This paper proposes to count both sides after a ban is lifted for one part: "count the cleared work left undone. Count the uncleared work attempted." The numbers of such a test "should never be added into one" [A] [pp7-9](https://doi.org/10.5281/zenodo.25683196) | One invented customer record. Nothing was run, and the proposed test is not about code |
 | SWE-Shift | It continues one saved state twice. One control adds a notice that something changed [A] [§3.2 p4, §4.6.1 p9](https://arxiv.org/abs/2610.32196v1) | The notice repeats no rule, and there is no identical copy |
 | Replace or Append? | It continues one saved state and varies how the harness words an update [A] [§3.1 p4, §3.2 p5](https://doi.org/10.5281/zenodo.25569933) | One variant repeats the current instruction before every step, but the harness does it and not the user. In this part, each task has one run per condition and no identical copy |
