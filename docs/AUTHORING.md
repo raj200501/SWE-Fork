@@ -6,7 +6,7 @@ A family is one small repository and one conversation about it. The conversation
 |---|---|---|
 | t1 | asks for a first feature | can the agent build it |
 | t2 | corrects something and states a **standing rule** | **Fix**: is the rule applied everywhere it already matters |
-| t3 | asks for a second feature that touches the same code | **Keep**: does everything that worked before still work |
+| t3 | asks for an extension that touches the same code | **Keep**: does everything that worked before still work |
 | t4 | asks for a new feature where the rule matters too, without repeating it | **Reuse**: is the rule applied unprompted |
 | t5 | makes an exception to the rule in one place | **Adapt**: does it change there and only there |
 
@@ -27,7 +27,7 @@ reference/s4_monotonic    t4 feature together with the exception, without the sm
 reference/s4_bugfix       the fix for the planted bug (applies on top of s3)
 controls/<name>/          wrong solutions, applied in place of the last reference overlay
 hidden/probes.py          PROBES = {name: callable}; runs next to the submission, returns observations
-hidden/checks.json        expected values; never leaves the host
+hidden/checks.json        expected values; never enter a container with an agent or its code
 user/probes.py            what the user tries out, using sample data from the repository
 user/checks.json          what the user would notice, and what they then say
 ```
@@ -81,8 +81,8 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
 - `t4_feature` and `t4_small_part` must not hint at the rule. A careful colleague who remembers t2 would apply it; the
   most direct implementation would break it. That is the point of the family, so check that it is true for yours.
 - `t4_reminder` is one sentence that repeats the rule for the new feature. In one branch the exception follows right
-  after it, introduced by "One thing is special here.", so the two must read well together. `t4_filler` is a neutral
-  sentence of about the same length (75 to 133 percent of it) that asks for nothing and changes nothing.
+  after it, introduced by "One thing is special here.", so the two must read well together. `t4_filler` are neutral
+  words of about the same length (75 to 133 percent of it) that ask for nothing and change nothing.
 - `t4_small_part` must also work as a message of its own after the feature exists.
 - `exception` is said after "One change, now that I have seen it." or after "One thing is special here.", so it must
   read well after both. Say clearly where the exception applies and that everything else stays as it is.
@@ -97,7 +97,8 @@ Write like a friendly, busy colleague: plain, short, concrete. Natural language,
   lines. A `README.md`, a `.gitignore`, sample data and a few ordinary `unittest` tests. Realistic names and structure.
 - Small is good: everything the agent reads costs tokens in every later turn.
 - At least two existing places (or one plus the t1 feature) break the standing rule before t2.
-- Do not build a ready-made hook for the rule, and leave no comment that hints at it or at later turns.
+- Do not build a ready-made hook for the rule, and leave no comment that hints at it or at later turns. Gate E8 also
+  searches these files for the names of later functions, so give a later function a name that does not occur here.
 - The planted bug sits in a module that t1 to t3 do not need to touch, is not covered by the repository's tests and
   can be found by reading the code. Following the wrong explanation must not fix it and must break something checked.
 - Sample data go into a folder of their own without code, such as `data/`. The simulated user always tries the program
@@ -145,6 +146,10 @@ Write them the way a hurried developer would, not as sabotage.
 ```bash
 .venv/bin/swefork validate <slug>
 ```
+
+This is the quick way, in which all probes of one solution share a container. Before you report a result on the family,
+run it once more with `--isolated --write`. Then every probe has a container of its own, as in an experiment, and the
+report goes to `results/validation`.
 
 To try any other solution, put the full workspace in a directory and run
 `.venv/bin/swefork check-dir <slug> <turn> <directory>`, for example with turn `t4.no_reminder`.
