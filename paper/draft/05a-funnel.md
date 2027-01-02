@@ -7,13 +7,14 @@ people do in their later messages. Then AI agents that did not know the marks ju
 has the method, all counts and this audit. The people in AgentLogs did not opt in, so we publish counts and the ids of
 the judged messages, but no names and none of their words.
 
-**People do state lasting rules.** In a random sample of AgentLogs there are {{funnel.talks}} conversations in English
-with later messages. In {{t.prevalence.1.2}} of them a later message is marked as a correction, in {{t.prevalence.2.2}}
-one as a standing rule, and in {{t.prevalence.3.2}} one as an exception. The marks are often wrong. They confirmed
-{{t.prevalence.1.4}} marked corrections, {{t.prevalence.2.4}} rules and {{t.prevalence.3.4}} exceptions, and among
-unmarked messages they found {{t.prevalence.1.5}}, {{t.prevalence.2.5}} and {{t.prevalence.3.5}}. Later work that falls
-under a rule exists, too. It was found in {{audit.reuse_agentlogs}} conversations with a confirmed rule in AgentLogs,
-and in {{audit.reuse_dataclaw}} in DataClaw.
+**People do state lasting rules.** Our random sample of AgentLogs has {{funnel.sample}} conversations. Of these,
+{{funnel.talks}} are in English and have later messages. In {{t.prevalence.1.2}} of them a later message is marked as a
+correction, in {{t.prevalence.2.2}} one as a standing rule, and in {{t.prevalence.3.2}} one as an exception. The marks
+are often wrong. The AI agents confirmed {{t.prevalence.1.4}} marked corrections, {{t.prevalence.2.4}} rules and
+{{t.prevalence.3.4}} exceptions, and among unmarked messages they found {{t.prevalence.1.5}}, {{t.prevalence.2.5}} and
+{{t.prevalence.3.5}}. Later work that falls under a rule exists, too. To see this, they read {{audit.rules}} whole
+conversations with a marked rule. Where they confirmed the rule, they found such work in {{audit.reuse_agentlogs}}
+conversations of AgentLogs and in {{audit.reuse_dataclaw}} of DataClaw.
 
 **The whole pattern seems to be rare.** Two questions must be kept apart. *How often do all parts occur at all?* We
 looked for a correction, a standing rule, new work, and then an exception or a change of mind, in this order. The
@@ -28,7 +29,7 @@ count (Appendix F).
 
 ![Conversations that remain after each filter](figures/funnel.png)
 
-**Figure @funnel@.** How many conversations of AgentLogs remain after each filter. Above, all conversations and their metadata. Below, those of a random sample that pass all filters above, judged by patterns in what people wrote. Every conversation is counted at the first filter that it fails.
+**Figure @funnel@.** How many conversations of AgentLogs remain after each filter. A conversation is a row of *sessions*, and each session is one run of the agent. Above, all conversations and their metadata. Below, those of a random sample that pass all filters above, judged by patterns in what people wrote. Every conversation is counted at the first filter that it fails.
 
 So the situation of T4 is real: people state lasting rules, and later work can fall under them. Whether they then make
 an exception to such a rule, as in T5, we did not check. AI agents wrote our tasks for this purpose, and none of them is

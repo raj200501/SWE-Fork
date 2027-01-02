@@ -30,7 +30,7 @@ In DataClaw, the patterns find all parts in {{dataclaw.all_parts}} sessions that
 these comes from the projects on which we wrote the patterns. (Section 5.1 also gives another count,
 {{dataclaw.pattern}}. It leaves out these projects and includes sessions that change no file.)
 
-**Table @gates@.** The filters of Figure @funnel@, in their order. *Rejected here*: conversations that pass all filters above and fail this one. *Left*: what remains. *Fail it at all*: conversations that fail this filter, whether or not they also fail another one. *Fail nothing else*: conversations that fail only this filter. This is zero where failing this filter always means failing another one, too: without a recorded session, for example, there cannot be two sessions by people. In the lower part, *Fail it at all* counts among all {{funnel.sample}} conversations of the sample, also those that already fail on metadata.
+**Table @gates@.** The filters of Figure @funnel@, in their order. *Rejected here*: conversations that pass all filters above and fail this one. *Left*: what remains. *Fail it at all*: conversations that fail this filter, whether or not they also fail another one. *Fail nothing else*: conversations that fail only this filter. Where this is zero, all that fail it also fail another one: without a recorded session, for example, there cannot be two sessions by people. In the lower part, *Fail it at all* counts among all {{funnel.sample}} conversations of the sample, also those that already fail on metadata.
 
 <!-- begin table funnel -->
 <!-- end -->
@@ -39,11 +39,11 @@ these comes from the projects on which we wrote the patterns. (Section 5.1 also 
 whatever the license and the state of the code. How far can such patterns be trusted? AI agents, not people, read
 {{audit.items}} items without knowing the marks: for each row of the table {{audit.marked}} marked and
 {{audit.unmarked}} unmarked messages, and {{audit.rules}} conversations with a marked rule. Two readers judged every
-item on their own, and another one decided where they differed or were unsure. The first two mostly agreed (Cohen's
-kappa, with "unclear" as an answer of its own, from {{audit.kappa_correction}} for corrections to
-{{audit.kappa_exception}} for exceptions), but readers of the same kind can share a mistake. (Later we corrected small
-errors in our code and drew the items again in the same way. {{audit.later}} of them were different ones then, and new
-readers judged these.)
+item on their own, and another one decided where they differed or were unsure. The first two mostly agreed. Cohen's
+kappa, which is one for full agreement and zero for as much as chance would give, was between {{audit.kappa_correction}}
+for corrections and {{audit.kappa_exception}} for exceptions, with "unclear" as an answer of its own. But readers of the
+same kind can share a mistake. (Later we corrected small errors in our code and drew the items again in the same way.
+{{audit.later}} of them were different ones then, and new readers judged these.)
 
 The patterns are rough. The last column of the table corrects for that, but its intervals are wide. The upper limits for
 rules, exceptions and changes of mind say little, because one missed message stands for many others. The funnel counts
