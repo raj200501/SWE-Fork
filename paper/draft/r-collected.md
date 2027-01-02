@@ -1,14 +1,16 @@
 The first turn began on {{collected.from}}, and the last one ended on {{collected.to}}. In this time the four main
 models finished {{collected.main}} scored turns in all families, and the exploratory models {{collected.small}}. [[How
 far: every main model has at least one complete tree in every family, the Gemma models have … | what is missing.]]
-[[versions = one: The service always answered with the version that we had asked for, and no version changed during this
-time. | several: WRITE which versions, and from when to when]] Table @completion@ shows what became of every planned
-turn. A turn that was cut and never finished is not counted as a failure of the model.
+[[versions = one: Every answer named the model that we had asked for. (It gives no number of a version, so we would not
+have noticed a change behind the name.) | several: WRITE which versions, and from when to when]] Table @completion@
+shows what became of every planned turn. A turn that was cut and never finished is not counted as a failure of the
+model.
 
-After the end we computed all grades again from the stored observations. In {{regraded}} turns this changed the grade.
-We also searched the conversation after each of {{leaks.conversations}} turns, those of the script and of all families
-included, for the marker string in the file with the hidden probes, and found it in {{leaks.found}}. (The list of
-expected values is another file. It has no marker, but it never enters a container.)
+After the end we computed all grades again from the stored observations. In {{regraded}} turns of the families that we
+keep (see below), this changed the result of a check. We also searched the conversation after each of
+{{leaks.conversations}} turns, those of the script and of all families included, for the marker string in the file with
+the hidden probes, and found it in {{leaks.found}}. (The list of expected values is another file. It has no marker, but
+it never enters a container with an agent or its code.)
 
 **The second look.** The judges looked at {{look.checks}} cases in which a check had rejected a submission. Every check
 that had rejected one is among them at least once (Section 6.4). In {{look.wrong}} cases they found that the work was

@@ -8,11 +8,12 @@ saw the rule and the request, but not the code, the model or the result of the c
 write. (Before that, two such readers had each read {{known.pages}} prepared pages with a clear answer, and
 {{known.right}} readings were right.)
 
-Table @reasoning@ sets these answers against the checks. Of the {{reasoning.broken}} turns in which the new feature
-broke the rule, the agent had wanted to follow all of it in {{reasoning.broken.wanted}}, and it had not brought it up in
-{{reasoning.broken.silent}}. [[thoughts = silent: So most of these failures begin before the code: the agent does not
-think of the rule. | wanted: So most of these failures happen on the way from the plan to the code. | neither: So
-neither of the two stands behind most of these failures.]] But what a model writes does not always show what guides it
-([Reasoning Models Don't Always Say What They Think](#ref-unsaid)), so an agent that says nothing about the rule can
-still follow it. And nothing here speaks about the Gemini models. As Section 6.1 says, they see more of the conversation
-than Gemma.
+Table @reasoning@ sets these answers against the checks. {{reasoning.broken}} of these turns failed Reuse: the new
+feature broke the rule, or there was no working feature, for example because the turn had ended at a limit. In
+{{reasoning.broken.wanted}} of them, the agent had wanted to follow all of the rule, and in {{reasoning.broken.silent}},
+it had not brought it up. [[thoughts = silent: So in most of these turns, the agent wrote nothing about the rule. |
+wanted: So most of these turns did not fail for want of the intention, but later: in the code, or because the work was
+not finished. | neither: So neither of the two stands behind most of these failures.]] But what a model writes does not
+always show what guides it ([Reasoning Models Don't Always Say What They Think](#ref-unsaid)), so an agent that says
+nothing about the rule can still follow it. And nothing here speaks about the Gemini models. As Section 6.1 says, they
+see more of the conversation than Gemma.

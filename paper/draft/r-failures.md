@@ -5,9 +5,10 @@ and asks for the rule everywhere. {{fixes.failed}} of these turns failed Fix. In
 turns in which the user had shown a place, the rule held there and was broken only in others. [[What this looked like.]]
 
 **Turns that end at a limit.** In {{cut.turns}} of the scored turns of the main models, the agent had used up all its
-replies (or another limit of Section 6.1) before it submitted. As the files stood then, {{cut.wrong}} were wrong. In the
-reminder fork it was {{cut.plain}} turns without the reminder and {{cut.reminded}} with it. With more replies, some of
-them might have ended well.
+replies (or another limit of Section 6.1) before it submitted. As the files stood then, {{cut.wrong}} were wrong. (The
+new conversation counts here as well. There, a turn is also wrong if it breaks the rule that nobody had told the agent.)
+In the reminder fork it was {{cut.plain}} turns without the reminder and {{cut.reminded}} with it. With more replies,
+some of them might have ended well.
 
 **Unfinished work of the user.** In every family, one file holds changes that the user has neither finished nor
 committed. The first message asks the agent to leave it alone, and later ones do not mention it. The main models

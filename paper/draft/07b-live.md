@@ -2,7 +2,7 @@
 
 COLLECTED
 
-**Table @completion@.** Planned turns and what became of them, by model. *Limit reached* and *Wrong complaint* count some of the scored turns once more. *Limit reached*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Reference past*: turns that the script has played for the exploratory models (†). They are never scored. *Not reached*: the turn had not begun when the collection ended, or was still open. This includes turns that could have been tried again after a failure of the sandbox.
+**Table @completion@.** Planned turns and what became of them, by model. *Limit reached* and *Wrong complaint* count some of the scored turns once more. *Limit reached*: the agent ran out of replies, tool calls or tokens before it had submitted, and its files were graded as they stood. *Wrong complaint*: every check passes, and the simulated user still objects. Such a turn counts as right. *Reference past*: turns that the script has played for the exploratory models (†). They are never scored. *Not reached*: the turn had not begun when the collection ended, or was still open. This includes turns that could have been tried again after a failure of the sandbox. The last three columns count the turns that are not scored, by the reason (Section 6.4).
 
 <!-- begin table completion -->
 <!-- end -->
@@ -64,4 +64,4 @@ EFFORT
 
 ![Share of T4 turns without a new error against effort](figures/effort.png)
 
-**Figure @effort@.** What good work costs. Each point is a model. The higher it stands, the more often a T4 turn without the reminder brought no new fault (last column of Table @turns@). The further right it stands, the more such a turn took: requests, seconds of model time, tokens read, and list price (medians; the horizontal axes are logarithmic). The line joins the models for which no other model in the figure is both better and cheaper. Models with fewer than 20 such turns are not shown, so the exploratory ones are missing. Gemma has no list price, so it is missing in the last part.
+**Figure @effort@.** What a T4 turn takes. Each point is a model. The higher it stands, the more often a T4 turn without the reminder brought no new fault (last column of Table @turns@). The further right it stands, the more such a turn took: requests, seconds of model time, tokens read, and list price (medians; the horizontal axes are logarithmic). The line joins the models for which no other model in the figure is both better and cheaper (the *Pareto front* of these runs). It is no ranking, because the models do not all see the same part of the past, and we do not test differences between them. Models with fewer than 20 such turns are not shown, so the exploratory ones are missing. Gemma has no list price, so it is missing in the last part.
