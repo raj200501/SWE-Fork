@@ -28,6 +28,10 @@ a coding agent follows a rule that its user has stated earlier, and how much one
   (`configs/experiments/pilot-v1.exclusions.json` says why). The tasks stay as they were when the experiment began.
 - **What does "hidden" mean?** That the agent under test does not get to see it. Everything is public in this
   repository. Our agents have no network. If yours has one, it can look the checks up.
+- **Can submitted code fool the checks?** If it sets out to, yes. It runs in the same process as the probe that calls it,
+  so it can read the probe and return whatever it likes. What it cannot find there is the list of expected values. But
+  some probes compare two things themselves and report only the outcome, for example in `webhook_delivery` whether a
+  signature fits, and for these the right outcome can be guessed from the probe.
 - **Is there a part for training?** No. Use `helpdesk_portal` while you build something, and do not report results on
   it. Its `split` is `dev`, that of the others is `main`.
 
