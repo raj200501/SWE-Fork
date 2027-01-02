@@ -36,9 +36,9 @@ Now the function first converts the value, and later both limits, with a helper 
 <!-- end -->
 
 All checks of the new feature passed here. The older views are still wrong in both branches. The simulated user was
-satisfied both times. It tried the new function only with the sensor of its own example, and none of its earlier checks
-shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4). Another model
-brought up the rule by itself in this family. Appendix A ends with what it wrote.
+satisfied both times. Of the new function it checks only the alarm for the sensor of its own example, and none of its
+earlier checks shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4).
+Another model brought up the rule by itself in this family. Appendix A ends with what it wrote.
 
 ### 8.2 "Untouched"
 
