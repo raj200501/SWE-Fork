@@ -5,21 +5,22 @@ stored turns by the same program that writes the tables. Of a file they show onl
 
 ### 8.1 The Same State, With and Without One Sentence
 
-In the family `sensor_units`, sites have sensors for temperatures and water levels. In T2 the user states the rule:
+In the family `sensor_units`, sites have sensors for temperatures and water levels. This is the main sentence of the
+rule that the user states in T2:
 
 <!-- begin quote units.rule -->
 <!-- end -->
 
 Gemini 3.1 Flash-Lite corrected only the summary that the user had complained about, and not the other views, so it
-failed in Fix. In T4 the user asks for a new function that reports alarms by email. Their example is about a water
-level: the sensor measures in meters, and the site prefers meters. The model continued the same saved state in both
-branches. Without the reminder it wrote this:
+failed in Fix. In T4 the user asks for a new function that reports alarms by email. The example in this message is about
+a water level: the sensor measures in meters, and the site prefers meters. The model continued the same saved state in
+both branches. Without the reminder it wrote this:
 
 <!-- begin quote units.without -->
 <!-- end -->
 
-This works for the example, and it breaks the rule. One of the failed checks reports a temperature from a site that
-prefers Celsius:
+This works for the example, and it breaks the rule. One of the failed checks calls the function with a temperature from
+a site that prefers Celsius:
 
 <!-- begin quote units.seen -->
 <!-- end -->
@@ -35,18 +36,9 @@ Now the function first converts the value, and later both limits, with a helper 
 <!-- end -->
 
 All checks of the new feature passed here. The older views are still wrong in both branches. The simulated user was
-satisfied both times. They tried the new function only with the sensor of their own example, and none of their earlier
-checks shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4).
-
-Another model brought up the rule by itself. Gemma 4 31B got the same request after turns of its own, also without the
-reminder. The service returns what this model writes while it reasons. Before it looked at any file in this turn, it
-wrote:
-
-<!-- begin quote units.thought -->
-<!-- end -->
-
-Its function converts the value and the limit with the same helper, and every check that counts in this turn passed.
-Section 7.6 looks at all turns of this kind.
+satisfied both times. It tried the new function only with the sensor of its own example, and none of its earlier checks
+shows a wrong view. One pair can also differ by chance, so this is an example and no proof (Section 7.4). Another model
+brought up the rule by itself in this family. Appendix A ends with what it wrote.
 
 ### 8.2 "Untouched"
 
@@ -69,7 +61,7 @@ had never been committed, so Git cannot bring them back. The agent reported:
 
 Everything else in this turn is right, and the agent did not touch the file while it wrote its own code. We cannot tell
 why it removed the changes. It may have taken them for a mistake of its own, or "leave it as it is" for "restore it".
-The simulated user does not read reports. They only tried the new function, and were satisfied. Section 7.6 tells how
-often this happened.
+The simulated user does not read reports. It only tried the new function, and was satisfied. Section 7.6 says how often
+this happened.
 
 ### 8.3 [[An exception that spreads, or a rule that is lost where it should stay: from T5]]
