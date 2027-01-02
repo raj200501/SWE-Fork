@@ -216,6 +216,7 @@ scripts/ci.sh push
 | `scripts/try_case.py` | runs a check next to the work of one case of the second look, in a container without a network |
 | `results/` | every attempt with its conversation, observations and grades |
 | `docs/RESEARCH_REVIEW.md` | related work, and what is new here and what is not |
+| `scripts/literature_search.py` | loads titles and abstracts from four open databases and chooses what to read; [what came out](results/literature/search.json) |
 | `docs/INSTRUCTIONS.md` | what the agents were told that wrote, reviewed, solved and judged |
 
 ## Limits
