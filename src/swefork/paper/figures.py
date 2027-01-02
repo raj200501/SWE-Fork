@@ -43,8 +43,9 @@ STYLE: dict[str, Any] = {
 
 def save(figure: Figure, folder: Path, name: str) -> None:
     folder.mkdir(parents=True, exist_ok=True)
-    figure.savefig(folder / f"{name}.pdf", metadata={"CreationDate": None, "ModDate": None, "Producer": None})
-    figure.savefig(folder / f"{name}.png", metadata={"Software": None}, dpi=220)
+    with mpl.rc_context(STYLE):  # The kind of font in the PDF is read only here.
+        figure.savefig(folder / f"{name}.pdf", metadata={"CreationDate": None, "ModDate": None, "Producer": None})
+        figure.savefig(folder / f"{name}.png", metadata={"Software": None}, dpi=220)
     plt.close(figure)
 
 
@@ -76,9 +77,9 @@ def capabilities(rows: Sequence[tuple[str, Mapping[str, Any], str]]) -> Figure:
 
 def _interval(axis: Axes, y: float, value: float, low: float, high: float, kind: str) -> None:
     color = {"main": BLUE, "all": INK, "side": GRAY}[kind]
-    axis.plot([low, high], [y, y], color=color, linewidth=1.5, solid_capstyle="round", zorder=2)
-    axis.plot([value], [y], marker="D" if kind == "all" else "o", markersize=6.5, color=color,
-              markeredgecolor="white", markeredgewidth=1.2, zorder=3)
+    axis.plot([low, high], [y, y], color=color, linewidth=1.5, solid_capstyle="round", zorder=2, clip_on=False)
+    axis.plot([value], [y], marker="D" if kind == "all" else "o", markersize=5, color=color,
+              markeredgecolor="white", markeredgewidth=0.8, zorder=3, clip_on=False)
 
 
 def _row_labels(axis: Axes, labels: Sequence[str]) -> None:
@@ -302,7 +303,8 @@ def scaling(panels: Sequence[tuple[str, Sequence[tuple[str, Sequence[tuple[float
                           markeredgecolor="white", markeredgewidth=0.8, solid_capstyle="round", zorder=2 + solid)
                 # Lines that end close together get their names further apart.
                 place = (ends.index(ys[-1]) - (len(ends) - 1) / 2) * 7
-                axis.annotate(name, (xs[-1], ys[-1]), (6, place), textcoords="offset points", va="center", fontsize=6.8)
+                axis.annotate(name, (xs[-1], ys[-1]), (6, place), textcoords="offset points", va="center", fontsize=6.8,
+                              bbox={"facecolor": "white", "edgecolor": "none", "pad": 0.5})
             axis.set(title=title, xscale="log", yscale="log")
             axis.set_xlim(70, 10_000 * (2.2 if all(not name for name, *_ in lines) else 14))
             axis.set_ymargin(0.1)  # Room for a name at the end of the upper line.
@@ -409,7 +411,7 @@ def architecture() -> Figure:
                 (left, "Fixed script, no model\n\nTries the result out with\nsample data, like a user\n\n"
                        "Has no access to hidden\nchecks or grades"),
                 (middle, "One container per turn:\nno network, no root rights\n\nRepository with one commit\n"
-                         "and the user's open changes\n\nSix tools"),
+                         "and the user\u2019s open changes\n\nSix tools"),
                 (right, "One throw-away container\nper probe, which returns\nobservations only\n\n"
                         "The list of expected values\nand the grader stay\non the host")):
             axis.text(x + 0.08, top - 0.24, text, fontsize=6.7, va="top", linespacing=1.3)
@@ -422,15 +424,14 @@ def architecture() -> Figure:
         _arrow(axis, (middle + width + 0.03, top - 0.86), (right - 0.03, top - 0.86), "cleaned\ncopy of\nthe files",
                at=(between, top - 0.62))
         base, high = 0.78, 0.46
-        _box(axis, left, base, 6.36, high, "Requirement ledger (append-only)",
-             "Which rule holds where, since when, and whether the agent has been told. Only rules that are known "
-             "and in force are graded.")
+        _box(axis, left, base, 6.36, high, "Requirement ledger (events are added, never changed)",
+             "Which rule holds where, since when, and whether it was said. Known rules must hold, and replaced "
+             "behavior must be gone.")
         _arrow(axis, (left + 0.86, top - tall - 0.02), (left + 0.86, base + high + 0.02), "what was said",
                at=(left + 0.94, 1.4), align="left")
         _arrow(axis, (right + 0.86, base + high + 0.02), (right + 0.86, top - tall - 0.02), "what to grade",
                at=(right + 0.94, 1.4), align="left")
         _box(axis, left, 0.06, 6.36, high, "Saved states (named by their content)",
-             "All files, the conversation, the ledger and the state of the user after every turn. Every branch starts "
-             "from an exact copy.")
-        _arrow(axis, (3.2, base - 0.02), (3.2, 0.06 + high + 0.02))
+             "After every turn we save all files, the conversation, the ledger and the state of the user. Every branch "
+             "starts from an exact copy.")
         return figure
