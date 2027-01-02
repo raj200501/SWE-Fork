@@ -6,7 +6,8 @@ import sys
 
 import pytest
 
-from swefork import cli, controls
+from swefork import cli, controls, families, grading
+from swefork.judges import Verdict
 from swefork.llm.costs import CostLedger
 from swefork.sandbox import docker
 from swefork.util.jsonio import append_line, read_json, read_lines, write_json
@@ -38,6 +39,19 @@ def test_an_unknown_turn_is_noticed_before_any_container_starts(capsys):
     with pytest.raises(SystemExit):
         cli.main(["check-dir", "helpdesk_portal", "t4", "/"])
     assert "t4.no_reminder" in capsys.readouterr().err
+
+
+def test_an_open_detail_is_not_given_away(tmp_path, capsys, monkeypatch):
+    """The name of its check, such as ``order.open_first``, would say what nobody has told."""
+    family, = families.load_families(cli.FAMILIES, ["helpdesk_portal"])
+    detail, = family.partition(family.ledger_at("t4.no_reminder")).inaccessible
+    monkeypatch.setattr(grading, "observe_hidden", lambda family, workspace: {})
+    monkeypatch.setattr(grading, "verdicts_for", lambda family, observations: {
+        name: Verdict(name, name != detail, "ok") for name in family.checks})
+    (tmp_path / "README.md").write_text("x")
+    assert cli.main(["check-dir", "helpdesk_portal", "t4.no_reminder", str(tmp_path)]) == 0
+    said = capsys.readouterr().out
+    assert "checks are right at t4.no_reminder\nNot counted: 1 about a detail" in said and detail not in said
 
 
 def test_controls_run_in_a_fresh_clone(clone, capsys, monkeypatch):

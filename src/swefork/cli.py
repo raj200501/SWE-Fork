@@ -97,8 +97,9 @@ def cmd_controls(args: argparse.Namespace) -> int:
     remove_leftovers()
     for family in load_families(FAMILIES, args.families):
         started = time.monotonic()
+        print(f"{family.slug}: the scripted agents play their turns. This takes some minutes.", file=sys.stderr)
         try:
-            with tempfile.TemporaryDirectory(dir=VAR) as folder:
+            with tempfile.TemporaryDirectory(dir=VAR, prefix="controls-") as folder:
                 report = run_controls(family, Path(folder), args.parallel)
         except FamilyError as error:
             print(f"{error}; no report", file=sys.stderr)
@@ -158,10 +159,11 @@ def cmd_check_dir(args: argparse.Namespace) -> int:
         what = ("replaced behavior is still there" if check in result.stale else
                 f"wanted {wanted.judge} {wanted.expected!r}, saw {seen.seen!r}" if seen.status == "ok" else seen.status)
         print(f"FAIL {check}: {what[:600]}")
-    for check, ok in result.inaccessible.items():
-        print(f"(not disclosed, not counted) {check}: {'matches' if ok else 'differs'}")
     print(f"{len(result.graded) + len(result.stale) - len(result.violations)} of "
           f"{len(result.graded) + len(result.stale)} checks are right at {args.turn}")
+    if result.inaccessible:  # Their names would give the detail away.
+        print(f"Not counted: {len(result.inaccessible)} about a detail that the messages leave open. "
+              "The simulated user would tell it if asked.")
     return 0 if result.passed else 1
 
 
