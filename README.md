@@ -2,8 +2,8 @@
 
 [![Tests](https://github.com/raj200501/SWE-Fork/actions/workflows/tests.yml/badge.svg)](https://github.com/raj200501/SWE-Fork/actions/workflows/tests.yml)
 
-**When does a coding agent stop following a rule that you gave it?** SWE-Fork is a benchmark for long conversations
-with coding agents. It plays a conversation up to a saved point, makes exact copies of the saved state (files,
+**When does a coding agent stop following a rule that you gave it?** SWE-Fork is a benchmark for coding agents in
+conversations of five turns. It plays a conversation up to a saved point, makes exact copies of the saved state (files,
 conversation, rules) and continues each copy with **one thing changed** in what the user says. So a difference between
 the copies comes from that one thing or from the randomness of the model, and we measure that randomness too.
 
@@ -15,14 +15,14 @@ the copies comes from that one thing or from the randomness of the model, and we
 |---|---|---|
 | 1 | asks for a feature | |
 | 2 | corrects something and states a general rule | **Fix**: is the rule applied everywhere it matters already? |
-| 3 | asks for a second feature in the same code | **Keep**: does what worked before still work? |
+| 3 | asks for an extension of the same code | **Keep**: does what worked before still work? |
 | 4 | asks for a new feature in which the rule matters too | **Reuse**: is the rule applied without being repeated? |
 | 5 | makes an exception in one place | **Adapt**: does it change there, and only there? |
 
 Three pairs of branches start from the state after turn 3:
 
 1. **Reminder.** The new feature is requested with the rule repeated, or with neutral words in its place.
-   The message without the rule goes to two more copies. One is an exact repetition and shows how much is chance. The
+   The message without the rule goes to two more copies. One is an exact repeat and shows how much is chance. The
    other starts a new conversation with the same files and shows how much the files alone give away.
 2. **Order.** The same sentences, but the exception comes one turn later, or at once.
 3. **Diagnosis.** The same bug report, with or without a confident but wrong explanation by the user.
@@ -31,9 +31,9 @@ Three pairs of branches start from the state after turn 3:
 
 ![Who can see what](paper/figures/architecture.png)
 
-- **The list of expected values never enters a container.** Probes run in throw-away containers without network, one per
-  probe, and report what they saw. The comparison happens on the host. Only a few probes compare something themselves,
-  such as a signature.
+- **The list of expected values never enters a container with an agent or its code.** Probes run in throw-away
+  containers without network, one per probe, and report what they saw. The comparison happens on the host. Only a few
+  probes compare something themselves, such as a signature.
 - **Only what the agent could know counts.** An append-only ledger records which rule holds where, since when, and
   whether it has been said. Rules that were never said are listed separately and never count as a failure.
 - **Replaced rules must be gone.** After an exception, the old behavior has to disappear in that place and survive
@@ -222,7 +222,11 @@ scripts/ci.sh push
 
 ## Limits
 
-Containers share the kernel of the host, so this is not a defense against a kernel exploit. The user is a fixed script:
-that removes one source of noise, but real people phrase things in more ways. The tasks are small Python packages.
+- The tasks are small Python packages that AI agents wrote and checked. No person has solved one.
+- The checks have gaps. We know some from small changes of correct code
+  ([`results/mutation_labels.json`](results/mutation_labels.json)), and there can be more.
+- The user is a fixed script. That removes one source of noise, but real people phrase things in more ways.
+- All models that we tested are free of charge and come from one company.
+- Containers share the kernel of the host, so this is no defense against a kernel exploit.
 
 MIT licensed. See [LICENSE](LICENSE).
