@@ -322,7 +322,17 @@ def test_a_table_gets_the_form_that_its_size_needs():
     assert re.search(r"\{@\{\}l>\{.*?\}p\{0\.\d+\\linewidth\}r@\{\}\}", wide) and r"\footnotesize" in wide
     tall = printed(["Family", "Rule", "Lines"], "llr", [["`some_very_long_family_name`", sentence, "4"]] * 40)
     assert r"\begin{longtable}" in tall and r"\begin{table}" not in tall
-    assert tall.count("Family & Rule & Lines") == 2 and r"\endfirsthead" in tall and r"\endhead" in tall
+    assert len(re.findall(r"Family & \\parbox\[b\]\{\\linewidth\}\{\\raggedright Rule\} & Lines", tall)) == 2
+    assert r"\endfirsthead" in tall and r"\endhead" in tall
+
+
+@needs_pandoc
+def test_the_heading_of_a_group_of_rows_spans_the_table():
+    rows = [["**Reminder (first: without, second: with)**", ""], ["Gemma 4 26B", "4"],
+            ["**Repeat**", ""], ["Gemma 4 31B", "5"]]
+    text = printed(["Model", "Pairs"], "lr", rows)
+    first, second = re.findall(r"(\\addlinespace\[4pt\]\n)?\\multicolumn\{2\}\{@\{\}l\}\{\\textbf\{(Re\w+)", text)
+    assert first == ("", "Reminder") and second[0] and second[1] == "Repeat", "room above every group but the first"
 
 
 def test_rows_of_a_table_must_fit(tmp_path):

@@ -93,12 +93,13 @@ function Table(tbl)
   for i, column in ipairs(tbl.colspecs) do
     if wrap[i] then
       spec = spec .. string.format('>{\\raggedright\\arraybackslash}p{%.3f\\linewidth}', free * wrap[i] / total)
-      titles[i] = latex(head.cells[i].contents)
+      titles[i] = '\\parbox[b]{\\linewidth}{\\raggedright ' .. latex(head.cells[i].contents) .. '}'
     else
       spec = spec .. align[column[1]]
       local lines = crowded and lines_of(titles[i], narrowest(titles[i], size[i])) or { titles[i] }
       for n, line in ipairs(lines) do lines[n] = latex({ pandoc.Plain({ pandoc.Str(line) }) }) end
-      titles[i] = #lines == 1 and lines[1] or '\\shortstack[' .. align[column[1]] .. ']{' .. table.concat(lines, '\\\\') .. '}'
+      titles[i] = #lines == 1 and lines[1]
+        or '\\begin{tabular}[b]{@{}' .. align[column[1]] .. '@{}}' .. table.concat(lines, '\\\\') .. '\\end{tabular}'
     end
   end
   local rows, height = {}, 0
@@ -109,7 +110,11 @@ function Table(tbl)
       if wrap[i] then lines = math.max(lines, math.ceil(letters(cell) * print.digit / (free * wrap[i] / total))) end
     end
     -- Where cells have several lines, a little room shows where a row ends.
-    rows[n] = table.concat(cells, ' & ') .. ' \\\\' .. (total > 0 and '\\addlinespace[2pt]' or '')
+    if #cells > 1 and table.concat(cells, '', 2) == '' then  -- The heading of a group of rows.
+      rows[n] = (n > 1 and '\\addlinespace[4pt]\n' or '') .. '\\multicolumn{' .. #cells .. '}{@{}l}{' .. cells[1] .. '} \\\\'
+    else
+      rows[n] = table.concat(cells, ' & ') .. ' \\\\' .. (total > 0 and '\\addlinespace[2pt]' or '')
+    end
     height = height + lines + (total > 0 and 0.2 or 0)
   end
   local caption = '\\caption{' .. latex(tbl.caption.long) .. '}'
