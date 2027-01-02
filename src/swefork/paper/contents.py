@@ -109,7 +109,6 @@ GATES = {
 # What one later message of a person can do, as the detectors of the trace study name it.
 SIGNS = {"correction": "corrects the agent", "standing_rule": "states a standing rule",
          "scoped_exception": "makes an exception", "revision": "changes an earlier wish (a change of mind)"}
-TURNS_FOR_EFFORT = 20  # Below this, a point in the effort figure would mostly show chance.
 
 DRAWN_FROM = {"graders": CONTROLS, "capabilities": LIVE, "forks": LIVE, "pairs": LIVE, "funnel": AGENTLOGS,
               "effort": LIVE, "scaling": SCALING}  # The other figures explain the design and show no results.
@@ -521,10 +520,10 @@ def _effort_figure(root: Path) -> Figure:
     points = []
     for key, name, kind in _rows(report):
         model = report["by_model"][key]
-        turn = model["transfer_turn"]  # Every model plays it. Only what is wrong since then counts.
-        if kind != "all" and turn.get("turns", 0) >= TURNS_FOR_EFFORT:
+        turn = model["transfer_turn"]  # Only what is wrong since then counts.
+        if kind == "main" and turn.get("turns"):  # The exploratory models play too few turns for a point.
             median = {at: turn[at]["median"] for at in ("requests", "model_seconds", "prompt_tokens", "list_price_usd")}
-            points.append((name, kind, turn["clean"]["rate"], median | {
+            points.append((name, turn["clean"], median | {
                 "prompt_tokens": median["prompt_tokens"] / 1000, "list_price_usd": median["list_price_usd"] or None}))
     return draw.effort(points, [("requests", "Requests"), ("model_seconds", "Seconds of model time"),
                                 ("prompt_tokens", "Thousand tokens read"), ("list_price_usd", "List price (US$)")])

@@ -502,7 +502,6 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     assert "| Gemini 3.1 Flash-Lite | 2 (1)<!--t.forks_by_model.2.2--> | 0.0%" in made["forks_by_model"]
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B\u2020" in made["effort"]
     assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
-    monkeypatch.setattr(contents, "TURNS_FOR_EFFORT", 1)
     for name in ("capabilities", "forks", "pairs", "effort"):
         draw.save(contents.FIGURES[name](tmp_path), tmp_path / "figures", name)
         first = (tmp_path / "figures" / f"{name}.pdf").read_bytes()

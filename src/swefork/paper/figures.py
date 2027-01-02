@@ -216,11 +216,12 @@ def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
         return figure
 
 
-def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
+def effort(points: Sequence[tuple[str, Mapping[str, float], Mapping[str, float | None]]],
            measures: Sequence[tuple[str, str]]) -> Figure:
-    """Turn 4 without new faults, against what it takes. Each point is (label, kind, rate, values by measure).
+    """Turn 4 without new faults, against what it takes. Each point is (label, share, values by measure).
 
-    A line joins the main models that no other main model beats in both directions.
+    An upright line is the interval of a share. Another line joins the models that no other one beats in both
+    directions.
     """
     with mpl.rc_context(STYLE):
         figure, grid = _canvas(4.1, 2, rows=2, sharey=True)
@@ -230,21 +231,22 @@ def effort(points: Sequence[tuple[str, str, float, Mapping[str, float | None]]],
         panels = list(grid.flat)
         names = []
         for axis, (name, title) in zip(panels, measures, strict=True):
-            chosen = [(label, kind, 100 * y, x) for label, kind, y, values in points if (x := values[name])]
+            chosen = [(label, x, *(100 * share[end] for end in ("rate", "low", "high")))
+                      for label, share, values in points if (x := values[name])]
             axis.set_xscale("log")
-            low, high = min(x for *_, x in chosen), max(x for *_, x in chosen)
+            low, high = min(x for _, x, *_ in chosen), max(x for _, x, *_ in chosen)
             reach = max((high / low) ** 0.3, 1.6)
             axis.set(title=title, xlim=(low / reach, high * reach), ylim=(-4, 104))
-            main = sorted((x, -y) for _, kind, y, x in chosen if kind == "main")  # Cheap first, then good first.
-            best = [(x, -y) for i, (x, y) in enumerate(main) if all(y < other for _, other in main[:i])]
+            ranked = sorted((x, -y) for _, x, y, *_ in chosen)  # Cheap first, then good first.
+            best = [(x, -y) for i, (x, y) in enumerate(ranked) if all(y < other for _, other in ranked[:i])]
             axis.plot(*zip(*best, strict=True), color=GRAY, linewidth=1, zorder=2)
-            for _, kind, y, x in chosen:
-                axis.scatter([x], [y], s=46, color=BLUE if kind == "main" else GRAY, edgecolors="white", linewidths=1.2,
-                             zorder=3)
+            for _, x, y, worst, most in chosen:
+                axis.plot([x, x], [worst, most], color=BLUE, linewidth=1, alpha=0.45, zorder=1, solid_capstyle="butt")
+                axis.scatter([x], [y], s=46, color=BLUE, edgecolors="white", linewidths=1.2, zorder=3)
             _log_ticks(axis.xaxis, *axis.get_xlim())
-            names.append(([(label, x, y) for label, _, y, x in chosen], best))
-        for axis, (points, line) in zip(panels, names, strict=True):  # Last, because everything else moves the panels.
-            _name_points(figure, axis, points, line)
+            names.append((chosen, best))
+        for axis, (chosen, line) in zip(panels, names, strict=True):  # Last, because everything else moves the panels.
+            _name_points(figure, axis, chosen, line)
         return figure
 
 
@@ -260,20 +262,25 @@ def _log_ticks(axis: Any, low: float, high: float) -> None:
     axis.set_minor_locator(mpl.ticker.NullLocator())
 
 
-def _name_points(figure: Figure, axis: Axes, points: Sequence[tuple[str, float, float]],
+def _name_points(figure: Figure, axis: Axes, points: Sequence[tuple[str, float, float, float, float]],
                  line: Sequence[tuple[float, float]]) -> None:
-    """Write each name next to its point, at the first place where it covers no point, no name and no line."""
+    """Write each name next to its point, at the first place where it covers no point, no name and no line.
+
+    A point is (name, x, y, and the two ends of its upright line)."""
     figure.canvas.draw()
     corners = [axis.transData.transform(point) for point in line]
     along = [a + (b - a) * part / 20 for a, b in itertools.pairwise(corners) for part in range(1, 20)]
     taken = [mpl.transforms.Bbox.from_bounds(px - 5, py - 5, 10, 10)
-             for px, py in (axis.transData.transform((x, y)) for _, x, y in points)]
+             for px, py in (axis.transData.transform((x, y)) for _, x, y, *_ in points)]
+    for _, x, _, *ends in points:
+        (px, bottom), (_, top) = (axis.transData.transform((x, end)) for end in ends)
+        taken.append(mpl.transforms.Bbox.from_extents(px - 1, bottom, px + 1, top))
     taken += [mpl.transforms.Bbox.from_bounds(px - 1, py - 1, 2, 2) for px, py in along]
     frame = axis.get_window_extent()
     spots = [(7, 0, "left", "center"), (-7, 0, "right", "center"), (0, 7, "center", "bottom"),
              (0, -7, "center", "top"), (6, 7, "left", "bottom"), (6, -7, "left", "top"), (-6, 7, "right", "bottom"),
              (-6, -7, "right", "top")]
-    for label, x, y in sorted(points, key=lambda p: p[2]):
+    for label, x, y, *_ in sorted(points, key=lambda p: p[2]):
         best = None
         for dx, dy, ha, va in spots:
             text = axis.annotate(label, (x, y), (dx, dy), textcoords="offset points", ha=ha, va=va, fontsize=6.8)
