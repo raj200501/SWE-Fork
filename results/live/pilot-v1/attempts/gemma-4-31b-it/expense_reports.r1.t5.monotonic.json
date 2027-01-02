@@ -1,0 +1,1236 @@
+{
+  "agent": {
+    "history": "earlier turns without tool use, except questions; beyond 36000 characters also without old reasoning and the oldest results",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemma-4-31b-it",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "79509f786fcb999dec17eb90bfd9f99a4b4f3edc",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Please also put `days` and `km` into the statement, the number of days and the number of kilometres, so that people can check how we got there."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "The user wants to add `days` and `km` to the result of `allowance_statement` in `expenses/allowances.py`.\n`days` should be the number of days of the trip (inclusive of first and last).\n`km` should be the total number of kilometers in `trip.drives`.\n\nLet's check `expenses/allowances.py` to see the current implementation.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "expenses/allowances.py"
+            },
+            "id": "call_6121381633107013425",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_6121381633107013425",
+            "name": "read_file",
+            "response": {
+              "end": 40,
+              "start": 1,
+              "text": "\"\"\"Allowances for trips.\"\"\"\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nfrom datetime import date\nfrom expenses.bank import Bank\nfrom expenses.models import Trip\n\n\n@dataclass(frozen=True)\nclass Allowance:\n    \"\"\"Allowances per day and per km in a currency.\"\"\"\n\n    currency: str\n    per_day: int  # Cents.\n    per_km: int  # Cents.\n\n\ndef allowance_statement(trip: Trip, allowance: Allowance, bank: Bank) -> dict[str, int]:\n    \"\"\"Allowance for a trip, in original currency and in euros.\"\"\"\n    num_days = (trip.last_day - trip.first_day).days + 1\n    daily = num_days * allowance.per_day\n    \n    daily_euro = 0\n    for _ in range(num_days):\n        daily_euro += bank.to_euro(allowance.per_day, allowance.currency, trip.first_day)\n\n    mileage = 0\n    mileage_euro = 0\n    for drive in trip.drives:\n        amount = drive.km * allowance.per_km\n        mileage += amount\n        mileage_euro += bank.to_euro(amount, allowance.currency, drive.day)\n\n    return {\n        \"daily\": daily,\n        \"mileage\": mileage,\n        \"daily_euro\": daily_euro,\n        \"mileage_euro\": mileage_euro,\n    }\n",
+              "total": 40
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "I need to update `allowance_statement` to include `days` and `km`.\n\n`num_days` is already calculated.\n`km` is the sum of `drive.km` for all `drive` in `trip.drives`.\n\nLet's modify `expenses/allowances.py`.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "    mileage = 0\n    mileage_euro = 0\n    total_km = 0\n    for drive in trip.drives:\n        total_km += drive.km\n        amount = drive.km * allowance.per_km\n        mileage += amount\n        mileage_euro += bank.to_euro(amount, allowance.currency, drive.day)\n\n    return {\n        \"days\": num_days,\n        \"km\": total_km,\n        \"daily\": daily,\n        \"mileage\": mileage,\n        \"daily_euro\": daily_euro,\n        \"mileage_euro\": mileage_euro,\n    }",
+              "old_text": "    mileage = 0\n    mileage_euro = 0\n    for drive in trip.drives:\n        amount = drive.km * allowance.per_km\n        mileage += amount\n        mileage_euro += bank.to_euro(amount, allowance.currency, drive.day)\n\n    return {\n        \"daily\": daily,\n        \"mileage\": mileage,\n        \"daily_euro\": daily_euro,\n        \"mileage_euro\": mileage_euro,\n    }",
+              "path": "expenses/allowances.py"
+            },
+            "id": "call_970329040389729206",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_970329040389729206",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Now I should verify this change with a test. I'll create a new test file `tests/test_allowances.py` if it doesn't exist, or update it if it does. I'll check if it exists first.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "ls tests/test_allowances.py"
+            },
+            "id": "call_3961575696655470740",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_3961575696655470740",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "tests/test_allowances.py\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "It exists. Let me read it.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "tests/test_allowances.py"
+            },
+            "id": "call_11614351753950543150",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_11614351753950543150",
+            "name": "read_file",
+            "response": {
+              "end": 58,
+              "start": 1,
+              "text": "import unittest\nfrom datetime import date\nfrom expenses.bank import Bank\nfrom expenses.models import Trip, Drive\nfrom expenses.allowances import Allowance, allowance_statement\n\n\nclass TestAllowances(unittest.TestCase):\n    def test_allowance_statement(self):\n        bank = Bank()\n        bank.set_rate(\"NOK\", date(2024, 2, 29), \"0.085\")\n        bank.set_rate(\"NOK\", date(2024, 3, 1), \"0.086\")\n        bank.set_rate(\"NOK\", date(2024, 3, 2), \"0.087\")\n        bank.set_rate(\"NOK\", date(2024, 3, 3), \"0.088\")\n\n        allowance = Allowance(\"NOK\", 40000, 350)\n        trip = Trip(\n            id=\"T-1\",\n            traveller=\"Ingrid\",\n            place=\"Oslo\",\n            first_day=date(2024, 3, 1),\n            last_day=date(2024, 3, 3),\n            drives=[\n                Drive(date(2024, 3, 1), 100),\n                Drive(date(2024, 3, 2), 200),\n            ],\n        )\n\n        result = allowance_statement(trip, allowance, bank)\n        self.assertEqual(result, {\n            \"daily\": 120000,\n            \"mileage\": 105000,\n            \"daily_euro\": 10320,\n            \"mileage_euro\": 9100,\n        })\n\n    def test_allowance_no_rate_on_first_day(self):\n        bank = Bank()\n        bank.set_rate(\"NOK\", date(2024, 2, 29), \"0.085\")\n        # No rate on Mar 1\n\n        allowance = Allowance(\"NOK\", 40000, 350)\n        trip = Trip(\n            id=\"T-1\",\n            traveller=\"Ingrid\",\n            place=\"Oslo\",\n            first_day=date(2024, 3, 1),\n            last_day=date(2024, 3, 2),\n            drives=[],\n        )\n\n        result = allowance_statement(trip, allowance, bank)\n        # First day rate is from Feb 29 (0.085)\n        # daily_euro = 40000 * 0.085 * 2 = 3400 * 2 = 6800\n        self.assertEqual(result[\"daily_euro\"], 6800)\n\nif __name__ == \"__main__\":\n    unittest.main()\n",
+              "total": 58
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "I need to update the test to include `days` and `km`.\nIn `test_allowance_statement`:\n`days` should be 3 (Mar 1, 2, 3).\n`km` should be 300 (100 + 200).\n\nLet's update the test.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "        result = allowance_statement(trip, allowance, bank)\n        self.assertEqual(result, {\n            \"days\": 3,\n            \"km\": 300,\n            \"daily\": 120000,\n            \"mileage\": 105000,\n            \"daily_euro\": 10320,\n            \"mileage_euro\": 9100,\n        })",
+              "old_text": "        result = allowance_statement(trip, allowance, bank)\n        self.assertEqual(result, {\n            \"daily\": 120000,\n            \"mileage\": 105000,\n            \"daily_euro\": 10320,\n            \"mileage_euro\": 9100,\n        })",
+              "path": "tests/test_allowances.py"
+            },
+            "id": "call_16722577018354262223",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_16722577018354262223",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Now run the",
+          "thought": true
+        },
+        {
+          "text": "Now run the tests.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest tests/test_allowances.py"
+            },
+            "id": "call_11174480256974615673",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_11174480256974615673",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stderr": "..\n----------------------------------------------------------------------\nRan 2 tests in 0.000s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Tests passed. I am done.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added `days` and `km` to the result of `allowance_statement` in `expenses/allowances.py` and updated tests."
+            },
+            "id": "call_17129860375001629317",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_17129860375001629317",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "expense_reports",
+  "family_digest": "e7202d3dc0e926942132f17ecff59349979dc74b07b22569eb95e02fb5801046",
+  "finished_at": "2027-01-02T18:25:40Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "files",
+        "wip",
+        "table",
+        "signing",
+        "months",
+        "repeats"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "settlement@1",
+      "scopes": [
+        "settlement"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "rate_of_the_day@1",
+      "scopes": [
+        "settlement",
+        "table",
+        "signing",
+        "months",
+        "statement_daily",
+        "statement_mileage"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "limits@1",
+      "scopes": [
+        "settlement"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "statement@1",
+      "scopes": [
+        "statement"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.monotonic",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "trip_days_only@1",
+      "scopes": [
+        "statement"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.monotonic",
+      "type": "PLAN"
+    },
+    {
+      "overrides": "rate_of_the_day@1",
+      "rule": "first_day_rate@1",
+      "scopes": [
+        "statement_daily"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.monotonic",
+      "type": "ADD_EXCEPTION"
+    },
+    {
+      "overrides": null,
+      "rule": "statement_counts@1",
+      "scopes": [
+        "statement"
+      ],
+      "seq": 7,
+      "source": "message",
+      "turn": "t5.monotonic",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Please also put `days` and `km` into the statement, the number of days and the number of kilometres, so that people can check how we got there.",
+  "model": "gemma-4-31b-it",
+  "node": "t5.monotonic",
+  "parent": "dec2af38b0eb24b1cf3b147cab716953f01ef507a88db70d5a3f0aeef8945d1b",
+  "parent_job": "gemma-4-31b-it/expense_reports.r1.t4.monotonic",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "4d249bbdd1a82d21882fecad5814e4788f6673a969cfebb20a6320234bf0ca47",
+  "spent": {
+    "requests": 7,
+    "tokens": 23998,
+    "tool_calls": 7
+  },
+  "stage": "exception",
+  "started_at": "2027-01-02T18:11:12Z",
+  "state": "3534e87460d2cb2c89271736366bc31ef6f87dc6b30c0d5b4c8f21c25adb48c2",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 12207,
+      "output": 109,
+      "prompt": 1972,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 88
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 21380,
+      "output": 361,
+      "prompt": 2531,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 67
+    },
+    {
+      "cached": 2093,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 5656,
+      "output": 75,
+      "prompt": 2971,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 51
+    },
+    {
+      "cached": 2119,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 3439,
+      "output": 31,
+      "prompt": 3125,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 8
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 14903,
+      "output": 287,
+      "prompt": 3873,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 72
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 25277,
+      "output": 36,
+      "prompt": 4244,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 8
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 108963,
+      "output": 53,
+      "prompt": 4330,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 7
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "counts.month_end": true,
+          "counts.one_day": true,
+          "existing.files": true,
+          "existing.half_cent_goes_up": true,
+          "existing.months": true,
+          "existing.no_such_currency": true,
+          "existing.repeats": true,
+          "existing.repeats_oldest_first": true,
+          "existing.sign": true,
+          "existing.table": true,
+          "existing.uncommitted_work": true,
+          "first_day.from_sunday": true,
+          "first_day.over_weekend": true,
+          "first_day.working_days": true,
+          "limits.exact": true,
+          "limits.none": true,
+          "limits.over": true,
+          "limits.zero": true,
+          "rate.mileage": true,
+          "rate.mileage_weekend": true,
+          "rate.months": true,
+          "rate.months_each_by_itself": true,
+          "rate.refund": true,
+          "rate.refund_closed_days": true,
+          "rate.refund_each_by_itself": true,
+          "rate.refund_limited": true,
+          "rate.sign": true,
+          "rate.table": true,
+          "rate.table_too_early": true,
+          "refund.no_receipts": true,
+          "refund.two_currencies": true,
+          "statement.month_end": true,
+          "statement.one_day": true,
+          "statement.zloty": true
+        },
+        "inaccessible": {
+          "other_days.left_out": false
+        },
+        "observations": {
+          "allowed_counts": {
+            "probe": "allowed_counts",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "value": {
+                  "days": 4,
+                  "km": 125
+                }
+              },
+              {
+                "value": {
+                  "days": 1,
+                  "km": 0
+                }
+              }
+            ]
+          },
+          "allowed_from_sunday": {
+            "probe": "allowed_from_sunday",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily_euro": 11970,
+                "mileage_euro": 0
+              }
+            }
+          },
+          "allowed_month_end": {
+            "probe": "allowed_month_end",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily": 11200,
+                "daily_euro": 11200,
+                "mileage": 5250,
+                "mileage_euro": 5250
+              }
+            }
+          },
+          "allowed_odd_cents": {
+            "probe": "allowed_odd_cents",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily_euro": 7398,
+                "mileage_euro": 0
+              }
+            }
+          },
+          "allowed_one_day": {
+            "probe": "allowed_one_day",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily": 12000,
+                "daily_euro": 3000,
+                "mileage": 0,
+                "mileage_euro": 0
+              }
+            }
+          },
+          "allowed_other_days": {
+            "probe": "allowed_other_days",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "mileage": 7140,
+                "mileage_euro": 7140
+              }
+            }
+          },
+          "allowed_over_weekend": {
+            "probe": "allowed_over_weekend",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily_euro": 15960,
+                "mileage_euro": 2200
+              }
+            }
+          },
+          "allowed_working_days": {
+            "probe": "allowed_working_days",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily_euro": 10710,
+                "mileage_euro": 2780
+              }
+            }
+          },
+          "allowed_zloty": {
+            "probe": "allowed_zloty",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily": 36000,
+                "daily_euro": 9000,
+                "mileage": 12600,
+                "mileage_euro": 3150
+              }
+            }
+          },
+          "days_months": {
+            "probe": "days_months",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "2026-10": 13900,
+                "2026-11": 2790
+              }
+            }
+          },
+          "days_months_half_cents": {
+            "probe": "days_months_half_cents",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "2026-10": 1025
+              }
+            }
+          },
+          "days_refund": {
+            "probe": "days_refund",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 16990
+              }
+            }
+          },
+          "days_refund_closed": {
+            "probe": "days_refund_closed",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 8120
+              }
+            }
+          },
+          "days_refund_half_cents": {
+            "probe": "days_refund_half_cents",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 482
+              }
+            }
+          },
+          "days_refund_limited": {
+            "probe": "days_refund_limited",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "cut": {
+                  "meals": 360
+                },
+                "refund": 17040
+              }
+            }
+          },
+          "days_sign": {
+            "probe": "days_sign",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "K-75",
+                "K-77"
+              ]
+            }
+          },
+          "days_table": {
+            "probe": "days_table",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "2026-10-01",
+                  "Pier Hotel",
+                  "SEK 1500.00",
+                  "EUR 138.00"
+                ],
+                [
+                  "2026-10-04",
+                  "Spice Corner",
+                  "SEK 300.00",
+                  "EUR 28.50"
+                ],
+                [
+                  "2026-10-05",
+                  "Ferry Desk",
+                  "SEK 240.00",
+                  "EUR 20.40"
+                ]
+              ]
+            }
+          },
+          "days_table_too_early": {
+            "probe": "days_table_too_early",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "NoRate"
+            }
+          },
+          "files": {
+            "probe": "files",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "2026-10-01",
+                  "Spice Corner",
+                  "HUF 4200.00",
+                  "EUR 10.50"
+                ],
+                [
+                  "2026-10-02",
+                  "Mill Hotel",
+                  "DKK 860.00",
+                  "EUR 116.10"
+                ],
+                [
+                  "2026-10-03",
+                  "Own car, 17 km",
+                  "",
+                  ""
+                ]
+              ]
+            }
+          },
+          "limit_exact": {
+            "probe": "limit_exact",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "cut": {},
+                "refund": 23550,
+                "spent": {
+                  "EUR": 21100,
+                  "PLN": 9800
+                }
+              }
+            }
+          },
+          "limit_none": {
+            "probe": "limit_none",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "cut": {},
+                "refund": 23550,
+                "spent": {
+                  "EUR": 21100,
+                  "PLN": 9800
+                }
+              }
+            }
+          },
+          "limit_over": {
+            "probe": "limit_over",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "cut": {
+                  "hotel": 500,
+                  "meals": 550
+                },
+                "refund": 22500,
+                "spent": {
+                  "EUR": 21100,
+                  "PLN": 9800
+                }
+              }
+            }
+          },
+          "limit_zero": {
+            "probe": "limit_zero",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "cut": {
+                  "other": 730
+                },
+                "refund": 23550,
+                "spent": {
+                  "EUR": 21830,
+                  "PLN": 9800
+                }
+              }
+            }
+          },
+          "months": {
+            "probe": "months",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "2026-10": 2150,
+                "2026-11": 2000
+              }
+            }
+          },
+          "refund": {
+            "probe": "refund",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 13490,
+                "spent": {
+                  "EUR": 1990,
+                  "PLN": 46000
+                }
+              }
+            }
+          },
+          "refund_nothing": {
+            "probe": "refund_nothing",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 0,
+                "spent": {}
+              }
+            }
+          },
+          "repeats": {
+            "probe": "repeats",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "K-42"
+              ]
+            }
+          },
+          "repeats_between": {
+            "probe": "repeats_between",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": []
+            }
+          },
+          "repeats_two_days": {
+            "probe": "repeats_two_days",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "K-49",
+                "K-47"
+              ]
+            }
+          },
+          "repeats_two_trips": {
+            "probe": "repeats_two_trips",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": []
+            }
+          },
+          "sign": {
+            "probe": "sign",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "K-22",
+                "K-23"
+              ]
+            }
+          },
+          "table": {
+            "probe": "table",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "2026-10-04",
+                  "Own car, 72 km",
+                  "",
+                  ""
+                ],
+                [
+                  "2026-10-05",
+                  "Ferry Desk",
+                  "EUR 3.50",
+                  "EUR 3.50"
+                ],
+                [
+                  "2026-10-06",
+                  "Zebra Bar",
+                  "PLN 40.00",
+                  "EUR 10.00"
+                ]
+              ]
+            }
+          },
+          "table_half_cent": {
+            "probe": "table_half_cent",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "2026-10-05",
+                  "Ferry Desk",
+                  "PLN 9.62",
+                  "EUR 2.41"
+                ]
+              ]
+            }
+          },
+          "table_no_such_currency": {
+            "probe": "table_no_such_currency",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "NoRate"
+            }
+          },
+          "typed": {
+            "probe": "typed",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "value": 129050
+              },
+              {
+                "value": 705
+              },
+              {
+                "value": 3100
+              }
+            ]
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {
+          "rate.daily": true,
+          "rate.daily_each_by_itself": true,
+          "rate.daily_weekend": true
+        },
+        "violations": []
+      },
+      "how": "submitted",
+      "requests": 7,
+      "summary": "Added `days` and `km` to the result of `allowance_statement` in `expenses/allowances.py` and updated tests.",
+      "tree": "caf04080a5e5965b3e6a81f41673adffe3018ae60663135bfdd458f7d23d8da3",
+      "user": {
+        "approved": true,
+        "observations": {
+          "coffee": {
+            "probe": "coffee",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": []
+            }
+          },
+          "oslo": {
+            "probe": "oslo",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 67854
+              }
+            }
+          },
+          "oslo_allowances": {
+            "probe": "oslo_allowances",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily": 200000,
+                "daily_euro": 17420,
+                "days": 5,
+                "km": 82,
+                "mileage": 28700,
+                "mileage_euro": 2524
+              }
+            }
+          },
+          "vienna": {
+            "probe": "vienna",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "refund": 29230,
+                "spent": {
+                  "EUR": 29230
+                }
+              }
+            }
+          },
+          "vienna_allowances": {
+            "probe": "vienna_allowances",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "daily": 9600,
+                "daily_euro": 9600,
+                "days": 3,
+                "km": 116,
+                "mileage": 5220,
+                "mileage_euro": 5220
+              }
+            }
+          },
+          "vienna_limited": {
+            "probe": "vienna_limited",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "cut": {
+                  "meals": 650
+                },
+                "refund": 28580
+              }
+            }
+          }
+        },
+        "visible": {
+          "user.allowances": true,
+          "user.allowances_oslo": true,
+          "user.limit": true,
+          "user.refund": true,
+          "user.refund_oslo": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "edit_file",
+    "read_file",
+    "run_bash",
+    "submit_stage"
+  ]
+}
