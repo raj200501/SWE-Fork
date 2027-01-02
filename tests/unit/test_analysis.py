@@ -371,6 +371,7 @@ def test_the_whole_analysis(collection):
     assert (reminder["low"], reminder["high"]) == (-1, 1), "one family cannot tell anything about others"
     for name in ("secondary_holm", "secondary_holm_families"):
         assert report["tests"][name].keys() == {"history", "adaptation", "premise"}, "also the one without a pair"
+    assert report["tests"]["smallest_detectable_lift"].keys() == {"reminder", "history", "adaptation", "premise"}
     assert report["calls"][LITE]["served_by"] == {
         "v1": {"requests": 1, "first_day": "2027-01-01", "last_day": "2027-01-01"}}
     assert report["regraded"] == {"turns": 0, "checks": {}}
@@ -488,15 +489,17 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     matrix, folder = collection
     write_json(tmp_path / contents.LIVE, analysis.analyze(matrix, PLAN, folder, {FAMILY.slug: FAMILY}))
     made = {name: contents.TABLES[name](tmp_path).markdown(name, tmp_path)
-            for name in ("capabilities", "turns", "failures", "forks", "completion", "effort", "service")}
+            for name in ("capabilities", "turns", "failures", "forks", "forks_by_model", "completion", "effort",
+                         "service")}
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.capabilities.1.2-->" in made["capabilities"]
     assert "Gemma 4 26B\u2020 | \u2013 | \u2013 |" in made["capabilities"], "its past was scripted"
     assert "100.0% (2/2)<!--t.capabilities.1.6--> |" in made["capabilities"], "the feature works, the rule is broken"
     assert "| Gemini 3.1 Flash-Lite | 100.0% (2/2)<!--t.turns.1.2-->" in made["turns"]
     assert "0.0% (0/2)<!--t.turns.1.7--> |" in made["turns"], "what is wrong in turn 4 is new there"
-    assert "| T4: new feature | 2<!--" in made["failures"]
-    assert "| **Reminder: with minus without** |  |" in made["forks"], "a row says what is subtracted from what"
-    assert "| All main models | 2 (1)<!--t.forks.2.2--> | 0.0%" in made["forks"]
+    assert "| T4 *no reminder* | 2<!--" in made["failures"]
+    assert "| Reminder (first: without, second: with) | 2 (1)<!--t.forks.1.2--> | 0.0%" in made["forks"]
+    assert "All main models" not in made["forks_by_model"], "Table `forks` has them"
+    assert "| Gemini 3.1 Flash-Lite | 2 (1)<!--t.forks_by_model.2.2--> | 0.0%" in made["forks_by_model"]
     assert "$0.029<!--" in made["effort"] and "Gemma 4 26B\u2020" in made["effort"]
     assert "33.3% (1/3)<!--t.service.1.4-->" in made["service"]
     monkeypatch.setattr(contents, "TURNS_FOR_EFFORT", 1)
@@ -511,6 +514,25 @@ def test_tables_and_figures_of_the_paper_follow_the_analysis(collection, tmp_pat
     assert names.count("Gemini 3.1 Flash-Lite") == sum(fork["pairs"] > 0 for fork in forks.values()) < len(forks)
     tiles = [patch.get_facecolor() for patch in contents.FIGURES["pairs"](tmp_path).axes[0].patches]
     assert len(tiles) == 4 and len(set(tiles)) == 2 and tiles.count(tiles[0]) == 3, "one of four turns follows the rule"
+
+
+def test_the_table_of_forks_shows_the_values_that_decide(tmp_path):
+    fork = {"pairs": 40, "families": 20, "mean_first": 0.5, "mean_second": 0.7, "lift": 0.2, "low": 0.1, "high": 0.3,
+            "only_first": 1, "only_second": 9, "p_pairs": 0.021, "p_family": 0.022}
+    tests = {"smallest_detectable_lift": {"reminder": 0.13, "history": 0.15, "adaptation": None, "premise": None},
+             "secondary_holm": {"history": 0.063, "adaptation": 1.0, "premise": 1.0},
+             "secondary_holm_families": {"history": 0.066, "adaptation": 1.0, "premise": 1.0}}
+    forks = dict.fromkeys(("reminder", "history", "adaptation", "placebo"), fork) | {"premise": {"pairs": 0}}
+    write_json(tmp_path / contents.LIVE, {"by_model": {contents.POOLED: {"forks": forks}}, "tests": tests})
+    table = contents.TABLES["forks"](tmp_path)
+    rows = {str(row[0]).split()[0]: [cell if isinstance(cell, str) else cell.text(tmp_path) for cell in row[1:]]
+            for row in table.rows}
+    assert list(rows) == ["Reminder", "Conversation", "Order", "Diagnosis", "Repeat"]
+    assert rows["Reminder"][5:] == ["0.021", "0.022", "13"]
+    assert rows["Conversation"][5:] == ["0.063", "0.066", "15"], "after the correction for three tests"
+    assert rows["Order"][5:] == ["1.000", "1.000", "\u2013"], "too many pairs got worse to find any lift"
+    assert rows["Diagnosis"] == ["0", *["\u2013"] * 7], "nobody played a pair"
+    assert rows["Repeat"][5:] == ["0.021", "0.022", "\u2013"], "this is no test, so nothing is corrected"
 
 
 def test_a_figure_of_older_results_is_reported(collection, tmp_path, monkeypatch):
@@ -603,10 +625,13 @@ def test_the_funnel_in_the_paper_keeps_all_and_sample_apart(tmp_path):
     write_json(tmp_path / contents.AGENTLOGS, {
         "metadata_funnel": study(("has_session", 100), ("two_human_requests", 300)),
         "text_sample": {"funnel": study(("has_session", 90), ("two_human_requests", 310), ("correction", 200))}})
-    upper, first, second, lower, third = contents.TABLES["funnel"](tmp_path).markdown("x", tmp_path).splitlines()[2:]
+    lines = contents.TABLES["funnel"](tmp_path).markdown("x", tmp_path).splitlines()[2:]
+    upper, everything, first, second, lower, sample, third = lines
     assert upper.startswith("| **All conversations") and lower.startswith("| **The random sample")
-    assert "| has a recorded session | 100<!--t.x.2.2--> | 900<!--" in first
-    assert "| two or more sessions by people | 300<!--" in second, "a gate of both studies is shown for everything"
+    assert "| all conversations |  | 1,000<!--t.x.2.3--> |  |  |" in everything
+    assert "| has a recorded session | 100<!--t.x.3.2--> | 900<!--" in first
+    assert "| two or more sessions by people | 300<!--" in second, "a filter of both studies is shown for everything"
+    assert "after the filters above |  | 600<!--t.x.6.3--> |" in sample, "what is left of the sample by metadata"
     assert "| a follow-up corrects the agent | 200<!--" in third and "| 400<!--" in third
     upper, lower = contents.FIGURES["funnel"](tmp_path).axes
     assert [text.get_text() for text in lower.texts if text.get_text()] == ["600", "400", "\u2212200"]

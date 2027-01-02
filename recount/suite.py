@@ -1,4 +1,4 @@
-"""Sections 5.2, 5.3, 5.4 and 7.1 of the paper, counted again from the words of the paper and the raw records.
+"""Sections 5.2, 5.3, 5.4 and 7.1 and Appendix A of the paper, counted again from its words and the raw records.
 
 Only data is read. Nothing of a family or of a record is ever run.
 """
@@ -117,9 +117,9 @@ def controls(root, families, out):
     out["controls.as_declared"] = of(sum(row["as_expected"] for row in rows), len(rows))
     for number, agent in enumerate(AGENTS, 1):
         own = [row for row in rows if row["policy"] == agent]
-        out[f"t.policies.{number}.3"] = whole(len(own))
-        out[f"t.policies.{number}.4"] = of(sum(row["as_expected"] for row in own), len(own))
-        out[f"t.policies.{number}.5"] = share(sum(row["user_approved"] for row in own), len(own))
+        out[f"t.policies.{number}.4"] = whole(len(own))  # The columns before have words only.
+        out[f"t.policies.{number}.5"] = of(sum(row["as_expected"] for row in own), len(own))
+        out[f"t.policies.{number}.6"] = share(sum(row["user_approved"] for row in own), len(own))
 
     correct = [row for row in rows if row["policy"] in CORRECT]
     flawed = [row for row in rows if row["policy"] not in CORRECT]
@@ -130,7 +130,6 @@ def controls(root, families, out):
     def approved(some):
         return sum(row["user_approved"] for row in some), len(some)
 
-    out["controls.flawed_approved"] = percent(*approved(flawed))
     out["controls.no_work_approved"] = of(*approved(no_work))
     out["controls.one_mistake_approved"] = percent(*approved(mistake))
 

@@ -38,6 +38,7 @@ from swefork.util.jsonio import read_json, read_lines
 
 SEED = 20270101
 DRAWS = 10_000
+ALPHA = 0.05
 ALL = "all"  # Every model of a group together.
 EPISODE = ("t1", "t2", "t3", "t4.no_reminder", "t4.explicit_reminder", "t5.superseded")  # The main experiment.
 UNFINISHED = "existing.uncommitted_work"  # In every family, turn 1 asks the agent to leave this work alone.
@@ -172,12 +173,12 @@ def compare(pairs: Sequence[Pair], measure: Measure) -> dict[str, Any]:
         "p_pairs": stats.sign_flip_exact(changes), "p_family": stats.sign_flip_exact(gains)}
 
 
-def smallest_detectable_lift(pairs: Sequence[Pair], measure: Measure, seed: int) -> float | None:
+def smallest_detectable_lift(pairs: Sequence[Pair], measure: Measure, seed: int, alpha: float = ALPHA) -> float | None:
     """What the test over these pairs can find, if as many pairs as here get worse. At least one is assumed to."""
     if not pairs:
         return None
     worse = sum(measure(a) and not measure(b) for a, b in pairs)
-    return stats.smallest_detectable_lift(_weights(pairs), max(worse, 1) / len(pairs), seed=seed)
+    return stats.smallest_detectable_lift(_weights(pairs), max(worse, 1) / len(pairs), seed=seed, alpha=alpha)
 
 
 def forks(attempts: Sequence[Attempt]) -> dict[str, Any]:
@@ -560,12 +561,15 @@ def analyze(matrix: Matrix, plan: dict[str, Any], folder: Path, families: dict[s
             "gone_without_answer": gone_without_answer(mine), "effort": effort(mine),
             "reasoning": thought_of_the_rule(mine, read or {}),
             "transfer_turn": transfer_turn(mine), "episode": episode(mine), "prefix_sharing": prefix_sharing(mine)}
+    main = chosen[f"{ALL}_confirmatory"]
     pooled, primary = report["by_model"][f"{ALL}_confirmatory"]["forks"], plan["primary"]["fork"]
     tested = [fork for fork in plan["secondary"] if fork in FORKS]  # All of them, even one without any pair.
     report["tests"] = {
         "primary": pooled[primary].get("p_pairs"),
-        "smallest_detectable_lift": smallest_detectable_lift(
-            fork_pairs(chosen[f"{ALL}_confirmatory"], primary), FORK_OUTCOMES[primary], matrix.seed),
+        # For the secondary tests at the strictest level that Holm's correction can ask for.
+        "smallest_detectable_lift": {fork: smallest_detectable_lift(
+            fork_pairs(main, fork), FORK_OUTCOMES[fork], matrix.seed, ALPHA if fork == primary else ALPHA / len(tested))
+            for fork in (primary, *tested)},
         "secondary_holm": stats.holm({fork: pooled[fork].get("p_pairs", 1.0) for fork in tested}),
         "secondary_holm_families": stats.holm({fork: pooled[fork].get("p_family", 1.0) for fork in tested})}
     return report

@@ -18,11 +18,12 @@ from swefork.families import load_families
 from swefork.grading import GRADERS
 from swefork.paper import contents
 from swefork.policies import GOLD, policies_for
-from swefork.trajectory import NODES
+from swefork.trajectory import FORKS, NODES
 from swefork.util.jsonio import read_json, write_json
 from swefork.validate import VERSION
 
-FAMILY, = load_families(Path(__file__).parents[2] / "fixtures" / "families", ["helpdesk_portal"])
+ROOT = Path(__file__).parents[2]
+FAMILY, = load_families(ROOT / "fixtures" / "families", ["helpdesk_portal"])
 
 
 EVERYONE = frozenset(GRADERS)
@@ -76,11 +77,34 @@ def test_the_paper_has_a_name_for_every_policy_and_grader():
     assert set(contents.POLICIES) == {policy.name for policy in policies_for(FAMILY)}
 
 
+def test_the_table_of_turns_lists_the_whole_tree():
+    assert set(contents.TURNS) == set(contents.SAID) == set(NODES) and len(set(contents.TURNS.values())) == len(NODES)
+    assert set(contents.FORK_NAMES) == set(contents.BRANCHES) == set(FORKS)
+    head, _, *rows = contents.TABLES["tree"](ROOT).markdown("tree", ROOT).splitlines()
+    assert head == "| Turn | Continues | What the user says | Used for |" and len(rows) == len(NODES)
+    assert "| T5 *exception later* | T4 *reminder* | the exception | Adapt, Order (first) |" in rows
+    assert "| T4 *new conversation* | only the files of T3 | the message of *no reminder*, word for word | " \
+           "Conversation (first) |" in rows
+
+
+def test_the_table_of_scripted_agents_says_what_each_one_plays():
+    rows = contents.TABLES["policies"](ROOT).markdown("policies", ROOT).splitlines()[2:]
+    plays = {row.split(" | ")[0].strip("| `"): row.split(" | ")[2] for row in rows}
+    assert plays["gold_oracle"] == plays["null"] == "all twelve" and plays["tests_edited"] == "T1, T2, T3"
+    assert plays["global_over_adapt"] == "T5 *exception later*, T5 *exception at once*"
+
+
 def test_tables_of_the_suite(results, tmp_path):
     write_json(tmp_path / contents.SUITE, describe_suite([FAMILY], results))
     text = contents.TABLES["suite"](tmp_path).markdown("suite", tmp_path)
     assert "| Customers never see internal notes, on any page or in anything we send. | " in text
     assert f"{len(FAMILY.checks)}<!--t.suite.1.5-->" in text
+
+
+def test_the_short_table_shows_families_of_the_suite():
+    table = contents.TABLES["examples"](ROOT)
+    suite = {row[0]: row[1:3] for row in contents.TABLES["suite"](ROOT).rows}
+    assert len(table.rows) == 4 and all(suite[slug] == rules for _, slug, *rules in table.rows)
 
 
 def test_names_that_do_not_look_like_a_word_stand_as_code():

@@ -27,7 +27,7 @@ NOT_COUNTED = {
 WITHOUT_DOWNLOADS = {r"funnel\.|dataclaw\.|t\.funnel\.|t\.prevalence\.\d+\.[23]$": "needs --traces"}
 SINGLE_MODEL = re.compile(r"\.gem(ini|ma)-[\w.-]+$")  # Always counted, although the text names only a few of them.
 # Both sides simulate experiments here, with other random numbers and in other steps. So they may differ by this much.
-SIMULATED = {"power.reminder": 4.0}
+SIMULATED, MARGIN = re.compile(r"power\.|t\.forks(_all)?\.\d+\.9$"), 4.0
 
 
 def natural(name):
@@ -35,7 +35,7 @@ def natural(name):
 
 
 def close(name, mine, printed):
-    return name in SIMULATED and abs(float(mine) - float(printed)) <= SIMULATED[name]
+    return SIMULATED.match(name) is not None and abs(float(mine) - float(printed)) <= MARGIN
 
 
 def compare(mine, printed, reasons):

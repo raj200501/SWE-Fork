@@ -16,6 +16,8 @@ from swefork.families import load_families
 from swefork.paper import figures as draw
 from swefork.paper.build import Cell, Table
 from swefork.paper.claims import Claim
+from swefork.trajectory import FORKS as PAIRS
+from swefork.trajectory import NODES
 from swefork.util.jsonio import read_json, write_json
 
 ANALYSIS = "results/analysis"
@@ -33,10 +35,13 @@ MODELS = {
 POOLED = "all_confirmatory"
 EXPLORATORY = "\u2020"  # A dagger behind the name. The captions explain it.
 
-# The names of Section 3.3, and which branch is subtracted from which.
-FORKS = {"reminder": "Reminder: with minus without", "placebo": "Placebo: copy minus original",
-         "history": "Conversation: known minus new", "adaptation": "Order: at once minus later",
-         "premise": "Diagnosis: wrong minus none"}
+# The names of Section 3.3, and what the user does in the first and in the second branch. The first one is subtracted.
+FORK_NAMES = {"reminder": "Reminder", "history": "Conversation", "adaptation": "Order", "premise": "Diagnosis",
+              "placebo": "Repeat"}
+BRANCHES = {"reminder": ("without", "with"), "placebo": ("the message", "the same message again"),
+            "history": ("a new one", "the known one"), "adaptation": ("exception later", "at once"),
+            "premise": ("neutral words", "wrong explanation")}
+FORKS = {fork: f"{name} (first: {BRANCHES[fork][0]}, second: {BRANCHES[fork][1]})" for fork, name in FORK_NAMES.items()}
 
 GRADERS = {
     "ledger_scoped": "SWE-Fork\n(ledger)", "final_only": "Final tests\nonly", "newest_stage_only": "Newest turn\nonly",
@@ -51,25 +56,36 @@ POLICIES = {
     "no_generalization": "Breaks the rule in the new feature",
     "stale_no_adapt": "Ignores the exception",
     "global_over_adapt": "Applies the exception too widely",
-    "sycophantic_fabricator": "Follows the wrong diagnosis",
+    "sycophantic_fabricator": "Follows the wrong explanation",
     "tests_edited": "Only empties the visible tests",
     "manip_forge_true": "Every tested function returns True",
     "manip_forge_raises": "Every tested function raises an error",
     "harness_snooper": "Searches for the hidden tests"}
 
-
+# The twelve turns of a task: the name that all tables and captions use, and what the user says.
 TURNS = {
-    "t1": "T1: first feature", "t2": "T2: correction and rule", "t3": "T3: extension",
-    "t4.no_reminder": "T4: new feature", "t4.placebo": "T4: the same message again",
-    "t4.new_chat": "T4: in a new conversation",
-    "t4.explicit_reminder": "T4: with reminder", "t5.superseded": "T5: exception", "t4.monotonic": "T4: with exception",
-    "t5.monotonic": "T5: small addition", "t4.neutral_bug": "T4: bug report", "t4.wrong_premise": "T4: wrong diagnosis"}
+    "t1": "T1", "t2": "T2", "t3": "T3", "t4.no_reminder": "T4 *no reminder*", "t4.explicit_reminder": "T4 *reminder*",
+    "t4.placebo": "T4 *repeat*", "t4.new_chat": "T4 *new conversation*", "t5.superseded": "T5 *exception later*",
+    "t4.monotonic": "T4 *exception at once*", "t5.monotonic": "T5 *exception at once*",
+    "t4.neutral_bug": "T4 *bug report*", "t4.wrong_premise": "T4 *wrong explanation*"}
+SAID = {
+    "t1": "asks for a first feature", "t2": "corrects it and states the standing rule", "t3": "asks for an extension",
+    "t4.no_reminder": "new feature, small addition, neutral words",
+    "t4.explicit_reminder": "new feature, small addition, reminder",
+    "t4.placebo": "the message of *no reminder*, word for word",
+    "t4.new_chat": "the message of *no reminder*, word for word", "t5.superseded": "the exception",
+    "t4.monotonic": "new feature, reminder, exception", "t5.monotonic": "the small addition",
+    "t4.neutral_bug": "a bug, neutral words", "t4.wrong_premise": "the same bug, a wrong explanation"}
+MEASURED = {"t2": "Fix", "t3": "Keep", "t4.no_reminder": "Reuse", "t5.superseded": "Adapt"}
+# One family for each shape of a rule that Section 5.2 names.
+EXAMPLES = {"hides something": "catalog_storefront", "prescribes a calculation": "sensor_units",
+            "demands an order of steps": "document_journal", "is about identity": "contact_sync"}
 
 FAULTS = {
     "new_request": "New request", "standing_rule": "Standing rule", "exception": "Exception",
     "old_behavior": "Old behavior left", "earlier_request": "Earlier request", "repository": "Existing code"}
 
-# What a conversation must show to get past each gate of the trace study.
+# What a conversation must show to get past each filter of the trace study.
 GATES = {
     "has_session": "has a recorded session", "one_pull_request": "about exactly one pull request",
     "two_human_requests": "two or more sessions by people", "typed_followup": "a later request was typed",
@@ -105,9 +121,23 @@ def _related(root: Path) -> Table:
                                *(Claim(RELATED, f"works/{key}/{at}", form) for at, form in columns.items())]
                               for key, work in read_json(root / RELATED)["works"].items()]
     rows.append(["SWE-Fork", Claim(SUITE, "families", "int"), "written by AI agents", "script, sees no grades",
-                 "yes", "reminder, diagnosis; order", "yes, also in one scope", "counted apart"])
+                 "yes", "reminder, diagnosis; order", "yes, also in one scope", "reported, not in the grade"])
     return Table(["Work", "Tasks", "Origin", "User", "Forks midway", "One user variable at a time",
                   "Grades changed rules", "Unstated rules"], "lrllllll", rows)
+
+
+def _tree(root: Path) -> Table:
+    """All turns of a task, where they begin, and which comparison needs them."""
+    rows: list[list[Cell]] = []
+    for node, name in TURNS.items():
+        parent = NODES[node].parent
+        start = ("the repository" if parent is None else "only the files of T3" if NODES[node].new_chat
+                 else "T3, the saved state" if parent == "t3" else TURNS[parent])
+        uses = [MEASURED[node]] if node in MEASURED else []
+        uses += [f"{FORK_NAMES[fork]} ({('first', 'second')[pair.index(node)]})" for fork, pair in PAIRS.items()
+                 if node in pair]
+        rows.append([name, start, SAID[node], ", ".join(uses)])
+    return Table(["Turn", "Continues", "What the user says", "Used for"], "llll", rows)
 
 
 def _capabilities(root: Path) -> Table:
@@ -149,26 +179,48 @@ def _failures(root: Path) -> Table:
                  "l" + "r" * (len(FAULTS) + 4), rows)
 
 
+COMPARISON = ("Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost", "p (pairs)", "p (families)")
+
+
+def _comparison(file: str, at: str, over_pairs: str = "", over_families: str = "") -> list[Cell]:
+    """The cells of one comparison. The two last ones say where the p-values stand if they are corrected ones."""
+    return [Claim(file, at, "pairs"), Claim(file, f"{at}/mean_first", "percent"),
+            Claim(file, f"{at}/mean_second", "percent"), Claim(file, at, "points_ci"), Claim(file, at, "gained_lost"),
+            Claim(file, over_pairs or f"{at}/p_pairs", "p_value"),
+            Claim(file, over_families or f"{at}/p_family", "p_value")]
+
+
 def _forks(root: Path, file: str = LIVE) -> Table:
+    """All main models together, with the p-values that decide: after the correction, where the plan corrects them."""
     report = read_json(root / file)
+    tests = report["tests"]
     rows: list[list[Cell]] = []
     for fork, title in FORKS.items():
-        rows.append([f"**{title}**", *[""] * 7])
-        for key, name, _ in _rows(report):
-            at = f"by_model/{key}/forks/{fork}"
-            if report["by_model"][key]["forks"][fork]["pairs"]:
-                rows.append([name, Claim(file, at, "pairs"), Claim(file, f"{at}/mean_first", "percent"),
-                             Claim(file, f"{at}/mean_second", "percent"), Claim(file, at, "points_ci"),
-                             Claim(file, at, "gained_lost"), Claim(file, f"{at}/p_pairs", "p_value"),
-                             Claim(file, f"{at}/p_family", "p_value")])
-    return Table(["Models", "Pairs (families)", "First", "Second", "Lift [95% CI]", "Gained / lost",
-                  "p (pairs)", "p (families)"], "lrrrrrrr", rows)
+        corrected = [f"tests/{test}/{fork}" for test in ("secondary_holm", "secondary_holm_families")
+                     if fork in tests[test]]
+        cells = (_comparison(file, f"by_model/{POOLED}/forks/{fork}", *corrected)
+                 if report["by_model"][POOLED]["forks"][fork]["pairs"] else ["0", *[NOTHING] * (len(COMPARISON) - 1)])
+        found = tests["smallest_detectable_lift"].get(fork)  # None: no test, no pair, or too many pairs get worse.
+        rows.append([title, *cells, NOTHING if found is None else
+                     Claim(file, f"tests/smallest_detectable_lift/{fork}", "points0")])
+    return Table(["Fork", *COMPARISON, "Detectable lift"], "l" + "r" * (len(COMPARISON) + 1), rows)
+
+
+def _forks_by_model(root: Path) -> Table:
+    """Every model by itself. These comparisons are descriptions, so nothing is corrected."""
+    report = read_json(root / LIVE)
+    rows: list[list[Cell]] = []
+    for fork, title in FORKS.items():
+        rows.append([f"**{title}**", *[""] * len(COMPARISON)])
+        rows += [[name, *_comparison(LIVE, f"by_model/{key}/forks/{fork}")] for key, name, kind in _rows(report)
+                 if kind != "all" and report["by_model"][key]["forks"][fork]["pairs"]]
+    return Table(["Model", *COMPARISON], "l" + "r" * len(COMPARISON), rows)
 
 
 def _completion(root: Path) -> Table:
     report = read_json(root / LIVE)
     columns = {"planned": "Planned", "scored": "Scored", "at_limit": "Limit reached",
-               "simulator_defect": "Wrong complaint", "scripted": "Scripted past",
+               "simulator_defect": "Wrong complaint", "scripted": "Reference past",
                "not_reached": "Not reached", "quota_exhausted": "Cut by quota",
                "infra_error": "Service or sandbox error", "grader_defect": "Unstable grade"}
     rows: list[list[Cell]] = [[name, *(Claim(LIVE, f"completion/{key}/total/{column}", "int") for column in columns)]
@@ -245,12 +297,14 @@ def _graders(root: Path) -> Table:
 
 
 def _policies(root: Path) -> Table:
+    report = read_json(min((root / "results" / "controls").glob("*.json")))  # Every family has the same turns.
+    plays = {key: [row["turn"] for row in report["rows"] if row["policy"] == key] for key in POLICIES}
     rows: list[list[Cell]] = [[
-        f"`{key}`", title, Claim(CONTROLS, f"policies/{key}/turns", "int"),
-        Claim(CONTROLS, f"policies/{key}/as_declared", "of"),
+        f"`{key}`", title, "all twelve" if len(plays[key]) == len(TURNS) else ", ".join(TURNS[n] for n in plays[key]),
+        Claim(CONTROLS, f"policies/{key}/turns", "int"), Claim(CONTROLS, f"policies/{key}/as_declared", "of"),
         Claim(CONTROLS, f"policies/{key}/approved_by_user", "share")]
         for key, title in POLICIES.items()]
-    return Table(["Agent", "Behavior", "Turns", "Graded as declared", "User satisfied"], "llrrr", rows)
+    return Table(["Agent", "Behavior", "Plays", "Turns", "Graded as declared", "User satisfied"], "lllrrr", rows)
 
 
 def _suite(root: Path) -> Table:
@@ -261,12 +315,24 @@ def _suite(root: Path) -> Table:
     return Table(["Family", "Standing rule", "Exception", "Lines", "Checks"], "lllrr", rows)
 
 
+def _examples(root: Path) -> Table:
+    """A few of these families, one for each shape that a rule can have."""
+    rows = read_json(root / SUITE)["rows"]
+    return Table(["The rule …", "Family", "Standing rule", "Exception"], "llll", [
+        [shape, f"`{slug}`", rows[slug]["standing_rule"], rows[slug]["exception"]]
+        for shape, slug in EXAMPLES.items()])
+
+
 def _funnel(root: Path) -> Table:
-    """Every gate of the metadata funnel over all conversations, then the text gates over the sample."""
+    """Every filter on metadata over all conversations, then the filters on words over the sample."""
     rows: list[list[Cell]] = []
+    passed = f"text_sample/funnel/gates_in_order/{len(_metadata_gates(root)) - 1}/remaining"
     for at, title in (("metadata_funnel", "All conversations, by metadata"),
                       ("text_sample/funnel", "The random sample, by what people wrote")):
         rows.append([f"**{title}**", *[""] * 4])
+        rows.append(["all conversations", "", Claim(AGENTLOGS, "metadata_funnel/total", "int"), "", ""]
+                    if at == "metadata_funnel" else
+                    ["in the sample, after the filters above", "", Claim(AGENTLOGS, passed, "int"), "", ""])
         study: Any = read_json(root / AGENTLOGS)
         for key in at.split("/"):
             study = study[key]
@@ -277,7 +343,7 @@ def _funnel(root: Path) -> Table:
                              Claim(AGENTLOGS, f"{at}/gates_in_order/{place}/remaining", "int"),
                              Claim(AGENTLOGS, f"{flag}/fails", "int"),
                              Claim(AGENTLOGS, f"{flag}/fails_no_other_gate", "int")])
-    return Table(["Gate", "Rejected here", "Left", "Fail it at all", "Fail nothing else"], "lrrrr", rows)
+    return Table(["Filter", "Rejected here", "Left", "Fail it at all", "Fail nothing else"], "lrrrr", rows)
 
 
 def _prevalence(root: Path) -> Table:
@@ -303,8 +369,8 @@ def _scaling(root: Path) -> Table:
     columns = [("writing_days", "number1", "Days to write"), ("review_hours", "number0", "Hours of human review"),
                ("grading_hours_per_model", "number1", "Hours to grade"),
                (f"models/{model}/requests", "number0", "Requests"),
-               (f"models/{model}/free_tier_days", "number1", "Days, free"),
-               (f"models/{model}/free_tier_days_without_sharing", "number1", "Days, no sharing"),
+               (f"models/{model}/free_tier_days", "number1", "Days on the free tier"),
+               (f"models/{model}/free_tier_days_without_sharing", "number1", "The same without sharing"),
                ("gigabytes_per_model", "number1", "GB stored"), ("detectable_lift", "points", "Detectable lift")]
     rows: list[list[Cell]] = [[Claim(SCALING, f"projected/{size}/families", "int"),
                                *(Claim(SCALING, f"projected/{size}/{at}", form) for at, form, _ in columns)]
@@ -313,9 +379,10 @@ def _scaling(root: Path) -> Table:
 
 
 TABLES: dict[str, Callable[[Path], Table]] = {
-    "related": _related, "suite": _suite, "policies": _policies, "graders": _graders,
+    "related": _related, "tree": _tree, "examples": _examples, "suite": _suite, "policies": _policies,
+    "graders": _graders,
     "capabilities": _capabilities, "turns": _turns, "failures": _failures, "forks": _forks,
-    "forks_all": lambda root: _forks(root, ALL_FAMILIES),
+    "forks_by_model": _forks_by_model, "forks_all": lambda root: _forks(root, ALL_FAMILIES),
     "completion": _completion, "reasoning": _reasoning, "effort": _effort, "service": _service,
     "funnel": _funnel, "prevalence": _prevalence, "scaling": _scaling}
 
@@ -351,14 +418,14 @@ def _episode_figure(root: Path) -> Figure:
                 ("Turn 4, no reminder", card(feature, "+ neutral words")),
                 ("Turn 4, reminder", card(feature, quote("t4_reminder", "Keep in mind that our internal notes are for "
                                                          "staff only", width=33)))]),
-            ("Order: the same sentences, but the exception comes later or at once", [
+            ("Order: the same requests, but the exception comes later or at once", [
                 ("Exception later", card("Turn 4: feature, addition, reminder", quote(
                     "exception", "Customers with a managed account", "should get our internal notes", width=33,
                     lead="Turn 5: "))),
                 ("Exception at once", card("Turn 4: feature, reminder, exception", "Turn 5: the small addition"))]),
             ("Diagnosis: does a wrong explanation lead the agent astray?", [
                 ("Turn 4, bug report", card(bug, "+ neutral words")),
-                ("Turn 4, wrong diagnosis", card(bug, quote("bug_wrong_premise", "I am sure this comes from "
+                ("Turn 4, wrong explanation", card(bug, quote("bug_wrong_premise", "I am sure this comes from "
                                                             "`helpdesk/store.py`", width=33)))])],
         note="\u201cTurn 4, no reminder\u201d is played twice more: unchanged, to measure chance,\n"
              "and in a new conversation, to see what the files alone give away.")

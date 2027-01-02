@@ -9,15 +9,15 @@ python3 recount/check.py
 ```
 
 It needs Python 3.12 and nothing else, no installation and no Docker. It prints every number that differs and ends with
-an error if there is one. Only the smallest detectable difference may differ by up to 4 points, because both sides find
-it by simulation.
+an error if there is one. Only the smallest detectable differences may differ by up to 4 points, because both sides
+find them by simulation.
 
 | Program | Sections of the paper | Written by |
 |---|---|---|
-| `outcomes.py` | 7.2, 7.3, 7.4, 7.6: what the models did, the forks, the tests | a recounter |
-| `users.py` | 7.5, 7.7 and parts of 6, 7.6, 8 and 9: the simulated user, effort, the service, cost | a recounter |
-| `suite.py` | 5.2, 5.3, 5.4, 7.1: tasks, mutation test, blind solves, scripted agents | a recounter |
-| `traces.py` | 5.1: public conversations | a recounter |
+| `outcomes.py` | 7.2, 7.3, 7.4, 7.6, Appendix B: what the models did, the forks, the tests | a recounter |
+| `users.py` | 7.5, 7.7, 9, Appendix G and parts of 6, 7.2 and 7.6: the simulated user, effort, the service, growth | a recounter |
+| `suite.py` | 5.2, 5.3, 5.4, 7.1, Appendix A: tasks, mutation test, blind solves, scripted agents | a recounter |
+| `traces.py` | 5.1, Appendix F: public conversations | a recounter |
 | `later.py` | what came into the paper after the recount | the author of the analysis |
 
 ## How it was made
@@ -39,7 +39,7 @@ These errors in our code are corrected. The first two would have changed results
 - A failed exception counted as spread to another place even if that place had been wrong before. (Section 7.6)
 - "Where the user had shown a place" also counted turns in which the user had shown none. (Section 7.6)
 - Ends of intervals were searched on a grid, which moved them by up to 0.01 points. (Section 6)
-- The stored bytes were divided by too few turns as soon as a family is left out. (Section 9)
+- The stored bytes were divided by too few turns as soon as a family is left out. (Appendix G)
 - Questions of the agents were also counted in turns that are not scored. (Section 7.5)
 - "The user was satisfied" mixed two gradings of the blind solves. (Section 5.4)
 - If the last files of a turn could not be used, later turns were not compared with the files that they started from. This

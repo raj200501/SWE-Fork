@@ -1,4 +1,4 @@
-"""Section 5.1 of the paper and docs/TRACE_FUNNEL.md, counted again from the public conversations.
+"""Section 5.1 and Appendix F of the paper and docs/TRACE_FUNNEL.md, counted again from the public conversations.
 
 The first version was written from the words of the texts alone. This one also uses definitions that the text only
 mentions, and says so. Lines marked TEXT follow the words of the text where the authors' code once missed something.
@@ -742,7 +742,8 @@ def funnel_claims(logs, out):
     out["funnel.total"] = whole(meta["total"])
     out["funnel.metadata"] = whole(meta["passed"])
     out["funnel.metadata_share"] = percent(meta["passed"] / meta["total"])
-    line = 2  # Row 1 is the heading "All conversations, by metadata".
+    out["t.funnel.2.3"] = whole(meta["total"])  # Row 1 is the heading "All conversations, by metadata".
+    line = 3
     for name in METADATA:
         gate = meta["gates"][name]
         for column, key in enumerate(["rejected", "left", "fails", "alone"], 2):
@@ -750,7 +751,8 @@ def funnel_claims(logs, out):
         line += 1
     rows = sample_funnel(logs)
     text = funnel((row["metadata"] + row["words"] for row in rows), METADATA + WORDS)
-    line += 1  # The heading of the sample.
+    out[f"t.funnel.{line + 1}.3"] = whole(text["gates"][METADATA[-1]]["left"])  # The row after the sample's heading.
+    line += 2
     for name in WORDS:
         gate = text["gates"][name]
         for column, key in enumerate(["rejected", "left", "fails", "alone"], 2):
@@ -782,7 +784,7 @@ def dataclaw_claims(raw, out):
     out["dataclaw.sessions"] = whole(len(rows))
     out["dataclaw.all_parts"] = whole(sum(all(row["first"] + row["words"]) for row in rows))
     out["dataclaw.all_gates"] = whole(sum(all(row["first"] + row["state"] + row["words"]) for row in rows))
-    # Table 4 and the shares: only persons' sessions outside of the projects on which the patterns were written.
+    # The shares of what people do: only persons' sessions outside of the projects on which the patterns were written.
     talks = [row for row in rows if row["person"] and not row["development"] and all(row["words"][:2])]
     out["dataclaw.talks"] = whole(len(talks))
     out["dataclaw.messages"] = whole(sum(len(row["marks"]) for row in talks))
@@ -803,7 +805,9 @@ def audit_claims(found, out, talks):
     out["audit.marked"], out["audit.unmarked"] = (whole(n) for n in sizes.pop())
     out["audit.kappa_correction"] = f"{found['kappa']['correction']:.2f}"
     out["audit.kappa_exception"] = f"{found['kappa']['scoped_exception']:.2f}"
-    for corpus in ("agentlogs", "dataclaw"):
+    both = ("agentlogs", "dataclaw")
+    out["audit.rules"] = whole(sum(found["reuse"][corpus]["all"][1] for corpus in both))
+    for corpus in both:
         out[f"audit.reuse_{corpus}"] = "{} of {}".format(*found["reuse"][corpus]["confirmed"])
     line = 0
     for corpus in ("agentlogs", "dataclaw"):

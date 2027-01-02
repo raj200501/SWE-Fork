@@ -185,7 +185,7 @@ def grader_errors(policies: Sequence[tuple[str, str]], graders: Sequence[tuple[s
 
 
 def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
-    """What is left after each gate. Dots on a log axis, because bars would have no honest baseline there."""
+    """What is left after each filter. Dots on a log axis, because bars would have no honest baseline there."""
     sizes = [len(rows) for _, rows in panels]
     most = max(count for _, rows in panels for _, count in rows)
     with mpl.rc_context(STYLE):
@@ -209,7 +209,7 @@ def funnel(panels: Sequence[tuple[str, Sequence[tuple[str, int]]]]) -> Figure:
         axis.xaxis.set_major_locator(mpl.ticker.FixedLocator([10**n for n in range(len(str(3 * most)))]))
         axis.xaxis.set_major_formatter(lambda v, _: f"{v:,.0f}")
         axis.xaxis.set_minor_locator(mpl.ticker.NullLocator())
-        axis.set_xlabel("Conversations left (log scale); in gray: removed by this gate")
+        axis.set_xlabel("Conversations left (log scale); in gray: removed by this filter")
         return figure
 
 
@@ -344,7 +344,7 @@ def _arrow(axis: Axes, start: tuple[float, float], end: tuple[float, float], lab
 
 def episode(past: Sequence[tuple[str, str]], branches: Sequence[tuple[str, Sequence[tuple[str, str]]]],
             note: str) -> Figure:
-    """The tree of one episode: shared turns on the left, pairs of branches on the right.
+    """The tree of one task: shared turns on the left, pairs of branches on the right.
 
     ``past`` has (title, words of the user). ``branches`` has (name of the fork, two cards). ``note`` stands below.
     """
@@ -397,7 +397,7 @@ def architecture() -> Figure:
                 (middle, "One container per turn:\nno network, no root rights\n\nRepository with one commit\n"
                          "and the user's open changes\n\nSix tools"),
                 (right, "One throw-away container\nper probe, which returns\nobservations only\n\n"
-                        "The list of expected values\nand the judges stay\non the host")):
+                        "The list of expected values\nand the grader stay\non the host")):
             axis.text(x + 0.08, top - 0.24, text, fontsize=6.7, va="top", linespacing=1.3)
         between = (left + width + middle) / 2
         _arrow(axis, (left + width + 0.03, top - 0.42), (middle - 0.03, top - 0.42), "requests",

@@ -1,4 +1,4 @@
-"""Sections 7.2, 7.3, 7.4 and 7.6 of the paper, computed again from the raw records.
+"""Sections 7.2, 7.3, 7.4 and 7.6 and Appendix B of the paper, computed again from the raw records.
 
 Written from the words of the paper, of the plan (configs/experiments/pilot-v1.json) and of docs/AUTHORING.md, before
 the authors' code was read. Mistakes of mine that the comparison showed are corrected and marked "corrected:". Nothing
@@ -47,13 +47,15 @@ ASKED_HERE = {
 }
 FORKS = [  # key, first branch, second branch, in the order of the table of forks
     ("reminder", "t4.no_reminder", "t4.explicit_reminder"),
-    ("placebo", "t4.no_reminder", "t4.placebo"),
     ("history", "t4.new_chat", "t4.placebo"),
     ("adaptation", "t5.superseded", "t5.monotonic"),
     ("premise", "t4.neutral_bug", "t4.wrong_premise"),
+    ("placebo", "t4.no_reminder", "t4.placebo"),
 ]
+SECONDARY = ["history", "adaptation", "premise"]  # their p-values are corrected, for three tests
+
 LIMITS = {"request_cap", "budget_cap"}  # how a turn ends if the agent has used up its replies or its tokens
-FAILURE_ROWS = ["t1", "t2", "t3", "t4.no_reminder", "t4.placebo", "t4.explicit_reminder", "t5.superseded",
+FAILURE_ROWS = ["t1", "t2", "t3", "t4.no_reminder", "t4.explicit_reminder", "t4.placebo", "t5.superseded",
                 "t4.monotonic", "t5.monotonic", "t4.neutral_bug", "t4.wrong_premise"]
 
 
@@ -513,10 +515,16 @@ def holm(p_values):
 
 # ---------------------------------------------------------------- the smallest lift that the test finds (Section 6)
 
-def smallest_detectable(weights, lost, power=0.8, seed=1):
+# For each level of the test: if 15 or more pairs moved, p is above the level below the first z, and below it above the
+# second one. The level 0.05 / 3 came later: the strictest one that Holm's correction asks of one of three tests.
+CLEAR = {0.05: (1.6, 2.35), 0.05 / 3: (1.9, 3.0)}
+
+
+def smallest_detectable(weights, lost, level=0.05, power=0.8, seed=1):
     """Pairs are independent: each gets worse with the observed share (at least one pair), and better so often that the
     expected lift has the wanted size. The smallest lift, on a grid of a tenth of a point, with power >= 80%: first
-    roughly with 1,000 simulated experiments, then within two points of that with 6,000 (standard error 0.005)."""
+    roughly with 1,000 simulated experiments, then within two points of that with 2,000 (standard error 0.009, which is
+    well below half a point of lift)."""
     worse = max(1, lost) / len(weights)
     numbers, _ = common(weights)
     top = int((1 - 2 * worse) * 1000)
@@ -524,23 +532,24 @@ def smallest_detectable(weights, lost, power=0.8, seed=1):
     def search(low, high, runs):
         while low < high:
             middle = (low + high) // 2
-            if found_share(numbers, worse, worse + middle / 1000, runs, seed) >= power:
+            if found_share(numbers, worse, worse + middle / 1000, runs, seed, level) >= power:
                 high = middle
             else:
                 low = middle + 1
         return low
 
-    if top <= 0 or found_share(numbers, worse, worse + top / 1000, 1_000, seed) < power:
+    if top <= 0 or found_share(numbers, worse, worse + top / 1000, 1_000, seed, level) < power:
         return None
     rough = search(1, top, 1_000)
-    return search(max(1, rough - 20), min(top, rough + 20), 6_000) / 1000
+    return search(max(1, rough - 20), min(top, rough + 20), 2_000) / 1000
 
 
-def found_share(numbers, worse, better, runs, seed):
-    """Share of simulated experiments with p < 0.05. The p-value is computed exactly, except where the result is clear:
+def found_share(numbers, worse, better, runs, seed, level=0.05):
+    """Share of simulated experiments with p < level. The p-value is computed exactly, except where the result is clear:
     a sum of 15 or more +-weights of similar size is nearly normal, so p is about 0.11 at z = 1.6 and 0.02 at z = 2.35.
     (I checked on simulated pairs that no p-value outside of this window is on the wrong side of 0.05.)"""
     rng = random.Random(seed)
+    low, high = CLEAR[level]
     kinds = Counter(numbers)
     hits = 0
     for _ in range(runs):
@@ -558,10 +567,10 @@ def found_share(numbers, worse, better, runs, seed):
         if not moved:
             continue
         z = abs(lift) / math.sqrt(sum(m * m for m in moved))
-        if z > 2.35 and len(moved) >= 15:
+        if z > high and len(moved) >= 15:
             hits += 1
-        elif z > 1.6 or len(moved) < 15:
-            hits += exact_p(tuple(sorted(Counter(moved).items())), abs(lift)) < 0.05
+        elif z > low or len(moved) < 15:
+            hits += exact_p(tuple(sorted(Counter(moved).items())), abs(lift)) < level
     return hits / runs
 
 
@@ -668,26 +677,48 @@ def turns_table(records, out):
                     [(node, lambda r, t: t.first.all_right()) for node in nodes] + [("t4.no_reminder", nothing_new)])
 
 
+def row_of_forks(out, table, row, comparison, over_pairs, over_families):
+    """The cells of one comparison, from the second column on."""
+    cells = [f"{comparison.n} ({comparison.families})", percent(comparison.first), percent(comparison.second),
+             f"{points(comparison.lift)} [{points(comparison.low)}, {points(comparison.high)}]",
+             f"{comparison.gained} / {comparison.lost}", p_cell(over_pairs), p_cell(over_families)]
+    for column, cell in enumerate(cells, 2):
+        out[f"t.{table}.{row}.{column}"] = cell
+
+
 def forks(records, out, table="forks"):
-    """The table of forks, and the comparisons of all main models for the text."""
-    together = {}
+    """The table of the five forks for all main models together, and these comparisons for the text. The secondary tests
+    stand there after the correction. (Later the table was divided: the next function has the models one by one.)"""
+    together = {fork: Comparison(records, fork, pairs_of(records, fork, set(records.main))) for fork, *_ in FORKS}
+    by_pairs, by_family = corrected(together)
+    for row, (fork, comparison) in enumerate(together.items(), 1):
+        if not comparison.n:
+            continue
+        row_of_forks(out, table, row, comparison, by_pairs.get(fork, comparison.p_pairs),
+                     by_family.get(fork, comparison.p_families))
+        if fork != "placebo":  # the repeat is no test
+            lift = smallest_detectable(comparison.weights, comparison.lost, 0.05 / 3 if fork in SECONDARY else 0.05)
+            if lift is not None:
+                out[f"t.{table}.{row}.9"] = str(math.ceil(lift * 100))  # the paper gives whole points
+    return together
+
+
+def forks_by_model(records, out):
+    """Appendix B: every model by itself, without any correction."""
     row = 0
     for fork, *_ in FORKS:
         row += 1  # the heading
-        everybody = Comparison(records, fork, pairs_of(records, fork, set(records.main)))
-        together[fork] = everybody
-        rows = [everybody] + [Comparison(records, fork, pairs_of(records, fork, {model})) for model in records.models]
-        for comparison in rows:
-            if not comparison.n:
-                continue
-            row += 1
-            cells = [f"{comparison.n} ({comparison.families})", percent(comparison.first), percent(comparison.second),
-                     f"{points(comparison.lift)} [{points(comparison.low)}, {points(comparison.high)}]",
-                     f"{comparison.gained} / {comparison.lost}", p_cell(comparison.p_pairs),
-                     p_cell(comparison.p_families)]
-            for column, cell in enumerate(cells, 2):
-                out[f"t.{table}.{row}.{column}"] = cell
-    return together
+        for model in records.models:
+            comparison = Comparison(records, fork, pairs_of(records, fork, {model}))
+            if comparison.n:
+                row += 1
+                row_of_forks(out, "forks_by_model", row, comparison, comparison.p_pairs, comparison.p_families)
+
+
+def corrected(together):
+    """The p-values of the three secondary tests after Holm's correction. A comparison without pairs counts as p = 1."""
+    return tuple(holm({fork: getattr(together[fork], which) if together[fork].n else Fraction(1) for fork in SECONDARY})
+                 for which in ("p_pairs", "p_families"))
 
 
 def text_of_forks(records, out, together):
@@ -707,25 +738,16 @@ def text_of_forks(records, out, together):
         if held.n:
             out["h1.held.pairs"], out["h1.held.lift"] = number(held.n), points(held.lift)
             out["h1.held.p"] = p_text(held.p_pairs)
-        detectable = smallest_detectable(h1.weights, h1.lost)
-        if detectable is not None:
-            out["power.reminder"] = str(math.ceil(detectable * 100))  # the paper gives whole points
+        if "t.forks.1.9" in out:
+            out["power.reminder"] = out["t.forks.1.9"]
     placebo = together["placebo"]
     out["placebo.disagree"] = f"{placebo.gained + placebo.lost} of {placebo.n}"
-    if placebo.n:
-        out["placebo.lift"] = points(placebo.lift)
-        out["placebo.ci"] = f"{points(placebo.low)} to {points(placebo.high)}"
-    secondary = ["adaptation", "history", "premise"]
-    by_pairs = holm({fork: together[fork].p_pairs if together[fork].n else Fraction(1) for fork in secondary})
-    by_family = holm({fork: together[fork].p_families if together[fork].n else Fraction(1) for fork in secondary})
-    for fork in secondary:
-        comparison = together[fork]
-        out[f"{fork}.pairs"] = number(comparison.n)
-        if comparison.n:
-            out[f"{fork}.first"], out[f"{fork}.second"] = percent(comparison.first), percent(comparison.second)
-            out[f"{fork}.lift"] = points(comparison.lift)
-            out[f"{fork}.ci"] = f"{points(comparison.low)} to {points(comparison.high)}"
-        out[f"{fork}.holm"], out[f"{fork}.holm_family"] = p_text(by_pairs[fork]), p_text(by_family[fork])
+    for fork in SECONDARY:
+        out[f"{fork}.holm"] = p_text(corrected(together)[0][fork])
+        if together[fork].n:
+            out[f"{fork}.lift"] = points(together[fork].lift)
+    if together["history"].n:
+        out["history.first"] = percent(together["history"].first)
     bare = Comparison(records, "adaptation", together["adaptation"].pairs, adapt_without_addition)
     if bare.n:
         out["adaptation.bare.lift"] = points(bare.lift)
@@ -848,6 +870,7 @@ def numbers(root):
     capabilities(records, out)
     turns_table(records, out)
     together = forks(records, out)
+    forks_by_model(records, out)
     text_of_forks(records, out, together)
     failures(records, out)
     other_claims(records, out)

@@ -1,4 +1,4 @@
-"""Sections 7.5 and 7.7 and parts of 6, 7.6, 8 and 9 of the paper, computed again from the raw records.
+"""Sections 7.5, 7.7 and 9, Appendix G and parts of 6, 7.2 and 7.6 of the paper, computed again from the raw records.
 
 Written from the words of the paper, of the plan (analysis_plan in configs/experiments/pilot-v1.json) and of
 docs/AUTHORING.md. Nothing is imported or copied from the authors' code. Nothing from the records is executed: they are
