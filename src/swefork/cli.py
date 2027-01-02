@@ -84,10 +84,9 @@ def cmd_validate(args: argparse.Namespace) -> int:
 
 def cmd_controls(args: argparse.Namespace) -> int:
     """Run scripted agents with known flaws on task families. Every grade must come out as declared."""
-    import tempfile
     import time
 
-    from swefork.controls import run_controls
+    from swefork.controls import run_controls, working_folder
     from swefork.families import FamilyError, load_families
     from swefork.sandbox.docker import remove_leftovers
     from swefork.util.jsonio import write_json
@@ -102,7 +101,7 @@ def cmd_controls(args: argparse.Namespace) -> int:
         started = time.monotonic()
         print(f"{family.slug}: the scripted agents play their turns. This takes some minutes.", file=sys.stderr)
         try:
-            with tempfile.TemporaryDirectory(dir=VAR, prefix="controls-") as folder:
+            with working_folder(VAR) as folder:
                 report = run_controls(family, Path(folder), args.parallel)
         except FamilyError as error:
             print(f"{error}; no report", file=sys.stderr)

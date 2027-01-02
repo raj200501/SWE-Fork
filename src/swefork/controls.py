@@ -1,6 +1,9 @@
 """Run every scripted policy on a family and compare each grade with what it has to be."""
 from __future__ import annotations
 
+import os
+import shutil
+import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Any
@@ -10,6 +13,7 @@ from swefork.engine import PROTOCOL, TurnEngine, TurnLimits
 from swefork.families import Family
 from swefork.grading import GRADERS, Grade, passes_under, verdicts_for
 from swefork.policies import GOLD, Policy, policies_for
+from swefork.sandbox.docker import is_running
 from swefork.sandbox.verifier import Observation
 from swefork.trajectory import NODES
 
@@ -56,6 +60,15 @@ def run_policy(family: Family, policy: Policy, store: Store, gold: States) -> li
     if policy.name == GOLD:
         gold.update(states)
     return rows
+
+
+def working_folder(var: Path) -> tempfile.TemporaryDirectory[str]:
+    """A folder for the saved states of one family. What a run has left behind that was killed is removed first."""
+    for old in var.glob("controls-*"):
+        owner = old.name.split("-")[1]
+        if not (owner.isdigit() and is_running(owner)):
+            shutil.rmtree(old, ignore_errors=True)
+    return tempfile.TemporaryDirectory(dir=var, prefix=f"controls-{os.getpid()}-")
 
 
 def run_controls(family: Family, folder: Path, parallel: int = 3) -> dict[str, Any]:

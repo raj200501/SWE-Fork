@@ -152,7 +152,7 @@ def ensure_image(image: str) -> None:
          f"building {image}")
 
 
-def _is_running(pid: str) -> bool:
+def is_running(pid: str) -> bool:
     """A process that has ended can stay in the list for some seconds, until another one takes note of it."""
     try:
         return Path(f"/proc/{pid}/stat").read_text().rpartition(")")[2].split()[0] != "Z"
@@ -165,7 +165,7 @@ def remove_leftovers() -> int:
     listed = must(docker("ps", "-a", "--filter", f"label={LABEL}", "--format", f'{{{{.ID}}}} {{{{.Label "{LABEL}"}}}}'),
                   "listing containers").stdout.decode().split("\n")
     orphans = [name for name, _, owner in (line.partition(" ") for line in listed)
-               if name and not (owner.isdigit() and _is_running(owner))]
+               if name and not (owner.isdigit() and is_running(owner))]
     if orphans:
         docker("rm", "-f", *orphans)
     return len(orphans)

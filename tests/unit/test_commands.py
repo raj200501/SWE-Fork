@@ -2,7 +2,10 @@
 from __future__ import annotations
 
 import io
+import os
+import subprocess
 import sys
+from pathlib import Path
 
 import pytest
 
@@ -60,6 +63,18 @@ def test_controls_run_in_a_fresh_clone(clone, capsys, monkeypatch):
         {"as_expected": folder.is_dir(), "policy": "null", "turn": "t1", "problem": None}]})
     assert cli.main(["controls", "helpdesk_portal"]) == 0
     assert "1 of 1 turns graded as declared" in capsys.readouterr().out
+
+
+def test_control_runs_clean_up_after_one_that_was_killed(tmp_path):
+    ended = subprocess.Popen(["sleep", "0"])
+    ended.wait()
+    for folder in (f"controls-{ended.pid}-a", "controls-b", f"controls-{os.getpid()}-c", "checkouts"):
+        (tmp_path / folder / "states").mkdir(parents=True)
+    with controls.working_folder(tmp_path) as own:
+        assert Path(own).is_dir()
+        left = {path.name for path in tmp_path.iterdir()} - {Path(own).name}
+    assert left == {f"controls-{os.getpid()}-c", "checkouts"}, "a run that still works keeps its folder"
+    assert not Path(own).exists()
 
 
 @pytest.mark.parametrize("command", [["validate"], ["validate", "--isolated"], ["mutation"]])
