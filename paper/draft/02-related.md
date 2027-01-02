@@ -10,15 +10,15 @@ user's rule. A *repeat* sends the same message to the same state once more. A *h
 which runs the tools and keeps the conversation.
 
 **Conversations with a simulated user.** In [SWE-Interact](#ref-swe_interact), a language model plays a user who reveals
-a task step by step. The strongest model solves {{rw.interact.dialogue}} of the tasks this way, and
-{{rw.interact.single}} if it gets the whole task at once. When a language model labeled the causes of the failures,
-about {{rw.interact.unsaid}} of the labels stood for requirements that the user had never voiced. This is why our grader
-keeps a record of what was said. [SWE-Together](#ref-swe_together) rebuilds {{rw.together.tasks}} tasks from
-{{rw.together.sessions}} recorded sessions and lets a model play the original user. [SWE-Journey](#ref-swe_journey)
-compares four personas. Any two of them differ in three to five properties, so the results "do not identify the separate
-contributions of expertise, information, or feedback", as its authors write. All three are closer to real work than our
-tasks. But none of them continues two conversations from the same saved state, so a gap does not tell which message
-caused it.
+a task step by step. The strongest model solves {{rw.interact.dialogue}} of the tasks this way instead of
+{{rw.interact.single}} with the whole task at once, while three of the five models lose only {{rw.interact.least}} to
+{{rw.interact.most}} points. When a language model labeled the causes of the failures, about {{rw.interact.unsaid}} of
+the labels stood for requirements that the user had never voiced. This is why our grader keeps a record of what was
+said. [SWE-Together](#ref-swe_together) rebuilds {{rw.together.tasks}} tasks from {{rw.together.sessions}} recorded
+sessions and lets a model play the original user. [SWE-Journey](#ref-swe_journey) compares four personas. Any two of
+them differ in three to five properties, so the results "do not identify the separate contributions of expertise,
+information, or feedback", as its authors write. All three are closer to real work than our tasks. But none of them
+continues two conversations from the same saved state, so a gap does not tell which message caused it.
 
 **Software that keeps changing.** [EvoCode-Bench](#ref-evocode_bench), [GameEvoBench](#ref-gameevobench),
 [StaminaBench](#ref-staminabench) and [MTAC-IFBench](#ref-mtac_ifbench) send a series of requests, in which later ones
@@ -146,8 +146,8 @@ work](#ref-signed_rl_environments) tests its graders with solutions that cheat. 
 **What is different here.** We found no earlier coding study that saves the repository and the conversation of a model's
 own session, continues this state with and without one sentence that repeats a rule the user had stated, and also with
 the identical message again, to measure chance. The two closest ones, the study of Claude Code and the experiment with
-the mailbox, lack parts of this, as said above. Our statement is about the reminder fork, and only about the models that
-played the first three turns themselves.
+the mailbox, lack parts of this, as said above. Our statement is about the reminder fork together with the repeat, and
+only about the models that played the first three turns themselves.
 
 We also found no coding benchmark in which every task states a standing rule with a scope, later adds an exception for
 one scope, and reports the two sides as a measure of its own: does the exception hold in its place, and the rule
