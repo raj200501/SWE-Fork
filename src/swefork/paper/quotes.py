@@ -5,11 +5,11 @@
     {"digest.code": {"turn": "pilot-v1/<model>/<family>.r1.t4.no_reminder", "show": "file",
                      "path": "helpdesk/digest.py", "from": "def daily_digest", "lines": 12}}
 
-``show`` is one of: message (what the user said, with ``from`` only the paragraph that starts like this), handover
-(what the agent said when it had finished), commands (all shell commands of the turn that contain the text ``with``),
-file (lines of a file as the agent left it), wrong (the failed checks with the value that was seen, or only ``check``),
-instructions (what the agent was told before the first message), thought (the paragraph that starts with ``from`` in
-what the agent wrote while it reasoned; only the Gemma models return that).
+``show`` is one of: message (what the user said, with ``from`` only the paragraph, with ``sentence`` only the sentence
+that starts like this), handover (what the agent said when it had finished), commands (all shell commands of the turn
+that contain the text ``with``), file (lines of a file as the agent left it), wrong (the failed checks with the value
+that was seen, or only ``check``), instructions (what the agent was told before the first message), thought (the
+paragraph that starts with ``from`` in what the agent wrote while it reasoned; only the Gemma models return that).
 
 An entry with ``family`` in place of ``turn`` quotes the files of a task family: part (the part of a message with this
 name), answer (what the user says if the agent asks about the detail that nobody has mentioned), probes (lines of the
@@ -17,6 +17,7 @@ hidden probes, like file), checks (everything that is checked about what the pro
 """
 from __future__ import annotations
 
+import re
 from pathlib import Path
 from textwrap import dedent
 from typing import Any
@@ -43,6 +44,13 @@ def _paragraph(text: str, first: str, name: str) -> str:
     found = [paragraph for paragraph in text.split("\n\n") if paragraph.startswith(first)]
     if len(found) != 1:
         raise QuoteError(f"{name}: {len(found)} paragraphs start with {first!r}")
+    return _marked(found[0])
+
+
+def _sentence(text: str, first: str, name: str) -> str:
+    found = re.findall(rf"(?:^|(?<=\n)|(?<=[.!?]\s)){re.escape(first)}.*?[.!?](?=\s|$)", text, re.DOTALL)
+    if len(found) != 1:
+        raise QuoteError(f"{name}: {len(found)} sentences start with {first!r}")
     return _marked(found[0])
 
 
@@ -108,6 +116,8 @@ def quote(root: Path, name: str) -> str:
     first, show = record["submissions"][0], wanted["show"]
     if show == "message":
         text = "\n\n".join(part["text"] for part in record["conversation"][0]["parts"] if "text" in part)
+        if "sentence" in wanted:
+            return _sentence(text, wanted["sentence"], name)
         return _paragraph(text, wanted["from"], name) if "from" in wanted else _marked(text)
     if show == "thought":
         parts = [part for item in record["conversation"] for part in item["parts"] if part.get("thought")]

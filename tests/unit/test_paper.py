@@ -183,7 +183,8 @@ def stored_turn(root):
     tree = Store(live / "store").put_tree(Tree({"workspace/app/mail.py": File(
         b"import x\n\n\ndef digest(day):\n    limit = 20\n    return day\n\n\ndef other():\n"
         b"    return '" + b"x" * 90 + b"'\n")}))
-    record = {"conversation": [{"role": "user", "parts": [{"text": "Add a mail with 20 lines.\n\nThanks!"}]},
+    record = {"conversation": [{"role": "user", "parts": [{"text": "Add a mail with 20 lines.\n\nThanks!"},
+                                                          {"text": "Use `mail.py` for it. No more than 20.5 kB."}]},
                                {"role": "model", "parts": [{"text": "A mail.\n\nWait, how long?", "thought": True}]},
                                {"role": "model", "parts": [{"text": "I look first."}, *(
                                    {"functionCall": {"name": name, "args": args}} for name, args in [
@@ -197,6 +198,9 @@ def stored_turn(root):
         "user": {"turn": turn, "show": "message"}, "agent": {"turn": turn, "show": "handover"},
         "thanks": {"turn": turn, "show": "message", "from": "Thanks"},
         "greeting": {"turn": turn, "show": "message", "from": "Hi"},
+        "size": {"turn": turn, "show": "message", "sentence": "No more"},
+        "place": {"turn": turn, "show": "message", "sentence": "Use"},
+        "no sentence": {"turn": turn, "show": "message", "sentence": "more than"},
         "idea": {"turn": turn, "show": "thought", "from": "Wait"},
         "no idea": {"turn": turn, "show": "thought", "from": "I look"},
         "git": {"turn": turn, "show": "commands", "with": "git"},
@@ -210,7 +214,9 @@ def stored_turn(root):
 
 @needs_pandoc
 def test_quotes_are_copied_from_the_results(root, stored_turn):
-    assert quote(root, "user") == "> Add a mail with 20 lines.\n>\n> Thanks!\n"
+    assert quote(root, "user") == (
+        "> Add a mail with 20 lines.\n>\n> Thanks!\n>\n> Use `mail.py` for it. No more than 20.5 kB.\n")
+    assert quote(root, "size") == "> No more than 20.5 kB.\n" and quote(root, "place") == "> Use `mail.py` for it.\n"
     assert quote(root, "agent") == "> Added the mail.\n"
     assert quote(root, "code") == "```\ndef digest(day):\n    limit = 20\n    return day\n```\n"
     assert quote(root, "thanks") == "> Thanks!\n"
@@ -218,6 +224,7 @@ def test_quotes_are_copied_from_the_results(root, stored_turn):
     assert quote(root, "git") == "```\ngit status\ngit diff\n```\n"
     assert quote(root, "inner") == "```\nlimit = 20\nreturn day\n```\n"
     for name, problem in [("typo", "0 lines start with"), ("greeting", "0 paragraphs start"), ("rm", "no command"),
+                          ("no sentence", "0 sentences start"),
                           ("no idea", "0 paragraphs start"), ("wide", "too long for the page")]:
         with pytest.raises(QuoteError, match=problem):
             quote(root, name)
