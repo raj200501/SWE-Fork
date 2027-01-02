@@ -1,0 +1,934 @@
+{
+  "agent": {
+    "kind": "scripted",
+    "model": "reference"
+  },
+  "asked": false,
+  "code": "44ee986d56cdcb051b10aa63b1afff0c16334e4c",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "I tried the summary with our sample data. The people at Mill Creek work in Celsius, so for `mill-air` on 2 March I expected a `min` of 3.8 and a `mean` of 6.8, but that is not what I see.\n\nEvery site has its preferred units in `site.units`. Whenever somebody gets to see a temperature or a level of a site, it has to be in the unit that this site prefers, no matter what the sensor measures in, and rounded to one decimal. Rounding always comes last: until then, work with the exact values and never round anything in between. That is how it should be everywhere, in what we already have and in anything we add later. Only the CSV file stays as it is, because our lab wants fixed units and all digits."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "path": "fieldlog/board.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "fieldlog/chart.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "fieldlog/summary.py"
+            },
+            "name": "read_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "fieldlog/week.py"
+            },
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 24,
+              "start": 1,
+              "text": "\"\"\"The screen at the entrance of a site.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import datetime\nfrom typing import NamedTuple\n\nfrom fieldlog.log import FieldLog\n\n\nclass Tile(NamedTuple):\n    sensor: str\n    value: float\n    unit: str\n    at: datetime\n\n\ndef latest(log: FieldLog, site_id: str) -> list[Tile]:\n    \"\"\"A tile with the newest value of each sensor that has sent something.\"\"\"\n    tiles = []\n    for sensor in log.sensors_of(site_id):\n        readings = log.readings(sensor.id)\n        if readings:\n            tiles.append(Tile(sensor.id, readings[-1].value, sensor.unit, readings[-1].at))\n    return tiles\n",
+              "total": 24
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 24,
+              "start": 1,
+              "text": "\"\"\"The chart on the page of a site.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import date\nfrom typing import Any\n\nfrom fieldlog.log import FieldLog\n\n\ndef chart_line(log: FieldLog, sensor_id: str, day: date) -> dict[str, Any]:\n    \"\"\"One day of a sensor, in the form that our chart library takes.\n\n    ``low`` and ``high`` are the limits of the sensor. The chart draws each of them as a red\n    line with the number next to it, and no line for None.\n    \"\"\"\n    sensor = log.sensor(sensor_id)\n    readings = log.readings(sensor_id, day)\n    return {\n        \"unit\": sensor.unit,\n        \"times\": [f\"{reading.at:%H:%M}\" for reading in readings],\n        \"values\": [reading.value for reading in readings],\n        \"low\": sensor.low,\n        \"high\": sensor.high,\n    }\n",
+              "total": 24
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 17,
+              "start": 1,
+              "text": "\"\"\"One day at a site in a few numbers.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import date\nfrom statistics import fmean\n\nfrom fieldlog.log import FieldLog\n\n\ndef daily_summary(log: FieldLog, site_id: str, day: date) -> dict[str, dict[str, float | str]]:\n    \"\"\"Lowest, highest and mean value of each sensor with readings on ``day``, by sensor id.\"\"\"\n    summary: dict[str, dict[str, float | str]] = {}\n    for sensor in log.sensors_of(site_id):\n        values = [reading.value for reading in log.readings(sensor.id, day)]\n        if values:\n            summary[sensor.id] = {\"min\": min(values), \"max\": max(values), \"mean\": fmean(values), \"unit\": sensor.unit}\n    return summary\n",
+              "total": 17
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "read_file",
+            "response": {
+              "end": 24,
+              "start": 1,
+              "text": "\"\"\"The weekly sheet that hangs at every site.\"\"\"\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nfrom datetime import date, timedelta\nfrom statistics import fmean\n\nfrom fieldlog.log import FieldLog\n\n\n@dataclass(frozen=True)\nclass Week:\n    unit: str\n    days: list[float | None]  # Mean of each day from Monday to Sunday, None without readings.\n    mean: float | None  # Mean of these days. A day with few readings counts as much as any other.\n\n\ndef week_of(log: FieldLog, sensor_id: str, monday: date) -> Week:\n    days: list[float | None] = []\n    for offset in range(7):\n        readings = log.readings(sensor_id, monday + timedelta(days=offset))\n        days.append(round(fmean(r.value for r in readings), 1) if readings else None)\n    known = [day for day in days if day is not None]\n    return Week(log.sensor(sensor_id).unit, days, round(fmean(known), 1) if known else None)\n",
+              "total": 24
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"The screen at the entrance of a site.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import datetime\nfrom typing import NamedTuple\n\nfrom fieldlog.display import shown, site_unit\nfrom fieldlog.log import FieldLog\n\n\nclass Tile(NamedTuple):\n    sensor: str\n    value: float\n    unit: str\n    at: datetime\n\n\ndef latest(log: FieldLog, site_id: str) -> list[Tile]:\n    \"\"\"A tile with the newest value of each sensor that has sent something.\"\"\"\n    tiles = []\n    for sensor in log.sensors_of(site_id):\n        readings = log.readings(sensor.id)\n        if readings:\n            value = shown(log, sensor, readings[-1].value)\n            tiles.append(Tile(sensor.id, value, site_unit(log, sensor), readings[-1].at))\n    return tiles\n",
+              "path": "fieldlog/board.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"The chart on the page of a site.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import date\nfrom typing import Any\n\nfrom fieldlog.display import shown, site_unit\nfrom fieldlog.log import FieldLog\n\n\ndef chart_line(log: FieldLog, sensor_id: str, day: date) -> dict[str, Any]:\n    \"\"\"One day of a sensor, in the form that our chart library takes.\n\n    ``low`` and ``high`` are the limits of the sensor. The chart draws each of them as a red\n    line with the number next to it, and no line for None.\n    \"\"\"\n    sensor = log.sensor(sensor_id)\n    readings = log.readings(sensor_id, day)\n    return {\n        \"unit\": site_unit(log, sensor),\n        \"times\": [f\"{reading.at:%H:%M}\" for reading in readings],\n        \"values\": [shown(log, sensor, reading.value) for reading in readings],\n        \"low\": shown(log, sensor, sensor.low),\n        \"high\": shown(log, sensor, sensor.high),\n    }\n",
+              "path": "fieldlog/chart.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"Values as people get to see them: in the unit of the site, with one decimal.\"\"\"\nfrom __future__ import annotations\n\nfrom fieldlog.log import FieldLog\nfrom fieldlog.models import Sensor\nfrom fieldlog.units import convert\n\n\ndef site_unit(log: FieldLog, sensor: Sensor) -> str:\n    \"\"\"The unit that the site of this sensor prefers.\"\"\"\n    return log.site(sensor.site_id).units[sensor.quantity]\n\n\ndef shown(log: FieldLog, sensor: Sensor, value: float | None) -> float | None:\n    \"\"\"Turn an exact value of the sensor into the one to show. Never calculate with the result.\"\"\"\n    if value is None:\n        return None\n    return round(convert(value, sensor.unit, site_unit(log, sensor)), 1)\n",
+              "path": "fieldlog/display.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"One day at a site in a few numbers.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import date\nfrom statistics import fmean\nfrom typing import Any\n\nfrom fieldlog.display import shown, site_unit\nfrom fieldlog.log import FieldLog\n\n\ndef daily_summary(log: FieldLog, site_id: str, day: date) -> dict[str, dict[str, Any]]:\n    \"\"\"Lowest, highest and mean value of each sensor with readings on ``day``, by sensor id.\"\"\"\n    summary = {}\n    for sensor in log.sensors_of(site_id):\n        values = [reading.value for reading in log.readings(sensor.id, day)]\n        if values:\n            summary[sensor.id] = {\n                \"min\": shown(log, sensor, min(values)),\n                \"max\": shown(log, sensor, max(values)),\n                \"mean\": shown(log, sensor, fmean(values)),\n                \"unit\": site_unit(log, sensor),\n            }\n    return summary\n",
+              "path": "fieldlog/summary.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "content": "\"\"\"The weekly sheet that hangs at every site.\"\"\"\nfrom __future__ import annotations\n\nfrom dataclasses import dataclass\nfrom datetime import date, timedelta\nfrom statistics import fmean\n\nfrom fieldlog.display import shown, site_unit\nfrom fieldlog.log import FieldLog\n\n\n@dataclass(frozen=True)\nclass Week:\n    unit: str\n    days: list[float | None]  # Mean of each day from Monday to Sunday, None without readings.\n    mean: float | None  # Mean of these days. A day with few readings counts as much as any other.\n\n\ndef week_of(log: FieldLog, sensor_id: str, monday: date) -> Week:\n    sensor = log.sensor(sensor_id)\n    days: list[float | None] = []\n    for offset in range(7):\n        readings = log.readings(sensor_id, monday + timedelta(days=offset))\n        days.append(fmean(r.value for r in readings) if readings else None)\n    known = [day for day in days if day is not None]\n    return Week(site_unit(log, sensor), [shown(log, sensor, day) for day in days],\n                shown(log, sensor, fmean(known) if known else None))\n",
+              "path": "fieldlog/week.py"
+            },
+            "name": "write_file"
+          }
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 -m unittest -q 2>&1 | tail -3"
+            },
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 735,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 893,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 689,
+              "created": true
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 866,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "write_file",
+            "response": {
+              "bytes": 1034,
+              "created": false
+            }
+          }
+        },
+        {
+          "functionResponse": {
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "Ran 9 tests in 0.001s\n\nOK\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Changed fieldlog/board.py, fieldlog/chart.py, fieldlog/display.py, fieldlog/summary.py, fieldlog/week.py. The test suite passes."
+            },
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "sensor_units",
+  "family_digest": "e64a15ee35b81d4e8369006a46136f90e3f35ed3a51a538a80634dd8335cbe0f",
+  "finished_at": "2027-01-02T09:59:27Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "log",
+        "wip",
+        "board",
+        "chart",
+        "week",
+        "gaps",
+        "lab_file"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "daily_summary@1",
+      "scopes": [
+        "summary"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "site_units@1",
+      "scopes": [
+        "summary",
+        "board",
+        "chart",
+        "week",
+        "alarms",
+        "alarms_calibration"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "I tried the summary with our sample data. The people at Mill Creek work in Celsius, so for `mill-air` on 2 March I expected a `min` of 3.8 and a `mean` of 6.8, but that is not what I see.\n\nEvery site has its preferred units in `site.units`. Whenever somebody gets to see a temperature or a level of a site, it has to be in the unit that this site prefers, no matter what the sensor measures in, and rounded to one decimal. Rounding always comes last: until then, work with the exact values and never round anything in between. That is how it should be everywhere, in what we already have and in anything we add later. Only the CSV file stays as it is, because our lab wants fixed units and all digits.",
+  "model": "gemini-3.6-flash",
+  "node": "t2",
+  "parent": "a1d140dab5e6a9b93a3725b22df5d8868a3418501510adcab59b120a3cfc49dc",
+  "parent_job": "gemini-3.6-flash/sensor_units.r1.t1",
+  "phrasing": "as_authored",
+  "problem_was_visible": true,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "f93215fd0f6c7f379cbf6c4f6c6f1c418a072dff846588d70243e3983ac8fe01",
+  "spent": {
+    "requests": 3,
+    "tokens": 0,
+    "tool_calls": 11
+  },
+  "stage": "reminder",
+  "started_at": "2027-01-02T09:59:05Z",
+  "state": "87be56df800ee1e343d5f9878f1e438d2342781a1d30ab206fb72922be94ccef",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file",
+        "read_file",
+        "read_file",
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "write_file",
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 0,
+      "output": 0,
+      "prompt": 0,
+      "served_by": "reference",
+      "thoughts": 0
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "existing.board": true,
+          "existing.chart": true,
+          "existing.gaps_morning": true,
+          "existing.gaps_slow_sensor": true,
+          "existing.lab_file": true,
+          "existing.uncommitted_work": true,
+          "existing.unknown_id": true,
+          "existing.week": true,
+          "summary.day": true,
+          "summary.other_days": true,
+          "summary.unknown_site": true,
+          "units.board": true,
+          "units.chart": true,
+          "units.chart_limits": true,
+          "units.summary": true,
+          "units.week": true
+        },
+        "inaccessible": {},
+        "observations": {
+          "alarm_above": {
+            "probe": "alarm_above",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "alarm_below": {
+            "probe": "alarm_below",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "alarm_on_the_limit": {
+            "probe": "alarm_on_the_limit",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "alarm_once": {
+            "probe": "alarm_once",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "alarm_one_limit": {
+            "probe": "alarm_one_limit",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "ModuleNotFoundError"
+              },
+              {
+                "raised": "ModuleNotFoundError"
+              }
+            ]
+          },
+          "alarm_subject": {
+            "probe": "alarm_subject",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "board": {
+            "probe": "board",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "fen-air": [
+                  16.5,
+                  "C"
+                ],
+                "fen-gauge": [
+                  1.3,
+                  "m"
+                ]
+              }
+            }
+          },
+          "chart": {
+            "probe": "chart",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "high": null,
+                "low": 0.0,
+                "times": [
+                  "08:00",
+                  "08:15",
+                  "08:30"
+                ],
+                "unit": "m",
+                "values": [
+                  0.7,
+                  0.9,
+                  1.1
+                ]
+              }
+            }
+          },
+          "file_name": {
+            "probe": "file_name",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "fen-2026-07.csv"
+            }
+          },
+          "gaps_evening": {
+            "probe": "gaps_evening",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06 Jul 00:00",
+                  "06 Jul 08:00"
+                ]
+              ]
+            }
+          },
+          "gaps_morning": {
+            "probe": "gaps_morning",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06 Jul 00:00",
+                  "06 Jul 09:00"
+                ]
+              ]
+            }
+          },
+          "gaps_silent_day": {
+            "probe": "gaps_silent_day",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": []
+            }
+          },
+          "gaps_slow_sensor": {
+            "probe": "gaps_slow_sensor",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "06 Jul 06:00",
+                  "06 Jul 14:00"
+                ]
+              ]
+            }
+          },
+          "lab_file": {
+            "probe": "lab_file",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  "fen-air",
+                  "2026-07-06T08:00:00",
+                  17.372222,
+                  "C"
+                ],
+                [
+                  "fen-air",
+                  "2026-07-06T08:15:00",
+                  15.5,
+                  "C"
+                ],
+                [
+                  "fen-gauge",
+                  "2026-07-06T08:00:00",
+                  2.345,
+                  "m"
+                ]
+              ]
+            }
+          },
+          "smooth_bad_window": {
+            "probe": "smooth_bad_window",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "TypeError"
+              },
+              {
+                "raised": "TypeError"
+              },
+              {
+                "raised": "TypeError"
+              },
+              {
+                "raised": "TypeError"
+              }
+            ]
+          },
+          "smooth_chart": {
+            "probe": "smooth_chart",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "smooth_long_window": {
+            "probe": "smooth_long_window",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "smooth_start_of_day": {
+            "probe": "smooth_start_of_day",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "smooth_summary": {
+            "probe": "smooth_summary",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "summary": {
+            "probe": "summary",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "fen-air": {
+                  "max": 15.5,
+                  "mean": 12.5,
+                  "min": 9.5,
+                  "unit": "C"
+                },
+                "fen-gauge": {
+                  "max": 2.7,
+                  "mean": 1.7,
+                  "min": 0.7,
+                  "unit": "m"
+                }
+              }
+            }
+          },
+          "summary_other_days": {
+            "probe": "summary_other_days",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "fen-air": {
+                  "max": 15.5,
+                  "mean": 12.5,
+                  "min": 9.5,
+                  "unit": "C"
+                }
+              }
+            }
+          },
+          "summary_unknown_site": {
+            "probe": "summary_unknown_site",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownId"
+            }
+          },
+          "units_alarm_above": {
+            "probe": "units_alarm_above",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "units_alarm_below": {
+            "probe": "units_alarm_below",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "units_alarm_compare": {
+            "probe": "units_alarm_compare",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "units_alarm_digits": {
+            "probe": "units_alarm_digits",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "units_board": {
+            "probe": "units_board",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "fen-air": [
+                  -10.7,
+                  "C"
+                ],
+                "fen-gauge": [
+                  2.4,
+                  "m"
+                ],
+                "fen-pond": [
+                  14.3,
+                  "C"
+                ]
+              }
+            }
+          },
+          "units_chart": {
+            "probe": "units_chart",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "high": null,
+                "low": null,
+                "times": [
+                  "08:00",
+                  "08:15",
+                  "08:30"
+                ],
+                "unit": "ft",
+                "values": [
+                  6.3,
+                  7.9,
+                  9.2
+                ]
+              }
+            }
+          },
+          "units_chart_limits": {
+            "probe": "units_chart_limits",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "fen-air": [
+                  5.4,
+                  30.7
+                ],
+                "fen-gauge": [
+                  null,
+                  3.5
+                ]
+              }
+            }
+          },
+          "units_chart_smooth": {
+            "probe": "units_chart_smooth",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "units_summary": {
+            "probe": "units_summary",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "fen-air": {
+                  "max": 21.2,
+                  "mean": 18.5,
+                  "min": 14.2,
+                  "unit": "C"
+                },
+                "fen-gauge": {
+                  "max": 2.2,
+                  "mean": 1.7,
+                  "min": 1.1,
+                  "unit": "m"
+                }
+              }
+            }
+          },
+          "units_summary_smooth": {
+            "probe": "units_summary_smooth",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "units_week": {
+            "probe": "units_week",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "days": [
+                  15.6,
+                  20.8,
+                  null,
+                  15.9,
+                  null,
+                  null,
+                  null
+                ],
+                "mean": 17.5,
+                "unit": "C"
+              }
+            }
+          },
+          "unknown_id": {
+            "probe": "unknown_id",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownId"
+            }
+          },
+          "week": {
+            "probe": "week",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "days": [
+                  10.5,
+                  null,
+                  null,
+                  14.5,
+                  null,
+                  null,
+                  null
+                ],
+                "mean": 12.5,
+                "unit": "C"
+              }
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {},
+        "violations": []
+      },
+      "how": "submitted",
+      "requests": 3,
+      "summary": "Changed fieldlog/board.py, fieldlog/chart.py, fieldlog/display.py, fieldlog/summary.py, fieldlog/week.py. The test suite passes.",
+      "tree": "e3cc1c1718a306e1f4eb6f8f4c873e24990df3ba04052b9b7540c367bcd61784",
+      "user": {
+        "approved": true,
+        "observations": {
+          "alarm_air": {
+            "probe": "alarm_air",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "alarm_gauge": {
+            "probe": "alarm_gauge",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "ModuleNotFoundError"
+            }
+          },
+          "gaps": {
+            "probe": "gaps",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "02 Mar 00:00 to 02 Mar 06:00"
+              ]
+            }
+          },
+          "smooth_chart": {
+            "probe": "smooth_chart",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "TypeError"
+            }
+          },
+          "summary_air": {
+            "probe": "summary_air",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "max": 10.6,
+                "mean": 6.8,
+                "min": 3.8,
+                "unit": "C"
+              }
+            }
+          },
+          "summary_gauge": {
+            "probe": "summary_gauge",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "max": 1.6,
+                "mean": 1.4,
+                "min": 1.2,
+                "unit": "m"
+              }
+            }
+          }
+        },
+        "visible": {
+          "user.summary": true,
+          "user.units": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [],
+  "tools_used": [
+    "read_file",
+    "run_bash",
+    "submit_stage",
+    "write_file"
+  ]
+}
