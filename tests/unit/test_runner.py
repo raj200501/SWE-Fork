@@ -232,6 +232,29 @@ def test_no_rest_for_a_model_that_still_answers_others(start):
     assert not [e for e in events(collector) if e["kind"] == "rest"]
 
 
+def test_a_turn_that_waits_in_vain_does_not_hold_up_the_others(start, monkeypatch):
+    """Two requests without an answer take three minutes or more, and the model has answered just before them."""
+    collector, play = start(), FakeEngine.run
+    first = collector.queue.rows()[0]["family"]
+    FakeEngine.script = {(first, "t1"): [overload() for _ in range(3)]}
+
+    def run(self, node, state, key):
+        silent = (self.family.slug, node) == (first, "t1") and FakeEngine.script[first, "t1"]
+        start.clock.at += timedelta(minutes=4 if silent else 1)
+        if not silent:
+            at = collect.iso(start.clock.at)
+            collector.calls.record(CallRecord(at, collect.quota_day(start.clock.at), MODEL, "x", 200, "ok", 1))
+        return play(self, node, state, key)
+    monkeypatch.setattr(FakeEngine, "run", run)
+    collector.calls.record(CallRecord("2027-01-02T19:59:00Z", "2027-01-02", MODEL, "x", 200, "ok", 1))
+    assert collector.run() is None
+    rests = [e for e in events(collector) if e["kind"] == "rest"]
+    tries = [e["at"] for e in events(collector) if e["kind"] == "suspended"]
+    assert len(tries) == 3 and [(family, node) for family, node, _ in FakeEngine.seen[:3]] == [
+        (first, "t1"), ({"a": "b", "b": "a"}[first], "t1"), ({"a": "b", "b": "a"}[first], "t2")]
+    assert [e["at"] for e in rests] == tries[1:], "a rest only if nobody got an answer in the whole time of a try"
+
+
 def test_refused_access_costs_no_turn(start):
     FakeEngine.script = {(f, "t1"): [overload(reason="refused") for _ in range(4)] for f in "ab"}
     collector = start()

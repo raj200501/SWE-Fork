@@ -143,10 +143,11 @@ class Collector:
             return
         key = self._key(job, claim.parent_state)
         engine = TurnEngine(self.families[job.family], self._agent(job), self.store, self.matrix.limits)
+        began = self.now()
         try:
             record = engine.run(job.node, claim.resume_state or claim.parent_state, key)
         except Suspended as stop:
-            self._suspend(claim, stop)
+            self._suspend(claim, stop, began)
             return
         record |= {"experiment": self.matrix.name, "matrix_sha256": self.matrix.sha256, "code": self.code,
                    "model": job.model, "rep": job.rep, "stage": job.stage, "parent_job": job.parent}
@@ -162,7 +163,7 @@ class Collector:
             self._overloads.pop(job.model, None)
             self._fruitless.pop(job.id, None)
 
-    def _suspend(self, claim: Claim, stop: Suspended) -> None:
+    def _suspend(self, claim: Claim, stop: Suspended, began: datetime) -> None:
         job, now = claim.job, self.now()
         outage = stop.reason in ("unavailable", "refused")
         with self._lock:
@@ -175,8 +176,9 @@ class Collector:
             self._rest(job.model, quota_rest(now, used, self._daily_limit(job.model)), "daily quota used up")
         elif outage:
             scarce = require_allowed(job.model).scarce
-            if not scarce and self.calls.answered_since(job.model, now - timedelta(minutes=2)):
-                return  # Other turns still get answers, so it is enough if this one waits.
+            # Waiting for an answer that never comes takes minutes. So what counts is the whole time of this try.
+            if not scarce and self.calls.answered_since(job.model, began - timedelta(minutes=2)):
+                return  # The model still answers, so it is enough if this turn waits.
             first = 15 if scarce else 5  # Minutes. It doubles each time in a row.
             with self._lock:
                 times = self._overloads[job.model] = 0 if stop.progress else self._overloads.get(job.model, -1) + 1
