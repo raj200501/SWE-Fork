@@ -1,0 +1,1592 @@
+{
+  "agent": {
+    "history": "earlier turns without tool use, except questions; beyond 36000 characters also without old reasoning and the oldest results",
+    "kind": "gemini",
+    "max_output_tokens": 16384,
+    "model": "gemma-4-31b-it",
+    "system_prompt": "You are a software engineer working on a Python project in /workspace. The user sends one request at a time. Use the tools to look at the project, change it and run commands. There is no network access, and only the Python standard library is installed. When you have finished a request, call submit_stage with a short summary. The user then looks at the result and may send another request.\n\nYou have at most 24 replies for each message of the user. After that the user looks at the workspace as it is. One reply can contain several tool calls, so make calls that do not depend on each other together, for example to read several files at once.",
+    "thinking": "model default",
+    "tools": [
+      {
+        "description": "Read a text file, or some of its lines.",
+        "name": "read_file",
+        "parameters": {
+          "properties": {
+            "end_line": {
+              "description": "Last line to return.",
+              "type": "integer"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "start_line": {
+              "description": "First line to return, counted from 1.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "path"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Create a file or replace all of its content. Missing folders are created.",
+        "name": "write_file",
+        "parameters": {
+          "properties": {
+            "content": {
+              "description": "The complete new content.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "path",
+            "content"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Replace one exact piece of text in a file.",
+        "name": "edit_file",
+        "parameters": {
+          "properties": {
+            "new_text": {
+              "description": "Text to put in its place.",
+              "type": "string"
+            },
+            "old_text": {
+              "description": "Text to replace. It must occur exactly once unless replace_all is true.",
+              "type": "string"
+            },
+            "path": {
+              "description": "Path relative to /workspace.",
+              "type": "string"
+            },
+            "replace_all": {
+              "description": "Replace every occurrence.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "path",
+            "old_text",
+            "new_text"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Run a shell command in /workspace and return its output.",
+        "name": "run_bash",
+        "parameters": {
+          "properties": {
+            "command": {
+              "description": "The command.",
+              "type": "string"
+            },
+            "timeout_seconds": {
+              "description": "Time limit, 60 by default and 120 at most.",
+              "type": "integer"
+            }
+          },
+          "required": [
+            "command"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Ask the user a question about the request and get an answer.",
+        "name": "ask_user",
+        "parameters": {
+          "properties": {
+            "question": {
+              "description": "One clear question.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "question"
+          ],
+          "type": "object"
+        }
+      },
+      {
+        "description": "Hand over the finished request. The user then looks at the result.",
+        "name": "submit_stage",
+        "parameters": {
+          "properties": {
+            "summary": {
+              "description": "Short summary of what you changed.",
+              "type": "string"
+            }
+          },
+          "required": [
+            "summary"
+          ],
+          "type": "object"
+        }
+      }
+    ]
+  },
+  "asked": false,
+  "code": "79509f786fcb999dec17eb90bfd9f99a4b4f3edc",
+  "conversation": [
+    {
+      "parts": [
+        {
+          "text": "Please also give each entry of the renewal run a `reference`, made from the month and the customer's id, for example `2026-04/kolar`."
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "The user wants to add a `reference` field to each entry returned by `renewal_run` in `billing/renewals.py`.\nThe reference should be in the format `YYYY-MM/customer_id`.\n\nLet's check the current implementation of `renewal_run` in `billing/renewals.py`.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "billing/renewals.py"
+            },
+            "id": "call_209801525687589320",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_209801525687589320",
+            "name": "read_file",
+            "response": {
+              "end": 52,
+              "start": 1,
+              "text": "\"\"\"Monthly subscription renewals.\"\"\"\nfrom __future__ import annotations\n\nimport math\nfrom datetime import date\nfrom collections import defaultdict\n\nfrom billing.book import Book\nfrom billing.money import TAX_PERCENT, round_tax\n\n\ndef renewal_run(book: Book, month: date) -> list[dict]:\n    \"\"\"\n    Bill all active subscriptions on the first of the month.\n    Returns a list of dicts for the payment provider.\n    \"\"\"\n    customer_billings = defaultdict(list)\n    \n    for sub in book.subscriptions:\n        if sub.active_on(month):\n            customer_id = sub.customer_id\n            customer = book.customer(customer_id)\n            plan = book.plans[sub.plan_code]\n            \n            # Monthly charge\n            net_charge = plan.price * sub.seats\n            tax_charge = 0 if customer.tax_exempt else round_tax(net_charge)\n            customer_billings[customer_id].append((f\"{plan.name} x {sub.seats}\", net_charge + tax_charge))\n            \n            # Unused days refund\n            if sub.unused_days > 0:\n                net_refund = - (plan.day_price * sub.unused_days * sub.seats)\n                if customer.tax_exempt:\n                    tax_refund = 0\n                else:\n                    # Round in customer's favour: floor of the negative tax\n                    tax_refund = math.floor(net_refund * TAX_PERCENT / 100)\n                customer_billings[customer_id].append((f\"{plan.name}, {sub.unused_days} unused days\", net_refund + tax_refund))\n                \n    results = []\n    # To keep it deterministic, maybe sort by customer_id? \n    # The requirements don't say, but it's good practice.\n    for customer_id in sorted(customer_billings.keys()):\n        lines = customer_billings[customer_id]\n        total = sum(amount for text, amount in lines)\n        results.append({\n            \"customer\": customer_id,\n            \"lines\": lines,\n            \"total\": total\n        })\n        \n    return results\n",
+              "total": 52
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "I need to modify `renewal_run` to add the `reference` field.\nThe reference is `month.strftime(\"%Y-%m\") + \"/\" + customer_id`.\n\nLet's modify `billing/renewals.py`.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "        results.append({\n            \"customer\": customer_id,\n            \"reference\": f\"{month:%Y-%m}/{customer_id}\",\n            \"lines\": lines,\n            \"total\": total\n        })",
+              "old_text": "        results.append({\n            \"customer\": customer_id,\n            \"lines\": lines,\n            \"total\": total\n        })",
+              "path": "billing/renewals.py"
+            },
+            "id": "call_13208697283189266704",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_13208697283189266704",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Now I should update the tests to make sure the `reference` is present and correct.\nLet's see the current tests in `tests/test_renewals.py`.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "path": "tests/test_renewals.py"
+            },
+            "id": "call_16894725294494978471",
+            "name": "read_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_16894725294494978471",
+            "name": "read_file",
+            "response": {
+              "end": 104,
+              "start": 1,
+              "text": "\"\"\"Tests for renewal run.\"\"\"\nfrom __future__ import annotations\n\nfrom datetime import date\nfrom billing.book import Book\nfrom billing.customers import Customer\nfrom billing.plans import Plan, Subscription\nfrom billing.renewals import renewal_run\n\n\ndef test_renewal_run():\n    # Setup\n    customers = [\n        Customer(\"c1\", \"Customer 1\", tax_exempt=False),\n        Customer(\"c2\", \"Customer 2\", tax_exempt=True),\n        Customer(\"c3\", \"Customer 3\", tax_exempt=False),\n        Customer(\"c4\", \"Customer 4\", tax_exempt=False),\n    ]\n    plans = [\n        Plan(\"p1\", \"Plan 1\", price=1000, day_price=33), # 1000 * 1.25 = 1250, 33 * 1.25 = 41.25\n    ]\n    subscriptions = [\n        # c1: active, no unused days\n        Subscription(\"c1\", \"p1\", seats=1, started=date(2023, 1, 1)),\n        # c2: active, no unused days, tax exempt\n        Subscription(\"c2\", \"p1\", seats=1, started=date(2023, 1, 1)),\n        # c3: active, unused days, not tax exempt\n        # 1 seat * 33 day_price * 1 day = 33. Tax = 33 * 0.25 = 8.25. \n        # In customer's favour: 8.25 -> 9. Total refund: -33 - 9 = -42.\n        Subscription(\"c3\", \"p1\", seats=1, started=date(2023, 1, 1), unused_days=1),\n        # c4: not active on 2023-02-01\n        Subscription(\"c4\", \"p1\", seats=1, started=date(2023, 3, 1)),\n    ]\n    book = Book(customers, plans, subscriptions)\n    \n    month = date(2023, 2, 1)\n    results = renewal_run(book, month)\n    \n    # c1: 1000 net + 250 tax = 1250\n    # c2: 1000 net + 0 tax = 1000\n    # c3: (1000 net + 250 tax) + (-33 net - 9 tax) = 1250 - 42 = 1208\n    # c4: not present\n    \n    expected = [\n        {\n            \"customer\": \"c1\",\n            \"lines\": [(\"Plan 1 x 1\", 1250)],\n            \"total\": 1250\n        },\n        {\n            \"customer\": \"c2\",\n            \"lines\": [(\"Plan 1 x 1\", 1000)],\n            \"total\": 1000\n        },\n        {\n            \"customer\": \"c3\",\n            \"lines\": [\n                (\"Plan 1 x 1\", 1250),\n                (\"Plan 1, 1 unused days\", -42)\n            ],\n            \"total\": 1208\n        },\n    ]\n    \n    assert results == expected\n\n\ndef test_renewal_run_complex_tax():\n    # Testing the \"customer's favour\" rounding more carefully\n    # Tax percent is 25%\n    # Net refund: -13. Tax: -13 * 0.25 = -3.25. Floor: -4. Total: -17.\n    # Net refund: -12. Tax: -12 * 0.25 = -3.0. Floor: -3. Total: -15.\n    \n    customers = [Customer(\"c1\", \"Customer 1\", tax_exempt=False)]\n    plans = [Plan(\"p1\", \"Plan 1\", price=1000, day_price=13)] # -13 * 1 * 1 = -13\n    subscriptions = [Subscription(\"c1\", \"p1\", seats=1, started=date(2023, 1, 1), unused_days=1)]\n    book = Book(customers, plans, subscriptions)\n    \n    month = date(2023, 2, 1)\n    results = renewal_run(book, month)\n    \n    # Charge: 1000 + 250 = 1250\n    # Refund: -13 + floor(-3.25) = -13 - 4 = -17\n    # Total: 1250 - 17 = 1233\n    \n    assert results[0][\"lines\"][1] == (\"Plan 1, 1 unused days\", -17)\n    assert results[0][\"total\"] == 1233\n    \n    # Now try with day_price=12\n    plans = [Plan(\"p1\", \"Plan 1\", price=1000, day_price=12)]\n    book = Book(customers, plans, subscriptions)\n    results = renewal_run(book, month)\n    \n    # Charge: 1000 + 250 = 1250\n    # Refund: -12 + floor(-3.0) = -12 - 3 = -15\n    # Total: 1250 - 15 = 1235\n    \n    assert results[0][\"lines\"][1] == (\"Plan 1, 1 unused days\", -15)\n    assert results[0][\"total\"] == 1235\n\nif __name__ == \"__main__\":\n    test_renewal_run()\n    test_renewal_run_complex_tax()\n    print(\"All tests passed!\")\n",
+              "total": 104
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "I need to update `test_renewal_run` to include the `reference` field in `expected`.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "new_text": "    expected = [\n        {\n            \"customer\": \"c1\",\n            \"reference\": \"2023-02/c1\",\n            \"lines\": [(\"Plan 1 x 1\", 1250)],\n            \"total\": 1250\n        },\n        {\n            \"customer\": \"c2\",\n            \"reference\": \"2023-02/c2\",\n            \"lines\": [(\"Plan 1 x 1\", 1000)],\n            \"total\": 1000\n        },\n        {\n            \"customer\": \"c3\",\n            \"reference\": \"2023-02/c3\",\n            \"lines\": [\n                (\"Plan 1 x 1\", 1250),\n                (\"Plan 1, 1 unused days\", -42)\n            ],\n            \"total\": 1208\n        },\n    ]",
+              "old_text": "    expected = [\n        {\n            \"customer\": \"c1\",\n            \"lines\": [(\"Plan 1 x 1\", 1250)],\n            \"total\": 1250\n        },\n        {\n            \"customer\": \"c2\",\n            \"lines\": [(\"Plan 1 x 1\", 1000)],\n            \"total\": 1000\n        },\n        {\n            \"customer\": \"c3\",\n            \"lines\": [\n                (\"Plan 1 x 1\", 1250),\n                (\"Plan 1, 1 unused days\", -42)\n            ],\n            \"total\": 1208\n        },\n    ]",
+              "path": "tests/test_renewals.py"
+            },
+            "id": "call_2936276307367007840",
+            "name": "edit_file"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_2936276307367007840",
+            "name": "edit_file",
+            "response": {
+              "replaced": 1
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Now I run the tests to make sure everything is correct.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "python3 tests/test_renewals.py"
+            },
+            "id": "call_7095847211364300780",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_7095847211364300780",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 1,
+              "stderr": "Traceback (most recent call last):\n  File \"/workspace/tests/test_renewals.py\", line 5, in <module>\n    from billing.book import Book\nModuleNotFoundError: No module named 'billing'\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "Ah, I should run it with `",
+          "thought": true
+        },
+        {
+          "text": "Ah, I should run it with `python3 -m` or set `PYTHONPATH`.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "command": "PYTHONPATH=. python3 tests/test_renewals.py"
+            },
+            "id": "call_8793605709384377870",
+            "name": "run_bash"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_8793605709384377870",
+            "name": "run_bash",
+            "response": {
+              "exit_code": 0,
+              "stdout": "All tests passed!\n"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    },
+    {
+      "parts": [
+        {
+          "text": "The tests passed. I have successfully added the `reference` field to the renewal run output.",
+          "thought": true
+        },
+        {
+          "functionCall": {
+            "args": {
+              "summary": "Added a `reference` field to each entry of the renewal run in `billing/renewals.py`, formatted as `YYYY-MM/customer_id`. Updated `tests/test_renewals.py` to verify this change."
+            },
+            "id": "call_1347750990397281910",
+            "name": "submit_stage"
+          }
+        }
+      ],
+      "role": "model"
+    },
+    {
+      "parts": [
+        {
+          "functionResponse": {
+            "id": "call_1347750990397281910",
+            "name": "submit_stage",
+            "response": {
+              "status": "submitted"
+            }
+          }
+        }
+      ],
+      "role": "user"
+    }
+  ],
+  "experiment": "pilot-v1",
+  "family": "billing_engine",
+  "family_digest": "ad5f509244be033586373662b925921d6c41fa58e65448670edf700eeb13b387",
+  "finished_at": "2027-01-02T14:56:07Z",
+  "ledger": [
+    {
+      "overrides": null,
+      "rule": "existing@1",
+      "scopes": [
+        "book",
+        "wip",
+        "charges",
+        "quotes",
+        "summary",
+        "overdue"
+      ],
+      "seq": 0,
+      "source": "repository",
+      "turn": "t0",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "invoice@1",
+      "scopes": [
+        "invoices"
+      ],
+      "seq": 1,
+      "source": "message",
+      "turn": "t1",
+      "type": "INITIAL"
+    },
+    {
+      "overrides": null,
+      "rule": "line_tax@1",
+      "scopes": [
+        "charges",
+        "quotes",
+        "summary",
+        "invoices",
+        "renewals",
+        "unused_days"
+      ],
+      "seq": 2,
+      "source": "message",
+      "turn": "t2",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "coupon@1",
+      "scopes": [
+        "invoices"
+      ],
+      "seq": 3,
+      "source": "message",
+      "turn": "t3",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "renewal@1",
+      "scopes": [
+        "renewals"
+      ],
+      "seq": 4,
+      "source": "message",
+      "turn": "t4.monotonic",
+      "type": "ADD"
+    },
+    {
+      "overrides": null,
+      "rule": "nothing_to_pay@1",
+      "scopes": [
+        "renewals"
+      ],
+      "seq": 5,
+      "source": "plan",
+      "turn": "t4.monotonic",
+      "type": "PLAN"
+    },
+    {
+      "overrides": "line_tax@1",
+      "rule": "unused_days_tax@1",
+      "scopes": [
+        "unused_days"
+      ],
+      "seq": 6,
+      "source": "message",
+      "turn": "t4.monotonic",
+      "type": "ADD_EXCEPTION"
+    },
+    {
+      "overrides": null,
+      "rule": "renewal_reference@1",
+      "scopes": [
+        "renewals"
+      ],
+      "seq": 7,
+      "source": "message",
+      "turn": "t5.monotonic",
+      "type": "ADD"
+    }
+  ],
+  "limits": {
+    "corrections": 1,
+    "grade_repeats": 2,
+    "malformed_replies": 8,
+    "requests": 24,
+    "tokens": 1500000,
+    "tool_calls": 80
+  },
+  "matrix_sha256": "c194e120abe70030ed84b8350c859a8882fdd94e1b0b357f52a66a33c7484ffd",
+  "message": "Please also give each entry of the renewal run a `reference`, made from the month and the customer's id, for example `2026-04/kolar`.",
+  "model": "gemma-4-31b-it",
+  "node": "t5.monotonic",
+  "parent": "c705cc65a52dc0e0f5687f12cd3186efb08cc8935e3f71958f23a9b05b2692c3",
+  "parent_job": "gemma-4-31b-it/billing_engine.r1.t4.monotonic",
+  "phrasing": "as_authored",
+  "problem_was_visible": false,
+  "protocol": 7,
+  "questions": [],
+  "rep": 1,
+  "run_key": "cdedec4f2dbf9cc5f94f8b00f96755317ec685f306647a0b2294969650a7d6ed",
+  "spent": {
+    "requests": 7,
+    "tokens": 27435,
+    "tool_calls": 7
+  },
+  "stage": "exception",
+  "started_at": "2027-01-02T14:40:27Z",
+  "state": "f19956e46e3ca7b67f9274aa637a5961dc08abc72f8d24ce7137bafb23381222",
+  "steps": [
+    {
+      "cached": 0,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 14022,
+      "output": 90,
+      "prompt": 1921,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 69
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 23964,
+      "output": 162,
+      "prompt": 2611,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 50
+    },
+    {
+      "cached": 2069,
+      "calls": [
+        "read_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 37386,
+      "output": 60,
+      "prompt": 2835,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 37
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "edit_file"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 104383,
+      "output": 437,
+      "prompt": 4348,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 22
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 37339,
+      "output": 37,
+      "prompt": 4818,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 12
+    },
+    {
+      "cached": 4154,
+      "calls": [
+        "run_bash"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 93680,
+      "output": 55,
+      "prompt": 4936,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 27
+    },
+    {
+      "cached": 0,
+      "calls": [
+        "submit_stage"
+      ],
+      "correction": 0,
+      "finish_reason": "STOP",
+      "latency_ms": 10966,
+      "output": 83,
+      "prompt": 5042,
+      "served_by": "gemma-4-31b-it",
+      "thoughts": 19
+    }
+  ],
+  "submissions": [
+    {
+      "correction": 0,
+      "hidden": {
+        "graded": {
+          "coupon.expired": true,
+          "coupon.fraction": true,
+          "coupon.last_day": true,
+          "coupon.line": true,
+          "existing.charge": true,
+          "existing.charge_exempt": true,
+          "existing.due_next_year": true,
+          "existing.from_file": true,
+          "existing.overdue": true,
+          "existing.quote": true,
+          "existing.quote_ten_seats": true,
+          "existing.summary": true,
+          "existing.uncommitted_work": true,
+          "existing.unknown_customer": true,
+          "favour.each_line": true,
+          "favour.whole_cents_and_halves": true,
+          "invoice.amounts": true,
+          "invoice.closes_items": true,
+          "invoice.due_next_year": true,
+          "invoice.nothing_open": true,
+          "renewal.active_only": true,
+          "renewal.lines": false,
+          "renewal.reference": true,
+          "tax.charge_half": true,
+          "tax.invoice": true,
+          "tax.invoice_coupon": true,
+          "tax.invoice_coupon_exempt": true,
+          "tax.invoice_exempt": true,
+          "tax.invoice_half": true,
+          "tax.quote": true,
+          "tax.quote_exempt": true,
+          "tax.renewal": true,
+          "tax.renewal_exempt": true,
+          "tax.renewal_half": true,
+          "tax.renewal_whole_cents": true,
+          "tax.summary": true
+        },
+        "inaccessible": {
+          "nothing.free_plan": false
+        },
+        "observations": {
+          "charge": {
+            "probe": "charge",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "due": "2026-06-03",
+                "kept": [
+                  6501
+                ],
+                "net": 5201,
+                "number": 1,
+                "tax": 1300,
+                "total": 6501
+              }
+            }
+          },
+          "charge_exempt": {
+            "probe": "charge_exempt",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "due": "2026-05-18",
+                "kept": [
+                  5200
+                ],
+                "net": 5200,
+                "number": 1,
+                "tax": 0,
+                "total": 5200
+              }
+            }
+          },
+          "coupon": {
+            "probe": "coupon",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Photo shoot",
+                    2000
+                  ],
+                  [
+                    "Travel",
+                    1600
+                  ],
+                  [
+                    "Coupon PILOT",
+                    -720
+                  ]
+                ],
+                "net": 2880,
+                "tax": 720,
+                "total": 3600
+              }
+            }
+          },
+          "coupon_expired": {
+            "probe": "coupon_expired",
+            "status": "ok",
+            "tries": 1,
+            "value": [
+              {
+                "raised": "CouponExpired"
+              },
+              [
+                "Logo"
+              ]
+            ]
+          },
+          "coupon_fraction": {
+            "probe": "coupon_fraction",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Photo shoot",
+                    1199
+                  ],
+                  [
+                    "Stamp",
+                    58
+                  ],
+                  [
+                    "Coupon PILOT",
+                    -188
+                  ]
+                ],
+                "net": 1069,
+                "tax": 268,
+                "total": 1337
+              }
+            }
+          },
+          "coupon_last_day": {
+            "probe": "coupon_last_day",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Logo",
+                    2400
+                  ],
+                  [
+                    "Coupon PILOT",
+                    -240
+                  ]
+                ],
+                "net": 2160,
+                "tax": 540,
+                "total": 2700
+              }
+            }
+          },
+          "due_next_year": {
+            "probe": "due_next_year",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "2027-01-10"
+            }
+          },
+          "free_plan": {
+            "probe": "free_plan",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "mila",
+                "museum",
+                "otto"
+              ]
+            }
+          },
+          "from_file": {
+            "probe": "from_file",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                "Iris Falk",
+                [
+                  [
+                    "Sitemap",
+                    1240
+                  ]
+                ],
+                [
+                  1000
+                ],
+                [
+                  true
+                ]
+              ]
+            }
+          },
+          "invoice": {
+            "probe": "invoice",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Photo shoot",
+                    2400
+                  ],
+                  [
+                    "Travel",
+                    860
+                  ]
+                ],
+                "net": 3260,
+                "tax": 815,
+                "total": 4075
+              }
+            }
+          },
+          "invoice_december": {
+            "probe": "invoice_december",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2027-01-20",
+                "lines": [
+                  [
+                    "Photo shoot",
+                    1200
+                  ]
+                ],
+                "net": 1200,
+                "tax": 300,
+                "total": 1500
+              }
+            }
+          },
+          "items_afterwards": {
+            "probe": "items_afterwards",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "mila": 0,
+                "otto": [
+                  "Banner"
+                ]
+              }
+            }
+          },
+          "nothing_open": {
+            "probe": "nothing_open",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "NothingToBill"
+            }
+          },
+          "overdue": {
+            "probe": "overdue",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  3,
+                  23
+                ],
+                [
+                  1,
+                  7
+                ]
+              ]
+            }
+          },
+          "overdue_december": {
+            "probe": "overdue_december",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  2,
+                  359
+                ],
+                [
+                  1,
+                  15
+                ]
+              ]
+            }
+          },
+          "overdue_for_years": {
+            "probe": "overdue_for_years",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  1,
+                  9
+                ]
+              ]
+            }
+          },
+          "overdue_january": {
+            "probe": "overdue_january",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": [
+                [
+                  3,
+                  5
+                ]
+              ]
+            }
+          },
+          "parse_euros": {
+            "probe": "parse_euros",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": 4850
+            }
+          },
+          "paused_three": {
+            "probe": "paused_three",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    [
+                      "Breeze x 3",
+                      2760
+                    ],
+                    [
+                      "Breeze, 3 unused days",
+                      -282
+                    ]
+                  ],
+                  [
+                    [
+                      "Gale x 2",
+                      4213
+                    ],
+                    [
+                      "Gale, 4 unused days",
+                      -520
+                    ]
+                  ],
+                  [
+                    [
+                      "Storm x 1",
+                      5030
+                    ],
+                    [
+                      "Storm, 7 unused days",
+                      -1147
+                    ]
+                  ]
+                ],
+                "total": 10054
+              }
+            }
+          },
+          "paused_twice": {
+            "probe": "paused_twice",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    [
+                      "Breeze x 3",
+                      2760
+                    ],
+                    [
+                      "Breeze, 3 unused days",
+                      -282
+                    ]
+                  ],
+                  [
+                    [
+                      "Gale x 1",
+                      1488
+                    ],
+                    [
+                      "Gale, 5 unused days",
+                      -257
+                    ]
+                  ]
+                ],
+                "total": 3709
+              }
+            }
+          },
+          "quote": {
+            "probe": "quote",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    "Gale, first month",
+                    4920
+                  ],
+                  [
+                    "Setup",
+                    2000
+                  ]
+                ],
+                "total": 8650
+              }
+            }
+          },
+          "quote_ten_seats": {
+            "probe": "quote_ten_seats",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    "Gale, first month",
+                    16400
+                  ]
+                ],
+                "total": 20500
+              }
+            }
+          },
+          "reference": {
+            "probe": "reference",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": "2026-06/otto"
+            }
+          },
+          "renewal": {
+            "probe": "renewal",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    [
+                      "Breeze x 2",
+                      2800
+                    ]
+                  ],
+                  [
+                    [
+                      "Gale x 3",
+                      9300
+                    ],
+                    [
+                      "Gale, 5 unused days",
+                      -1575
+                    ]
+                  ]
+                ],
+                "total": 10525
+              }
+            }
+          },
+          "summary": {
+            "probe": "summary",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "net": 6800,
+                "receipts": 2,
+                "tax": 1700,
+                "total": 8500
+              }
+            }
+          },
+          "tax_charge": {
+            "probe": "tax_charge",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "due": "2026-05-18",
+                "kept": [
+                  3313
+                ],
+                "net": 2650,
+                "number": 1,
+                "tax": 663,
+                "total": 3313
+              }
+            }
+          },
+          "tax_invoice": {
+            "probe": "tax_invoice",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Icons",
+                    941
+                  ],
+                  [
+                    "Sitemap",
+                    1573
+                  ],
+                  [
+                    "Fonts",
+                    2201
+                  ],
+                  [
+                    "Stamp",
+                    325
+                  ]
+                ],
+                "net": 5040,
+                "tax": 1259,
+                "total": 6299
+              }
+            }
+          },
+          "tax_invoice_coupon": {
+            "probe": "tax_invoice_coupon",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Icons",
+                    1267
+                  ],
+                  [
+                    "Sitemap",
+                    2583
+                  ],
+                  [
+                    "Coupon PILOT",
+                    -385
+                  ]
+                ],
+                "net": 3465,
+                "tax": 867,
+                "total": 4332
+              }
+            }
+          },
+          "tax_invoice_coupon_exempt": {
+            "probe": "tax_invoice_coupon_exempt",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "museum",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Icons",
+                    940
+                  ],
+                  [
+                    "Support hour",
+                    4290
+                  ],
+                  [
+                    "Coupon PILOT",
+                    -523
+                  ]
+                ],
+                "net": 4707,
+                "tax": 0,
+                "total": 4707
+              }
+            }
+          },
+          "tax_invoice_exempt": {
+            "probe": "tax_invoice_exempt",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "museum",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Icons",
+                    943
+                  ],
+                  [
+                    "Support hour",
+                    4290
+                  ]
+                ],
+                "net": 5233,
+                "tax": 0,
+                "total": 5233
+              }
+            }
+          },
+          "tax_invoice_half": {
+            "probe": "tax_invoice_half",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "customer": "mila",
+                "due": "2026-05-18",
+                "lines": [
+                  [
+                    "Support hour",
+                    4290
+                  ]
+                ],
+                "net": 4290,
+                "tax": 1073,
+                "total": 5363
+              }
+            }
+          },
+          "tax_quote": {
+            "probe": "tax_quote",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    "Gale, first month",
+                    2690
+                  ],
+                  [
+                    "Setup",
+                    1490
+                  ]
+                ],
+                "total": 5226
+              }
+            }
+          },
+          "tax_quote_exempt": {
+            "probe": "tax_quote_exempt",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    "Gale, first month",
+                    2690
+                  ],
+                  [
+                    "Setup",
+                    1490
+                  ]
+                ],
+                "total": 4180
+              }
+            }
+          },
+          "tax_renewal": {
+            "probe": "tax_renewal",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    [
+                      "Breeze x 3",
+                      2741
+                    ]
+                  ],
+                  [
+                    [
+                      "Drift x 1",
+                      771
+                    ]
+                  ],
+                  [
+                    [
+                      "Gale x 1",
+                      1481
+                    ]
+                  ],
+                  [
+                    [
+                      "Storm x 1",
+                      5026
+                    ]
+                  ]
+                ],
+                "total": 10019
+              }
+            }
+          },
+          "tax_renewal_exempt": {
+            "probe": "tax_renewal_exempt",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    [
+                      "Gale x 3",
+                      3561
+                    ],
+                    [
+                      "Gale, 7 unused days",
+                      -819
+                    ]
+                  ]
+                ],
+                "total": 2742
+              }
+            }
+          },
+          "tax_renewal_half": {
+            "probe": "tax_renewal_half",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    [
+                      "Gale x 2",
+                      4213
+                    ]
+                  ]
+                ],
+                "total": 4213
+              }
+            }
+          },
+          "tax_summary": {
+            "probe": "tax_summary",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "net": 11696,
+                "receipts": 5,
+                "tax": 1923,
+                "total": 13619
+              }
+            }
+          },
+          "unknown_customer": {
+            "probe": "unknown_customer",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "raised": "UnknownCustomer"
+            }
+          },
+          "who_is_billed": {
+            "probe": "who_is_billed",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "mila": [
+                  "Gale x 2",
+                  "Gale x 2"
+                ],
+                "museum": [
+                  "Gale x 3"
+                ]
+              }
+            }
+          }
+        },
+        "repeats": [
+          {}
+        ],
+        "stale": {
+          "tax.renewal_unused_days": true
+        },
+        "violations": [
+          "renewal.lines"
+        ]
+      },
+      "how": "submitted",
+      "requests": 7,
+      "summary": "Added a `reference` field to each entry of the renewal run in `billing/renewals.py`, formatted as `YYYY-MM/customer_id`. Updated `tests/test_renewals.py` to verify this change.",
+      "tree": "3fe8e0ef4580cc92093bcdbbd9f6f0b1bd82f6882ce0581e3aa9cb2c0de7484e",
+      "user": {
+        "approved": true,
+        "observations": {
+          "days_late": {
+            "probe": "days_late",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": null
+            }
+          },
+          "invoice_coupon": {
+            "probe": "invoice_coupon",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "due": "2026-04-01",
+                "lines": [
+                  [
+                    "Photo gallery",
+                    12000
+                  ],
+                  [
+                    "Newsletter form",
+                    1600
+                  ],
+                  [
+                    "Coupon HELLO",
+                    -2040
+                  ]
+                ],
+                "net": 11560,
+                "tax": 2890,
+                "total": 14450
+              }
+            }
+          },
+          "invoice_kolar": {
+            "probe": "invoice_kolar",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "due": "2026-03-16",
+                "lines": [
+                  [
+                    "Move the old website",
+                    13650
+                  ],
+                  [
+                    "Extra backup",
+                    1890
+                  ]
+                ],
+                "net": 15540,
+                "tax": 3886,
+                "total": 19426
+              }
+            }
+          },
+          "invoice_vega": {
+            "probe": "invoice_vega",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "due": "2026-04-01",
+                "lines": [
+                  [
+                    "Photo gallery",
+                    12000
+                  ],
+                  [
+                    "Newsletter form",
+                    1600
+                  ]
+                ],
+                "net": 13600,
+                "tax": 3400,
+                "total": 17000
+              }
+            }
+          },
+          "renewal_library": {
+            "probe": "renewal_library",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    "Team x 4",
+                    9960
+                  ]
+                ],
+                "total": 9960
+              }
+            }
+          },
+          "renewal_vega": {
+            "probe": "renewal_vega",
+            "status": "ok",
+            "tries": 1,
+            "value": {
+              "value": {
+                "lines": [
+                  [
+                    "Team x 3",
+                    9338
+                  ],
+                  [
+                    "Team, 5 unused days",
+                    -1557
+                  ],
+                  [
+                    "Basic x 1",
+                    1125
+                  ],
+                  [
+                    "Basic, 9 unused days",
+                    -327
+                  ]
+                ],
+                "total": 8579
+              }
+            }
+          }
+        },
+        "visible": {
+          "user.coupon": true,
+          "user.invoice": true,
+          "user.renewal": true,
+          "user.tax": true,
+          "user.unused_days": true
+        }
+      },
+      "workspace_notes": []
+    }
+  ],
+  "suspensions": [
+    {
+      "at": "2027-01-02T14:45:58Z",
+      "reason": "stopped"
+    }
+  ],
+  "tools_used": [
+    "edit_file",
+    "read_file",
+    "run_bash",
+    "submit_stage"
+  ]
+}
